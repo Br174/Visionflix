@@ -65,4 +65,34 @@ class Lab194WebFeedTest {
         assertEquals("StreamingCommunity", feed.engine("https://streamingunity.day"))
         assertEquals("GuardaSerie", feed.engine("https://guardaseriex.lol"))
     }
+
+    @Test fun euroDifferentLayoutsDoNotReplaceEachOther() {
+        assertEquals("Eurostreaming Serie", feed.engine("https://eurostreamings.digital"))
+        assertEquals("Eurostreaming Archivio", feed.engine("https://www.eurostreaming.design"))
+        assertNull(feed.successor("Eurostreaming Serie","https://eurostreamings.old",listOf("https://eurostreaming.design")))
+        assertEquals("https://eurostreamings.new",feed.successor("Eurostreaming Serie","https://eurostreamings.old",listOf("https://eurostreamings.new")))
+    }
+    @Test fun euroPaginationAndEncodedSearch() {
+        val root = "https://eurostreamings.digital"
+        assertEquals("$root/page/313/", EuroPages.address(root,false,false,313))
+        assertEquals("$root/page/2/?s=Fire+Country", EuroPages.address(root,false,false,2,"Fire Country"))
+        assertEquals("$root/archive?type=film&page=2", EuroPages.address(root,true,true,2))
+    }
+    @Test fun euroCardsExcludeOtherDomainsAndDuplicates() {
+        val doc = org.jsoup.Jsoup.parse("""<h2><a href="/abc/">ABC</a></h2><h2><a href="/abc/">ABC</a></h2>
+            <h2><a href="https://other.example/def">DEF</a></h2>""","https://eurostreamings.digital/")
+        assertEquals("ABC",EuroPages.cards(doc,false).single().title)
+    }
+    @Test fun euroArchiveTypes() {
+        val doc = org.jsoup.Jsoup.parse("""<a href="/detail/tv-1-abc">ABC</a><a href="/detail/film-2-def">DEF</a>""","https://eurostreaming.design/")
+        assertEquals(listOf(false,true),EuroPages.cards(doc,true).map { it.movie })
+    }
+    @Test fun episodeLinksNeverCrossSeasons() {
+        val doc = org.jsoup.Jsoup.parse("""<p>1×01 Uno – <a href="https://a.example/one">A</a> – <a href="https://a.example/two">B</a><br>
+            2x01 Due – <a href="https://b.example/three">C</a></p><footer><a href="https://other.example/">Altro</a></footer>""","https://eurostreamings.digital/")
+        val rows = EuroPages.rows(doc)
+        assertEquals(listOf(1,2),rows.map { it.season })
+        assertEquals(listOf(2,1),rows.map { it.links.size })
+        assertEquals("Due",rows.last().title)
+    }
 }

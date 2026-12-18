@@ -38,7 +38,7 @@ object ProviderEndpointRegistry {
 
     private const val PREFS_SUFFIX = ".provider_endpoint_registry"
     private const val KEY_REMOTE = "remote_entries"
-    private const val KEY_REFRESH_AT = "refresh_at_lab196"
+    private const val KEY_REFRESH_AT = "refresh_at_lab197"
     private const val REFRESH_TTL_MS = 10 * 60 * 1000L
 
     private val client = OkHttpClient.Builder()

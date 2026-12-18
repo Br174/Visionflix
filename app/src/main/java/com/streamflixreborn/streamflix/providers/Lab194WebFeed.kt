@@ -29,6 +29,8 @@ internal object Lab194WebFeed {
         }?.value ?: explicit
         val host = runCatching { URI(url).host }.getOrNull().orEmpty().lowercase()
             .removePrefix("www.").substringBefore('.').replace("-", "")
+        if (host == "eurostreamings") return "Eurostreaming Serie"
+        if (host == "eurostreaming") return "Eurostreaming Archivio"
         return aliases.entries.firstOrNull { host.startsWith(it.key) }?.value ?: "Adaptive Cinema"
     }
 
