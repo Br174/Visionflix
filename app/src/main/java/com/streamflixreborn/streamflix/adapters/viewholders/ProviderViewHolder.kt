@@ -159,7 +159,7 @@ class ProviderViewHolder(
                                 for ((index, engine) in targets.withIndex()) {
                                     dialog.setMessage("Controllo ${index+1}/${targets.size} · ${engine.name}\n\n" +
                                         lines.joinToString("\n\n"))
-                                    val result = com.streamflixreborn.streamflix.providers.Lab195ProviderCheck.report(engine)
+                                    val result = ProviderEndpointRegistry.inspectCatalogue(engine, if (all) null else item.endpointOverride)
                                     lines.add("${engine.name} (${engine.language})\n$result")
                                 }
                                 dialog.setMessage(lines.joinToString("\n\n"))

@@ -6,6 +6,11 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 
 internal object Lab195Catalogue {
+    fun queryPage(base: String, section: String, page: Int): String {
+        require(page > 0)
+        return base.trimEnd('/') + "/" + section.trim('/') + if (page == 1) "" else "?page=$page"
+    }
+
     const val CARDS = "a[data-kind][data-title][href]"
     data class Card(val path: String, val title: String, val image: String?, val date: String?,
                     val score: Double?, val genres: List<String>, val series: Boolean)

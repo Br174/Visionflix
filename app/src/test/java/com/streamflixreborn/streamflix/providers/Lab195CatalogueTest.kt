@@ -58,6 +58,12 @@ class Lab195CatalogueTest {
         assertEquals(keys,rows)
     }
 
+    @Test fun publicPageLinksForFilmAndSeries() {
+        assertEquals("$source/peliculas",Lab195Catalogue.queryPage("$source/", "peliculas",1))
+        assertEquals("$source/series?page=2",Lab195Catalogue.queryPage(source, "/series/",2))
+        assertEquals("$source/peliculas?page=241",Lab195Catalogue.queryPage(source,"peliculas",241))
+    }
+
     @Test fun noEarlyCutoff() {
         assertTrue(Lab170NativePagingPolicy.shouldContinue(1012,0,0))
         assertFalse(Lab170NativePagingPolicy.shouldContinue(1012,3,0))

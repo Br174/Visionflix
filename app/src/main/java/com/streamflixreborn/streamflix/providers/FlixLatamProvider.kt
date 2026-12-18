@@ -86,7 +86,7 @@ object FlixLatamProvider : Provider {
 
     override suspend fun getMovies(page: Int): List<Movie> {
         return try {
-            val url = if (page == 1) "$baseUrl/peliculas/" else "$baseUrl/peliculas/?page=$page"
+            val url = Lab195Catalogue.queryPage(baseUrl, "peliculas", page)
             val document = service.getPage(url, baseUrl)
             parseShows(document.select("div.items article")).filterIsInstance<Movie>()
         } catch (e: Exception) {
@@ -97,7 +97,7 @@ object FlixLatamProvider : Provider {
 
     override suspend fun getTvShows(page: Int): List<TvShow> {
         return try {
-            val url = if (page == 1) "$baseUrl/series/" else "$baseUrl/series/?page=$page"
+            val url = Lab195Catalogue.queryPage(baseUrl, "series", page)
             val document = service.getPage(url, baseUrl)
             parseShows(document.select("div.items article")).filterIsInstance<TvShow>()
         } catch (e: Exception) {

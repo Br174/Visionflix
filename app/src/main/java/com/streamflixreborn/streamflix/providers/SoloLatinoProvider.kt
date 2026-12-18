@@ -226,7 +226,7 @@ object SoloLatinoProvider : Provider {
 
     override suspend fun getMovies(page: Int): List<Movie> {
         return try {
-            val url = if (page > 1) "$baseUrl/peliculas/page/$page" else "$baseUrl/peliculas"
+            val url = Lab195Catalogue.queryPage(baseUrl, "peliculas", page)
             val document = service.getPage(url)
             parseMovies(document)
         } catch (e: Exception) {
@@ -236,7 +236,7 @@ object SoloLatinoProvider : Provider {
 
     override suspend fun getTvShows(page: Int): List<TvShow> {
         return try {
-            val url = if (page > 1) "$baseUrl/series/page/$page" else "$baseUrl/series"
+            val url = Lab195Catalogue.queryPage(baseUrl, "series", page)
             val document = service.getPage(url)
             parseTvShows(document)
         } catch (e: Exception) {

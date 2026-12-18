@@ -45,7 +45,7 @@ object AdaptiveCinemaProvider : EndpointManagedProvider {
 
     private suspend fun activeSites(): List<String> {
         val entries = ProviderEndpointRegistry.refreshIfNeeded(Provider.providers.keys)
-        val selected = ProviderEndpointRegistry.selectedOverride(name)
+        val selected = ProviderEndpointRegistry.diagnosticAddress(name) ?: ProviderEndpointRegistry.selectedOverride(name)
         if (selected != null) return listOf(selected).filter(::publicUrl)
         val manual = ProviderEndpointRegistry.manualEndpoint(name)
         if (manual != null) return listOf(manual).filter(::publicUrl)

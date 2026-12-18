@@ -50,6 +50,16 @@ object ProviderEndpointRegistry {
         .build()
 
     private val trial = ThreadLocal<Pair<String, String>?>()
+    internal fun diagnosticAddress(name: String): String? = trial.get()?.takeIf { it.first == name }?.second
+
+    internal suspend fun inspectCatalogue(provider: Provider, endpoint: String?): String {
+        if (endpoint.isNullOrBlank()) return Lab195ProviderCheck.report(provider)
+        val address = normalizeUrl(endpoint) ?: return "Indirizzo non valido"
+        return withContext(trial.asContextElement(provider.name to address)) {
+            Lab195ProviderCheck.report(provider)
+        }
+    }
+
     private val refreshMutex = Mutex()
 
     private fun prefs() = StreamFlixApp.instance.getSharedPreferences(
