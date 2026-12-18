@@ -464,7 +464,6 @@ object GuardaSerieProvider : EndpointManagedProvider {
     }
 
     override suspend fun getVideo(server: Video.Server): Video {
-        if (Lab201Playback.direct(server.src)) return Video(source=server.src)
-        return Extractor.extract(server.src, server)
+        return Lab201Playback.video(server)
     }
 }

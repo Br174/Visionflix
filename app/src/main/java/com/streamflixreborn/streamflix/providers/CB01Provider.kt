@@ -645,7 +645,7 @@ object CB01Provider : EndpointManagedProvider {
      * @param url The uprot.net URL (e.g. /msfi/..., /mse/...)
      * @param isStayOnline True if the link originated from stayonline.pro
      */
-    private suspend fun resolveMaxstreamUrl(url: String, isStayOnline: Boolean = false): String? {
+    internal suspend fun resolveMaxstreamUrl(url: String, isStayOnline: Boolean = false): String? {
         // 1. Links from stayonline.pro or containing /msfi/
         if (isStayOnline || url.contains("/msfi/", ignoreCase = true)) {
             val uprotId = Regex("""/ms[a-zA-Z]+/([A-Za-z0-9+/=]+)""").find(url)?.groupValues?.getOrNull(1)

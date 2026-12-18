@@ -48,4 +48,11 @@ class Lab201PlaybackTest {
         assertEquals(7,row.episode)
         assertEquals(1,row.links.size)
     }
+
+    @Test fun exactBridgeHosts() {
+        assertEquals("maxstream",player.bridge("https://uprot.net/msf/example"))
+        assertEquals("mixdrop",player.bridge("https://clicka.cc/mix/example"))
+        assertNull(player.bridge("https://clicka.cc.other.example/mix/example"))
+        assertNull(player.bridge("https://clicka.cc/other/example"))
+    }
 }

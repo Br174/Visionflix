@@ -272,8 +272,7 @@ internal abstract class EuroBase(
     }
     override suspend fun getVideo(server: Video.Server): Video {
         require(AdaptiveSourceRules.isPublicHttpUrl(server.src))
-        if (Lab201Playback.direct(server.src)) return Video(source=server.src)
-        return if (server.id.startsWith("adaptive-")) AdaptiveCinemaProvider.getVideo(server) else Extractor.extract(server.src,server)
+        return if (server.id.startsWith("adaptive-")) AdaptiveCinemaProvider.getVideo(server) else Lab201Playback.video(server)
     }
     override suspend fun getGenre(id: String,page: Int): Genre {
         if (id != "euro:archive") return Genre(id,"")

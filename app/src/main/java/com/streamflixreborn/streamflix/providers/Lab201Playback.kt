@@ -51,6 +51,55 @@ internal object Lab201Playback {
         return links(row,base)
     }
 
+    fun bridge(link: String): String? {
+        if (!AdaptiveSourceRules.isPublicHttpUrl(link)) return null
+        val u = URI(link)
+        val host = u.host.lowercase().removePrefix("www.")
+        return when {
+            host == "uprot.net" && u.path.startsWith("/ms") -> "maxstream"
+            host == "clicka.cc" && u.path.startsWith("/mix/") -> "mixdrop"
+            else -> null
+        }
+    }
+
+    private val redirectClient by lazy {
+        okhttp3.OkHttpClient.Builder().dns(com.streamflixreborn.streamflix.utils.DnsResolver.doh)
+            .followRedirects(false).followSslRedirects(false)
+            .callTimeout(5,java.util.concurrent.TimeUnit.SECONDS).build()
+    }
+
+    private fun mixTarget(link: String): String? {
+        val req = okhttp3.Request.Builder().url(link).build()
+        return redirectClient.newCall(req).execute().use { response ->
+            val candidates = if (response.isRedirect) listOfNotNull(response.header("Location"))
+            else if (response.isSuccessful) {
+                val doc = org.jsoup.Jsoup.parse(response.peekBody(512000L).string(),link)
+                doc.select("a[href],iframe[src],iframe[data-src]").map {
+                    it.attr("href").ifBlank { it.attr("data-src") }.ifBlank { it.attr("src") }
+                }
+            } else emptyList()
+            candidates.mapNotNull { url(link,it) }.firstOrNull {
+                val u = URI(it)
+                u.host.removePrefix("www.").substringBefore('.') in setOf("mixdrop","mxdrop","m1xdrop","miiixdrop","miixdrop") &&
+                    (u.path.startsWith("/e/") || u.path.startsWith("/f/"))
+            }
+        }
+    }
+
+    suspend fun video(server: Video.Server): Video {
+        val link = server.src
+        require(AdaptiveSourceRules.isPublicHttpUrl(link))
+        if (direct(link)) return Video(source=link)
+        val target = when (bridge(link)) {
+            "maxstream" -> CB01Provider.resolveMaxstreamUrl(link)?.takeIf {
+                AdaptiveSourceRules.isPublicHttpUrl(it) && URI(it).host.removePrefix("www.").substringBefore('.') == "maxstream"
+            }
+            "mixdrop" -> mixTarget(link)
+            else -> link
+        } ?: throw IllegalStateException("Collegamento al lettore non disponibile")
+        return com.streamflixreborn.streamflix.extractors.Extractor.extract(target,server.copy(src=target))
+    }
+
     fun title(value: String) = value.trim().replace(
         Regex("""(?i)\s*(?:\[(?:ita|hd|full hd|4k|ita hd|\d{4})]|\((?:ita|hd|\d{4})\))\s*$"""),"").trim()
 }
