@@ -17,6 +17,9 @@ internal object Lab194WebFeed {
         "animesaturn" to "AnimeSaturn",
     )
 
+    fun chooseVerified(current: String?, verified: List<String>): String? =
+        verified.firstOrNull { it.trimEnd('/') == current?.trimEnd('/') } ?: verified.firstOrNull()
+
     fun prioritize(saved: List<String>, preferred: String): List<String> {
         val page = preferred.replace("/raw/", "/")
         return listOf(preferred) + saved.filterNot {
@@ -33,6 +36,13 @@ internal object Lab194WebFeed {
         if (host == "eurostreamings") return "Eurostreaming Serie"
         if (host == "eurostreaming") return "Eurostreaming Archivio"
         return aliases.entries.firstOrNull { host.startsWith(it.key) }?.value ?: "Adaptive Cinema"
+    }
+
+    fun pastePage(html: String): List<String> {
+        val doc = org.jsoup.Jsoup.parse(html)
+        return doc.selectFirst("textarea#paste_code, textarea.textarea")?.let {
+            lines(it.wholeText())
+        }.orEmpty().ifEmpty { doc.select(".source ol li").map { it.text().trim() } }
     }
 
     fun lines(body: String): List<String> = body.removePrefix("\uFEFF").lineSequence()

@@ -158,4 +158,37 @@ class Lab194WebFeedTest {
         assertEquals("https://guardaseriex.example", feed.successor("GuardaSerie",
             "https://guardoserie.study", listOf("https://guardaseriex.example")))
     }
+
+    @Test fun preserveWorkingOriginalAndSwitchOnlyToVerifiedReplacement() {
+        assertEquals(old, feed.chooseVerified(old, listOf(fresh, old)))
+        assertEquals(old, feed.chooseVerified("$old/", listOf(old)))
+        assertEquals(fresh, feed.chooseVerified(old, listOf(fresh)))
+        assertNull(feed.chooseVerified(old, emptyList()))
+    }
+
+    @Test fun pastebinSnapshotAndHtmlFallbackDispatchTheSameUrls() {
+        val raw = """https://streamingunity.day
+https://cb01one.site
+https://eurostreamings.digital
+https://eurostreaming.design
+https://altadefinizionex.ink
+https://guardaseriex.lol
+https://www.animeworld.ac
+https://www.animeunity.so
+https://www.animesaturn.net
+https://streamingcommunityz.place
+https://1337x.to
+https://rargb.to
+https://icv-api.vercel.app
+https://toastflix.stremio-italia.eu
+https://i5hs.k9vo.com"""
+        val entries = feed.lines(raw)
+        assertEquals(15, entries.size)
+        assertEquals(entries, feed.pastePage("<textarea id='paste_code'>$raw</textarea>"))
+        assertTrue(feed.pastePage("<html>Please sign in</html>").isEmpty())
+        val catalogues = entries.filterNot(Lab200Sources::nonHtml)
+        assertEquals(listOf("StreamingCommunity","CB01","Eurostreaming Serie","Eurostreaming Archivio",
+            "Altadefinizione01","GuardaSerie","AnimeWorld","AnimeUnity","AnimeSaturn","StreamingCommunity"),
+            catalogues.map { feed.engine(it) })
+    }
 }

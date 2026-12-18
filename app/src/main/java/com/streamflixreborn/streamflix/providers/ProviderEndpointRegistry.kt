@@ -214,6 +214,7 @@ object ProviderEndpointRegistry {
             }
             .distinctBy { it.engineName.lowercase() + "|" + it.url.lowercase() }
 
+        val retainedWorking = java.util.concurrent.ConcurrentHashMap<String, String>()
         val checks = Semaphore(3)
         val checked = coroutineScope {
             parsed.groupBy { it.engineName }.values.map { group ->
@@ -238,7 +239,21 @@ object ProviderEndpointRegistry {
                         }
                     }
                     val name = group.first().engineName
-                    val candidate = result.firstOrNull { it.healthy }?.url
+                    val engine = providerByName[name] as? EndpointManagedProvider
+                    val current = engine?.let { beforeUrls[it] }?.takeIf {
+                        manualEndpoint(name) == null && engine !== AdaptiveCinemaProvider
+                    }
+                    val healthy = result.filter { it.healthy }.map { it.url }
+                    val working = if (current != null && engine != null && healthy.isNotEmpty() &&
+                        current !in healthy && group.none { it.url == current }) {
+                        checks.withPermit {
+                            Lab193EndpointPolicy.firstWorking(listOf(current)) { old ->
+                                old.takeIf { hasCatalogue(engine, it) }
+                            }
+                        }
+                    } else null
+                    val candidate = Lab194WebFeed.chooseVerified(current, healthy + listOfNotNull(working))
+                    if (current != null && candidate == current) retainedWorking[name] = current
                     if (candidate != null) {
                         val p = prefs()
                         p.edit().putString(key("auto", name), candidate)
@@ -256,9 +271,11 @@ object ProviderEndpointRegistry {
         checked.filter { it.healthy }.groupBy { it.engineName }.forEach { (name, matches) ->
             verified[name] = matches.first().url
         }
+        verified.putAll(retainedWorking)
         verified.putAll(refreshManagedEndpoints(providers.filter { it.name !in verified }))
         for (name in verified.keys) {
             val before = previousSelection[name] ?: continue
+            if (retainedWorking[name] == before) continue
             val replacement = Lab194WebFeed.successor(name, before,
                 checked.filter { it.engineName == name && it.healthy }.map { it.url })
             if (replacement != null && selectedOverride(name) == before && manualEndpoint(name) == null) {
@@ -498,11 +515,7 @@ object ProviderEndpointRegistry {
                 .header("Cache-Control", "no-cache").build()
             return client.newCall(request).execute().use { response ->
                 if (!response.isSuccessful || response.request.url.host != "pastebin.com") throw failure
-                val doc = org.jsoup.Jsoup.parse(response.body?.string().orEmpty())
-                val lines = doc.selectFirst("textarea#paste_code, textarea.textarea")?.let {
-                    Lab194WebFeed.lines(it.wholeText())
-                }.orEmpty().ifEmpty { doc.select(".source ol li").map { it.text().trim() } }
-                lines.filter { it.startsWith("https://") && normalizeUrl(it) != null }
+                Lab194WebFeed.pastePage(response.body?.string().orEmpty()).filter { it.startsWith("https://") && normalizeUrl(it) != null }
                     .ifEmpty { throw failure }
             }
         }
