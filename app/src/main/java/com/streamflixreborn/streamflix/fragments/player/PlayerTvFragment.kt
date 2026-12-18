@@ -151,6 +151,27 @@ class PlayerTvFragment : Fragment() {
     private val viewModel by viewModelsFactory { PlayerViewModel(args.videoType, args.id) }
 
     private lateinit var player: ExoPlayer
+    private var lookupLabel: android.widget.TextView? = null
+    private fun lookupStatus(message: String?) {
+        val root = view as? android.view.ViewGroup ?: return
+        if (message == null) {
+            lookupLabel?.let { root.removeView(it) }
+            lookupLabel = null
+            return
+        }
+        val label = lookupLabel ?: android.widget.TextView(root.context).apply {
+            setTextColor(android.graphics.Color.WHITE)
+            setBackgroundColor(0xB0000000.toInt())
+            gravity = android.view.Gravity.CENTER
+            textSize = 17f
+            isFocusable = false
+            isClickable = false
+            root.addView(this,android.view.ViewGroup.LayoutParams(-1,-1))
+            lookupLabel = this
+        }
+        label.text = message
+    }
+
     private val triedServers = mutableSetOf<Video.Server>()
     private fun nextUntried(failed: Video.Server?): Video.Server? =
         com.streamflixreborn.streamflix.providers.Lab200Sources.next(servers,failed,triedServers)
@@ -307,8 +328,9 @@ class PlayerTvFragment : Fragment() {
         viewLifecycleOwner.lifecycleScope.launch {
             viewModel.state.flowWithLifecycle(lifecycle, Lifecycle.State.CREATED).collect { state ->
                 when (state) {
-                    PlayerViewModel.State.LoadingServers -> {}
+                    PlayerViewModel.State.LoadingServers -> lookupStatus("Ricerca del video in corso…")
                     is PlayerViewModel.State.SuccessLoadingServers -> {
+                        lookupStatus(null)
                         servers = state.servers
                         triedServers.clear()
 
@@ -411,6 +433,7 @@ class PlayerTvFragment : Fragment() {
 
                     }
                         is PlayerViewModel.State.FailedLoadingServers -> {
+                        lookupStatus(null)
                             Toast.makeText(
                                 requireContext(),
                                 state.error.message ?: "",
@@ -421,25 +444,18 @@ class PlayerTvFragment : Fragment() {
 
                         is PlayerViewModel.State.LoadingVideo -> {
                         triedServers.add(state.server)
-                            player.setMediaItem(
-                                MediaItem.Builder()
-                                    .setUri("".toUri())
-                                    .setMediaMetadata(
-                                        MediaMetadata.Builder()
-                                            .setMediaServerId(state.server.id)
-                                            .build()
-                                    )
-                                    .build()
-                            )
+                        lookupStatus("Apertura video · " + state.server.name.take(54) + "\nTentativo " + triedServers.size)
                         }
 
                         is PlayerViewModel.State.SuccessLoadingVideo -> {
+                        lookupStatus(null)
                             PlayerSettingsView.Settings.ExtraBuffering.init(state.video.extraBuffering)
                             PlayerSettingsView.Settings.SoftwareDecoder.init(false)
                             displayVideo(state.video, state.server)
                         }
 
                         is PlayerViewModel.State.FailedLoadingVideo -> {
+                        lookupStatus(null)
                         triedServers.add(state.server)
                             val nextServer = nextUntried(state.server)
                             if (nextServer != null) {
@@ -467,7 +483,7 @@ class PlayerTvFragment : Fragment() {
                                     )
                                     else getString(R.string.player_retry_later_message)
                                 } else {
-                                    "$providerName · Nessun video disponibile dopo ${triedServers.size} tentativi. Controlla la fonte o riprova più tardi."
+                                    "$providerName · Riproduzione fallita dopo ${triedServers.size} tentativi. Ultima fonte: ${state.server.name.take(40)}."
                                 }
 
                                 Toast.makeText(
@@ -650,6 +666,7 @@ class PlayerTvFragment : Fragment() {
     }
 
         override fun onDestroyView() {
+            lookupStatus(null)
             super.onDestroyView()
             nextEpisodePrefetchJob?.cancel()
             clearBypassSession(dismissDialog = true)

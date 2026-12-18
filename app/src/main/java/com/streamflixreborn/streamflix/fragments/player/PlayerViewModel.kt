@@ -15,6 +15,7 @@ import com.streamflixreborn.streamflix.utils.OpenSubtitles
 import com.streamflixreborn.streamflix.utils.UserPreferences
 import com.streamflixreborn.streamflix.utils.AudioLanguageGuard
 import com.streamflixreborn.streamflix.utils.format
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -36,6 +37,10 @@ class PlayerViewModel(
 
     private val _playPreviousOrNextEpisode = MutableSharedFlow<Video.Type.Episode>()
     val playPreviousOrNextEpisode: SharedFlow<Video.Type.Episode> = _playPreviousOrNextEpisode
+    private var videoJob: kotlinx.coroutines.Job? = null
+    private var lookupJob: kotlinx.coroutines.Job? = null
+    private var matches = java.util.concurrent.ConcurrentHashMap<String,com.streamflixreborn.streamflix.adapters.AppAdapter.Item>()
+
     init {
         getServers(videoType, id)
         getSubtitles(videoType)
@@ -98,7 +103,12 @@ class PlayerViewModel(
         getSubtitles(episode)
     }
 
-    private fun getServers(videoType: Video.Type, id: String) = viewModelScope.launch(Dispatchers.IO) {
+    private fun getServers(videoType: Video.Type, id: String) {
+        lookupJob?.cancel()
+        videoJob?.cancel()
+        val found = java.util.concurrent.ConcurrentHashMap<String,com.streamflixreborn.streamflix.adapters.AppAdapter.Item>()
+        matches = found
+        lookupJob = viewModelScope.launch(Dispatchers.IO) {
         Log.d("PlayerViewModel", "Inizio ricerca server per ID: $id")
         lastVideoType = videoType
         lastId = id
@@ -121,7 +131,7 @@ class PlayerViewModel(
         val fallbackServers = if (provider is IptvProvider) {
             emptyList()
         } else {
-            runCatching { WebSourceFallback.fallbackPlaceholders(provider.name) }
+            runCatching { WebSourceFallback.fallbackPlaceholders(provider.name, videoType.takeIf { primaryServers.isEmpty() && provider.language.startsWith("it",true) }, found) }
                 .onFailure { Log.w("PlayerViewModel", "Impossibile preparare fallback web: ${it.message}") }
                 .getOrDefault(emptyList())
         }
@@ -129,10 +139,11 @@ class PlayerViewModel(
         val addons = if (provider !is IptvProvider && provider.language.startsWith("it",true) && primaryServers.isEmpty())
             Lab200Sources.servers(videoType) else emptyList()
         val servers = (primaryServers + addons + fallbackServers).distinctBy { it.id to it.src }
+        kotlinx.coroutines.currentCoroutineContext().ensureActive()
         if (servers.isEmpty()) {
             _state.emit(
                 State.FailedLoadingServers(
-                    (primaryError as? Exception) ?: Exception("No servers found")
+                    Exception(provider.name + if (primaryError != null) " · Errore di apertura della pagina video. Nessuna alternativa trovata." else " · Nessun lettore trovato per questo titolo o episodio.")
                 )
             )
             return@launch
@@ -145,16 +156,19 @@ class PlayerViewModel(
         Log.i("StreamFlixES", "[SERVERS LIST] -> Found ${servers.size} servers: ${servers.joinToString { it.name }}")
 
         _state.emit(State.SuccessLoadingServers(servers))
+        }
     }
 
-    fun getVideo(server: Video.Server) = viewModelScope.launch(Dispatchers.IO) {
+    fun getVideo(server: Video.Server) {
+        videoJob?.cancel()
+        videoJob = viewModelScope.launch(Dispatchers.IO) {
         Log.d("PlayerViewModel", "Inizio estrazione video dal server: ${server.name}")
         _state.emit(State.LoadingVideo(server))
         try {
             val provider = UserPreferences.currentProvider ?: throw Exception("Provider non disponibile")
             val video = if (server.id.startsWith("vv-addon:")) Video(source=server.src) else if (WebSourceFallback.isFallbackPlaceholder(server)) {
                 val type = lastVideoType ?: throw Exception("Contenuto non disponibile per il fallback")
-                WebSourceFallback.resolveFallbackVideo(server, type)
+                WebSourceFallback.resolveFallbackVideo(server, type, matches)
             } else {
                 provider.getVideo(server)
             }
@@ -177,11 +191,15 @@ class PlayerViewModel(
             }
 
             Log.d("PlayerViewModel", "Estrazione video completata con successo")
+            kotlinx.coroutines.currentCoroutineContext().ensureActive()
             _state.emit(State.SuccessLoadingVideo(video, server))
+        } catch (e: kotlinx.coroutines.CancellationException) { throw e
         } catch (e: Exception) {
             Log.e("PlayerViewModel", "Errore estrazione video: ", e)
             _state.emit(State.FailedLoadingVideo(e, server))
         }
+    }
+
     }
 
     fun getSubtitles(videoType: Video.Type) = viewModelScope.launch(Dispatchers.IO) {

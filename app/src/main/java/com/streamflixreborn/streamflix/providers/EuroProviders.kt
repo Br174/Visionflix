@@ -74,7 +74,7 @@ internal object EuroPages {
     }
 
     fun rows(doc: Document): List<Row> {
-        val pattern = Regex("""(?<!\d)(\d{1,2})\s*[xX×]\s*(\d{1,3})(?!\d)""")
+        val pattern = Regex("""(?i)(?<!\d)s?(\d{1,2})\s*[xe×]\s*(\d{1,3})(?!\d)""")
         val rows = linkedMapOf<Pair<Int,Int>, Row>()
         var current: Row? = null
         val line = StringBuilder()
@@ -113,6 +113,7 @@ internal object EuroPages {
             val s = el.attr("data-season").toIntOrNull() ?: return@forEach
             val e = el.attr("data-episode").toIntOrNull() ?: return@forEach
             val row = rows.getOrPut(s to e) { Row(s,e,el.text()) }
+            Lab201Playback.links(el,doc.location()).forEach { row.links[it.src] = it.name }
             el.select("a[href],iframe[src]").forEach { item ->
                 val url = item.absUrl(if (item.hasAttr("href")) "href" else "src")
                 if (AdaptiveSourceRules.isPublicHttpUrl(url)) row.links[url] = item.text().ifBlank { URI(url).host }
@@ -259,13 +260,19 @@ internal abstract class EuroBase(
         }
     }
     override suspend fun getServers(id: String, videoType: Video.Type): List<Video.Server> {
-        if ('#' !in id) return if (archive) AdaptiveCinemaProvider.getServers(detail(id),videoType) else emptyList()
-        val key = id.substringAfterLast('#')
+        if ('#' !in id && videoType !is Video.Type.Episode) {
+            val url = detail(id)
+            val native = runCatching { Lab201Playback.links(showDocument(id),url) }.getOrDefault(emptyList())
+            val extra = if (archive) runCatching { AdaptiveCinemaProvider.getServers(url,videoType) }.getOrDefault(emptyList()) else emptyList()
+            return (extra + native).distinctBy { it.src }
+        }
+        val key = if ('#' in id) id.substringAfterLast('#') else (videoType as Video.Type.Episode).let { "s"+it.season.number+"e"+it.number }
         val row = EuroPages.rows(showDocument(id)).firstOrNull { "s"+it.season+"e"+it.episode == key } ?: return emptyList()
         return row.links.map { (url,label) -> Video.Server(id=url,name=label,src=url) }
     }
     override suspend fun getVideo(server: Video.Server): Video {
         require(AdaptiveSourceRules.isPublicHttpUrl(server.src))
+        if (Lab201Playback.direct(server.src)) return Video(source=server.src)
         return if (server.id.startsWith("adaptive-")) AdaptiveCinemaProvider.getVideo(server) else Extractor.extract(server.src,server)
     }
     override suspend fun getGenre(id: String,page: Int): Genre {

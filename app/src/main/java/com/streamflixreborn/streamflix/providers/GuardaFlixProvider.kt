@@ -302,38 +302,24 @@ object GuardaFlixProvider : EndpointManagedProvider {
     }
 
     override suspend fun getServers(id: String, videoType: Video.Type): List<Video.Server> {
-        val doc = service.getPage(id)
-
-        return doc.select("#aa-options div[id^=options-]").mapIndexedNotNull { index, optionDiv ->
-            val rawIframe = optionDiv.selectFirst("iframe[data-src]")?.attr("data-src")
-                ?: optionDiv.selectFirst("iframe")?.attr("src")
-                ?: return@mapIndexedNotNull null
-
-            val firstUrl = rawIframe.trim()
+        val page = Lab201Playback.page(baseUrl,id,name)
+        val doc = service.getPage(page)
+        val outer = Lab201Playback.links(doc,doc.location().ifBlank { page })
+        val nested = mutableListOf<Video.Server>()
+        for (frame in outer.filterNot { Lab201Playback.direct(it.src) }.take(4)) {
             try {
-                val embedDoc = service.getPage(firstUrl)
-                val finalIframe = embedDoc.selectFirst(".Video iframe[src]")?.attr("src")?.trim()
-                val finalUrl = finalIframe?.takeIf { it.isNotBlank() } ?: return@mapIndexedNotNull null
-
-                val hostName = finalUrl.toHttpUrl().host
-                    .replaceFirst("www.", "")
-                    .substringBefore(".")
-                    .replaceFirstChar { char -> if (char.isLowerCase()) char.titlecase() else char.toString() }
-
-                val serverName = "Opzione ${index + 1} - $hostName"
-
-                Video.Server(
-                    id = finalUrl,
-                    name = serverName,
-                    src = finalUrl
-                )
-            } catch (_: Exception) {
-                null
-            }
+                kotlinx.coroutines.withTimeoutOrNull(4000L) {
+                    val embed = service.getPage(frame.src)
+                    nested.addAll(Lab201Playback.links(embed,embed.location().ifBlank { frame.src }))
+                }
+            } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+            catch (_: Exception) { /* The outer frame can itself be playable. */ }
         }
+        return (nested + outer).distinctBy { it.src }.sortedByDescending { Lab201Playback.direct(it.src) }
     }
 
     override suspend fun getVideo(server: Video.Server): Video {
+        if (Lab201Playback.direct(server.src)) return Video(source=server.src)
         return Extractor.extract(server.src, server)
     }
 }

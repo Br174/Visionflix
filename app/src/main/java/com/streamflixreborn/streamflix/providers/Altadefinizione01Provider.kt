@@ -604,38 +604,14 @@ object Altadefinizione01Provider : EndpointManagedProvider {
     override suspend fun getServers(id: String, videoType: Video.Type): List<Video.Server> {
         if (videoType is Video.Type.Episode) {
             return try {
-                val showUrl = id.substringBefore('#')
+                val showUrl = Lab201Playback.page(baseUrl,id,name)
                 val sPart = id.substringAfter('#', "") // format s{season}e{ep}
-                val seasonNum = sPart.substringAfter('s').substringBefore('e').toIntOrNull() ?: 0
-                val epNum = sPart.substringAfter('e').toIntOrNull() ?: 0
+                val seasonNum = sPart.substringAfter('s').substringBefore('e').toIntOrNull() ?: videoType.season.number
+                val epNum = sPart.substringAfter('e').toIntOrNull() ?: videoType.number
                 val doc = service.getPage(showUrl)
                 val results = mutableListOf<Video.Server>()
 
-                try {
-                    val pane = doc.selectFirst("#season-$seasonNum")
-                    val epAnchor = pane?.select("ul > li > a[allowfullscreen][data-link]")
-                        ?.firstOrNull { a ->
-                            val numAttr = a.attr("data-num")
-                            val n = numAttr.substringAfter('x').toIntOrNull() ?: a.text().trim().toIntOrNull() ?: -1
-                            n == epNum
-                        }
-                    
-                    val mirrors = epAnchor?.parent()?.select(".mirrors a[data-link]") ?: emptyList()
-                    mirrors
-                        .filterNot { m -> m.text().contains("4K", true) }
-                        .mapNotNull { m ->
-                            val link = m.attr("data-link").trim()
-                            if (link.isBlank()) return@mapNotNull null
-                            val normalized = when {
-                                link.startsWith("//") -> "https:$link"
-                                link.startsWith("http") -> link
-                                else -> link
-                            }
-                            val name = m.text().trim().ifBlank { "Server" }
-                            Video.Server(id = normalized, name = name, src = normalized)
-                        }.forEach { results.add(it) }
-                } catch (_: Exception) {}
-
+                results.addAll(Lab201Playback.episode(doc,showUrl,seasonNum,epNum))
                 val vidxgoIframe = doc.selectFirst("iframe#vidxgo-player")
                 if (vidxgoIframe != null) {
                     val scripts = doc.select("script")
@@ -657,8 +633,9 @@ object Altadefinizione01Provider : EndpointManagedProvider {
             } catch (_: Exception) { emptyList() }
         }
 
-        val doc = try { service.getPage(id) } catch (e: Exception) { null } ?: throw Exception("Failed to load page")
+        val doc = try { service.getPage(Lab201Playback.page(baseUrl,id,name)) } catch (e: Exception) { null } ?: throw Exception("Failed to load page")
         
+        val additional = Lab201Playback.links(doc,doc.location().ifBlank { Lab201Playback.page(baseUrl,id,name) })
         val guardahdIframe = doc.selectFirst("iframe[src*='guardahd.stream']")
         if (guardahdIframe != null) {
             val iframeSrc = guardahdIframe.attr("src")
@@ -680,7 +657,7 @@ object Altadefinizione01Provider : EndpointManagedProvider {
                         Video.Server(id = normalized, name = name, src = normalized)
                     }
                     .filter { it.src.isNotBlank() }
-                if (servers.isNotEmpty()) return servers
+                if (servers.isNotEmpty()) return (servers + additional).distinctBy { it.src }
             } catch (e: Exception) {
                 Log.e("Altadefinizione01", "Error fetching guardahd servers: ${e.message}")
             }
@@ -694,7 +671,7 @@ object Altadefinizione01Provider : EndpointManagedProvider {
             }
             if (imdbId != null) {
                 val vidxgoUrl = "https://v.vidxgo.co/$imdbId"
-                return listOf(
+                return additional + listOf(
                     Video.Server(
                         id = vidxgoUrl,
                         name = "VidxGo",
@@ -704,10 +681,11 @@ object Altadefinizione01Provider : EndpointManagedProvider {
             }
         }
 
-        throw Exception("Embed iframe not found")
+        return additional
     }
 
     override suspend fun getVideo(server: Video.Server): Video {
-        return Extractor.extract(server.src)
+        if (Lab201Playback.direct(server.src)) return Video(source=server.src)
+        return Extractor.extract(server.src,server)
     }
 }

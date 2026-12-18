@@ -60,8 +60,18 @@ object WebSourceFallback {
         }
     }
 
-    suspend fun fallbackPlaceholders(excludeProviderName: String? = null): List<Video.Server> {
-        return configuredProviders(excludeProviderName).map { provider ->
+    suspend fun fallbackPlaceholders(excludeProviderName: String? = null, type: Video.Type? = null, matches: MutableMap<String,AppAdapter.Item>? = null): List<Video.Server> {
+        val providers = configuredProviders(excludeProviderName, refresh = false)
+            .sortedBy { when (it.name) { "CB01" -> 0; "StreamingCommunity" -> 1; else -> 2 } }
+        val candidates = if (type == null) providers else coroutineScope {
+            providers.map { provider -> async(Dispatchers.IO) {
+                try {
+                    findBestMatch(provider,type)?.let { item -> matches?.put(provider.name,item); provider }
+                } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+                  catch (_: Exception) { null }
+            } }.awaitAll().filterNotNull()
+        }
+        return candidates.map { provider ->
             Video.Server(
                 id = PLACEHOLDER_PREFIX + Uri.encode(provider.name),
                 name = "Alternativa · ${provider.name}",
@@ -75,12 +85,13 @@ object WebSourceFallback {
     suspend fun resolveFallbackVideo(
         placeholder: Video.Server,
         videoType: Video.Type,
+        matches: Map<String,AppAdapter.Item> = emptyMap(),
     ): Video {
         val providerName = Uri.decode(placeholder.id.removePrefix(PLACEHOLDER_PREFIX))
-        val provider = configuredProviders().firstOrNull { it.name == providerName }
+        val provider = configuredProviders(refresh=false).firstOrNull { it.name == providerName }
             ?: throw Exception("Fonte alternativa non più disponibile: $providerName")
 
-        val match = findBestMatch(provider, videoType)
+        val match = matches[providerName] ?: findBestMatch(provider, videoType)
             ?: throw Exception("${provider.name}: contenuto non trovato")
 
         val (contentId, adaptedType) = when (videoType) {
@@ -155,8 +166,10 @@ object WebSourceFallback {
     suspend fun configuredProviders(
         excludeProviderName: String? = null,
         targetLanguage: String? = UserPreferences.currentProvider?.language,
+        refresh: Boolean = true,
     ): List<Provider> {
-        val entries = ProviderEndpointRegistry.refreshIfNeeded(Provider.providers.keys)
+        val entries = if (refresh) ProviderEndpointRegistry.refreshIfNeeded(Provider.providers.keys)
+            else ProviderEndpointRegistry.cachedRemoteEntries()
         val result = linkedMapOf<String, Provider>()
 
         entries.filter { it.enabled && it.healthy && (it.engineName != AdaptiveCinemaProvider.name || AdaptiveCinemaProvider.ready(it.url)) }.forEach { entry ->
@@ -183,9 +196,10 @@ object WebSourceFallback {
             is Video.Type.Movie -> videoType.releaseDate.take(4).toIntOrNull()
             is Video.Type.Episode -> videoType.tvShow.releaseDate?.take(4)?.toIntOrNull()
         }
-        val targetNormalized = normalizeTitle(targetTitle)
+        val clean = Lab201Playback.title(targetTitle)
+        val targetNormalized = normalizeTitle(clean)
 
-        val results = withTimeoutOrNull(9_000L) { provider.search(targetTitle, 1) }.orEmpty()
+        val results = withTimeoutOrNull(9_000L) { provider.search(clean, 1) }.orEmpty()
         return results
             .filter {
                 when (videoType) {
@@ -204,7 +218,7 @@ object WebSourceFallback {
                     is TvShow -> item.released?.get(Calendar.YEAR)
                     else -> null
                 }
-                val normalized = normalizeTitle(title)
+                val normalized = normalizeTitle(Lab201Playback.title(title))
                 val score = when {
                     normalized.isBlank() || targetNormalized.isBlank() -> 0
                     targetYear != null && year != null && kotlin.math.abs(year-targetYear)>1 -> 0

@@ -149,7 +149,7 @@ object GuardaSerieProvider : EndpointManagedProvider {
 
     private suspend fun getDocument(url: String): Document {
         try {
-            val doc = service.getPage(url)
+            val doc = service.getPage(Lab201Playback.page(baseUrl,url,name))
             val html = doc.outerHtml()
             if (requiresClearance(html)) {
                 throw CloudflareChallengeException(url)
@@ -389,7 +389,7 @@ object GuardaSerieProvider : EndpointManagedProvider {
 
         val seasonEl = doc.select("div#seasons div.tvseason").firstOrNull { el ->
             val titleText = el.selectFirst("div.les-title strong")?.text()?.trim() ?: ""
-            Regex("Stagione\\s+$seasonNum", RegexOption.IGNORE_CASE).containsMatchIn(titleText)
+            Regex("Stagione\\s+$seasonNum(?!\\d)", RegexOption.IGNORE_CASE).containsMatchIn(titleText)
         } ?: return emptyList()
 
         val contentEl = seasonEl.selectFirst("div.les-content") ?: return emptyList()
@@ -457,39 +457,14 @@ object GuardaSerieProvider : EndpointManagedProvider {
     }
 
     override suspend fun getServers(id: String, videoType: Video.Type): List<Video.Server> {
-        val doc = getDocument(id)
-
-        // Same logic for both Movies and Episodes as they share the HTML structure
-        return doc.select("div#player2 div[id^=tab]").mapIndexedNotNull { index, tabDiv ->
-            val iframe = tabDiv.selectFirst("div.movieplay iframe")
-            val iframeSrc = iframe?.attr("data-src")?.takeIf { it.isNotBlank() }
-                ?: iframe?.attr("src")?.takeIf { it.isNotBlank() }
-                ?: return@mapIndexedNotNull null
-
-            val finalUrl = iframeSrc.trim()
-
-            try {
-                val hostName = finalUrl.toHttpUrl().host
-                    .replaceFirst("www.", "")
-                    .substringBefore(".")
-                    .replaceFirstChar { char ->
-                        if (char.isLowerCase()) char.titlecase() else char.toString()
-                    }
-                
-                val serverName = "Server ${index + 1} - $hostName"
-
-                Video.Server(
-                    id = finalUrl,
-                    name = serverName,
-                    src = finalUrl
-                )
-            } catch (_: Exception) {
-                null
-            }
-        }
+        val page = Lab201Playback.page(baseUrl,id,name)
+        val doc = getDocument(page)
+        val outer = Lab201Playback.links(doc,doc.location().ifBlank { page })
+        return outer
     }
 
     override suspend fun getVideo(server: Video.Server): Video {
+        if (Lab201Playback.direct(server.src)) return Video(source=server.src)
         return Extractor.extract(server.src, server)
     }
 }
