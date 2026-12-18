@@ -21,7 +21,8 @@
         "app/src/test/java/com/streamflixreborn/streamflix/providers/Lab190CollectionPolicyTest.kt",
         "app/src/test/java/com/streamflixreborn/streamflix/fragments/search/Lab191SearchPolicyTest.kt",
         "app/src/test/java/com/streamflixreborn/streamflix/fragments/search/Lab192MetadataPolicyTest.kt",
-        "app/src/test/java/com/streamflixreborn/streamflix/providers/Lab193EndpointPolicyTest.kt"
+        "app/src/test/java/com/streamflixreborn/streamflix/providers/Lab193EndpointPolicyTest.kt",
+        "app/src/test/java/com/streamflixreborn/streamflix/providers/Lab194WebFeedTest.kt"
       ],
       "junitDir": "app/build/test-results/testDebugUnitTest",
       "timeoutMs": 1200000
@@ -166,6 +167,20 @@
       ],
       "junitClasses": [
         "com.streamflixreborn.streamflix.providers.Lab193EndpointPolicyTest"
+      ]
+    },
+    {
+      "id": "visionflix.lab194.web.feed",
+      "priority": "P1",
+      "suites": [
+        "android-jvm-complete"
+      ],
+      "requiredAt": [
+        "lab",
+        "promotion"
+      ],
+      "junitClasses": [
+        "com.streamflixreborn.streamflix.providers.Lab194WebFeedTest"
       ]
     }
   ]

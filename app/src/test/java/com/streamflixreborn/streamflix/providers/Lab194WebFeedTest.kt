@@ -1,0 +1,47 @@
+package com.streamflixreborn.streamflix.providers
+
+import org.junit.Assert.*
+import org.junit.Test
+
+class Lab194WebFeedTest {
+    private val feed = Lab194WebFeed
+    private val old = "https://altadefinizione-01.example"
+    private val fresh = "https://altadefinizionex.example"
+
+    @Test fun customSourcesArePreservedWithoutDuplicatingTheFeed() {
+        val preferred = "https://pastebin.com/raw/KgQ4jTy6"
+        val custom = "https://catalog.example/sources"
+        assertEquals(listOf(preferred, custom), feed.prioritize(listOf(custom), preferred))
+        assertEquals(listOf(preferred, custom), feed.prioritize(
+            listOf(custom, "https://pastebin.com/KgQ4jTy6", preferred), preferred))
+    }
+
+    @Test fun rawLinesAreReadInOrder() {
+        assertEquals(listOf(old, fresh), feed.lines("\uFEFF$old\r\n# skip\n  $fresh \n$old\n"))
+    }
+
+    @Test fun domainVariantsUseTheNamedEngine() {
+        val mappings = mapOf("streamingunity" to "StreamingCommunity",
+            "streamingcommunityz" to "StreamingCommunity", "cb01one" to "CB01",
+            "altadefinizionex" to "Altadefinizione01", "guardaseriex" to "GuardaSerie",
+            "www.animeworld" to "AnimeWorld", "www.animeunity" to "AnimeUnity",
+            "www.animesaturn" to "AnimeSaturn")
+        for ((prefix, name) in mappings) assertEquals(name, feed.engine("https://$prefix.example"))
+    }
+
+    @Test fun unknownNamesAreNotAssignedByPositionOrPath() {
+        assertEquals("Adaptive Cinema", feed.engine("https://example.org/altadefinizione"))
+        assertEquals("Adaptive Cinema", feed.engine("https://other-cb01.example"))
+    }
+
+    @Test fun obsoleteSelectionCanMoveToVerifiedSuccessor() {
+        assertEquals(fresh, feed.replacement("Altadefinizione01", old, setOf(old), listOf(fresh)))
+        assertNull(feed.replacement("Altadefinizione01", old, setOf(old), listOf("https://animeworld.example")))
+    }
+
+    @Test fun keepCurrentAndManualSelections() {
+        assertNull(feed.replacement("Altadefinizione01", old, setOf(old), listOf(fresh, old)))
+        assertNull(feed.replacement("Altadefinizione01", old, emptySet(), listOf(fresh)))
+        assertNull(feed.replacement("Adaptive Cinema", old, setOf(old), listOf(fresh)))
+    }
+}

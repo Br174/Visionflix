@@ -38,21 +38,8 @@ object ProviderEndpointRegistry {
 
     private const val PREFS_SUFFIX = ".provider_endpoint_registry"
     private const val KEY_REMOTE = "remote_entries"
-    private const val KEY_REFRESH_AT = "refresh_at"
+    private const val KEY_REFRESH_AT = "refresh_at_lab194"
     private const val REFRESH_TTL_MS = 10 * 60 * 1000L
-
-    private val aliases = linkedMapOf(
-        "streamingunity" to "StreamingCommunity",
-        "streamingcommunity" to "StreamingCommunity",
-        "cb01" to "CB01",
-        "altadefinizione" to "Altadefinizione01",
-        "guardaserie" to "GuardaSerie",
-        "guardaplay" to "GuardaFlix",
-        "guardaflix" to "GuardaFlix",
-        "animeworld" to "AnimeWorld",
-        "animeunity" to "AnimeUnity",
-        "animesaturn" to "AnimeSaturn",
-    )
 
     private val client = OkHttpClient.Builder()
         .callTimeout(7, TimeUnit.SECONDS)
@@ -166,7 +153,14 @@ object ProviderEndpointRegistry {
         }
 
         val sourceUrls = SourcePreferences.get(StreamFlixApp.instance, SourcePreferences.SourceType.WEB)
-        val lists = sourceUrls.map { source -> runCatching { readRemoteSource(source) }.getOrNull() }
+        val previous = cachedRemoteEntries()
+        val previousSelection = providers.associate { it.name to selectedOverride(it.name) }
+        val lists = coroutineScope {
+            val readers = Semaphore(3)
+            sourceUrls.map { source -> async {
+                readers.withPermit { runCatching { readRemoteSource(source) }.getOrNull() }
+            } }.awaitAll()
+        }
         val rawEntries = lists.filterNotNull().flatten()
 
         val providerByName = providers.associateBy { it.name }
@@ -179,40 +173,55 @@ object ProviderEndpointRegistry {
             }
             .distinctBy { it.engineName.lowercase() + "|" + it.url.lowercase() }
 
-        val checked = if (lists.isNotEmpty() && lists.all { it == null })
-            cachedRemoteEntries().filter { it.engineName in providerByName }.map { it.copy(healthy = false) }
-        else coroutineScope {
-            val checks = Semaphore(3)
-            parsed.map { entry ->
-                async { checks.withPermit {
-                    val probe = probe(entry.url)
-                    // Unknown sites must expose a recognizable public catalogue,
-                    // not just an HTTP 200 landing page.
-                    val compatible = if (probe.first && entry.engineName == AdaptiveCinemaProvider.name) {
-                        withTimeoutOrNull(6_000L) {
-                            AdaptiveCinemaProvider.recognizesSite(probe.second ?: entry.url)
-                        } == true
-                    } else probe.first
-                    val address = probe.second?.let(::normalizeUrl) ?: return@withPermit entry.copy(healthy = false)
-                    val good = if (compatible && entry.engineName == Altadefinizione01Provider.name)
-                        Altadefinizione01Provider.hasCatalogueAt(address)
-                    else compatible
-                    entry.copy(url = if (good) address else entry.url, healthy = good)
-                } }
-            }.awaitAll()
+        val checks = Semaphore(3)
+        val checked = coroutineScope {
+            parsed.groupBy { it.engineName }.values.map { group ->
+                async {
+                    val result = group.map { entry ->
+                        checks.withPermit {
+                            val engine = providerByName[entry.engineName] as? EndpointManagedProvider
+                            val address = Lab193EndpointPolicy.firstWorking(listOf(entry.url)) { url ->
+                                val response = probe(url)
+                                if (!response.first || engine == null) return@firstWorking null
+                                val target = normalizeUrl(response.second ?: url) ?: return@firstWorking null
+                                target.takeIf { hasCatalogue(engine, it) }
+                            }
+                            entry.copy(url = address ?: entry.url, healthy = address != null)
+                        }
+                    }
+                    val name = group.first().engineName
+                    val candidate = result.firstOrNull { it.healthy }?.url
+                    if (candidate != null) {
+                        val p = prefs()
+                        p.edit().putString(key("auto", name), candidate)
+                            .putString(key("lastgood", name), candidate).apply()
+                    }
+                    result
+                }
+            }.awaitAll().flatten()
         }
-
-        // One-provider updates must not discard every other remote source entry.
-        val retained = if (providers.size == 1) {
-            cachedRemoteEntries().filterNot { existing ->
-                providers.any { it.name == existing.engineName }
+        val retained = previous.filter { old ->
+            old.engineName !in providerByName ||
+                (lists.any { it == null } && checked.none { it.engineName == old.engineName })
+        }
+        val updated = (checked + retained).distinctBy { it.engineName to it.url }
+        checked.filter { it.healthy }.groupBy { it.engineName }.forEach { (name, matches) ->
+            verified[name] = matches.first().url
+        }
+        verified.putAll(refreshManagedEndpoints(providers.filter { it.name !in verified }))
+        for ((name, auto) in verified) {
+            val before = previousSelection[name] ?: continue
+            val replacement = Lab194WebFeed.replacement(name, before,
+                previous.filter { it.engineName == name }.map { it.url }.toSet(),
+                checked.filter { it.engineName == name && it.healthy }.map { it.url })
+            if (replacement == auto && selectedOverride(name) == before && manualEndpoint(name) == null) {
+                selectRemote(name, auto)
             }
-        } else emptyList()
-        persistRemoteEntries(retained + checked)
-        if (providers.size > 1 && lists.none { it == null })
+        }
+        persistRemoteEntries(updated)
+        if (providers.size > 1 && lists.none { it == null } && checked.isNotEmpty())
             runCatching { prefs().edit().putLong(KEY_REFRESH_AT, now).apply() }
-        verified.putAll(refreshManagedEndpoints(providers, checked))
-        checked.filter { it.enabled }
+        updated.filter { it.enabled && it.engineName in providerByName }
         }
     }
 
@@ -233,7 +242,7 @@ object ProviderEndpointRegistry {
     }
 
     private suspend fun refreshManagedEndpoints(
-        providers: Collection<Provider>, remoteEntries: List<RemoteEntry>,
+        providers: Collection<Provider>,
     ): Map<String, String> = coroutineScope {
         val gate = Semaphore(3)
         providers.filterIsInstance<EndpointManagedProvider>().map { provider ->
@@ -242,14 +251,10 @@ object ProviderEndpointRegistry {
                     val p = prefs()
                     val auto = key("auto", provider.name)
                     val good = key("lastgood", provider.name)
-                    val remote = remoteEntries.filter { it.engineName == provider.name && it.enabled && it.healthy }
-                        .map { it.url }
-                    val urls = Lab193EndpointPolicy.candidates(remote, p.getString(auto, null),
+                    val urls = Lab193EndpointPolicy.candidates(emptyList(), p.getString(auto, null),
                         p.getString(good, null), provider.builtInBaseUrl).mapNotNull(::normalizeUrl)
                     val chosen = Lab193EndpointPolicy.firstWorking(urls) { url ->
-                        if (url in remote && (provider === Altadefinizione01Provider || provider === AdaptiveCinemaProvider))
-                            return@firstWorking url
-                        val address = if (url in remote) url else {
+                        val address = run {
                             val result = probe(url)
                             if (!result.first) return@firstWorking null
                             normalizeUrl(result.second ?: url) ?: return@firstWorking null
@@ -296,14 +301,16 @@ object ProviderEndpointRegistry {
         verifyServer: Boolean = false,
     ): RefreshResult = withContext(Dispatchers.IO) {
         val managed = provider as? EndpointManagedProvider
+        if (managed != null && refreshRegistry) refreshIfNeeded(listOf(provider), force = true)
         val originalSelection = selectedOverride(provider.name)
         try {
         // Check the exact remote source the user requested, not a different engine homepage.
-        if (managed != null && refreshRegistry) refreshIfNeeded(listOf(provider), force = true)
         val mode = when {
             !requestedEndpoint.isNullOrBlank() -> "Fonte selezionata"
             manualEndpoint(provider.name) != null -> "Link manuale protetto. Per cambiarlo usa Ripristina indirizzo automatico"
             selectedOverride(provider.name) != null -> "Fonte selezionata"
+            cachedRemoteEntries().any { it.healthy && it.engineName == provider.name && it.url == provider.baseUrl } ->
+                "Indirizzo automatico da lista web"
             else -> "Indirizzo automatico"
         }
         if (!requestedEndpoint.isNullOrBlank()) {
@@ -431,13 +438,14 @@ object ProviderEndpointRegistry {
         val fetchSource = normalizeSourceUrl(source)
         val request = Request.Builder()
             .url(fetchSource)
+            .header("Cache-Control", "no-cache")
             .header("User-Agent", "Mozilla/5.0 (Android) VerlezzaVision/1.0")
             .build()
 
         client.newCall(request).execute().use { response ->
             if (!response.isSuccessful) throw java.io.IOException("Lista provider non disponibile")
             val body = response.body?.string().orEmpty().trim()
-            if (body.isBlank()) return emptyList()
+            if (body.isBlank() || body.startsWith("<")) throw java.io.IOException("Lista vuota o non valida")
 
             if (body.startsWith("[")) {
                 val array = runCatching { JSONArray(body) }.getOrNull()
@@ -453,10 +461,7 @@ object ProviderEndpointRegistry {
                 }
             }
 
-            return body.lineSequence()
-                .map { it.trim() }
-                .filter { it.isNotBlank() && !it.startsWith("#") }
-                .toList()
+            return Lab194WebFeed.lines(body)
         }
     }
 
@@ -510,17 +515,8 @@ object ProviderEndpointRegistry {
         )
     }
 
-    private fun resolveEngine(url: String, explicitEngine: String): String? {
-        if (explicitEngine.isNotBlank()) {
-            return aliases.entries.firstOrNull {
-                explicitEngine.contains(it.key, ignoreCase = true) ||
-                    explicitEngine.equals(it.value, ignoreCase = true)
-            }?.value ?: explicitEngine
-        }
-        val compact = hostOf(url).replace(".", "").replace("-", "")
-        return aliases.entries.firstOrNull { compact.contains(it.key) }?.value
-            ?: "Adaptive Cinema"
-    }
+    private fun resolveEngine(url: String, explicitEngine: String): String? =
+        Lab194WebFeed.engine(url, explicitEngine)
 
     private fun probe(url: String): Pair<Boolean, String?> {
         val normalized = normalizeUrl(url) ?: return false to null

@@ -1,6 +1,7 @@
 package com.streamflixreborn.streamflix.utils
 
 import android.content.Context
+import com.streamflixreborn.streamflix.providers.Lab194WebFeed
 import com.streamflixreborn.streamflix.BuildConfig
 import org.json.JSONArray
 
@@ -19,6 +20,7 @@ object SourcePreferences {
         Context.MODE_PRIVATE,
     )
 
+    @Synchronized
     fun get(context: Context, type: SourceType): List<String> {
         val key = if (type == SourceType.IPTV) KEY_IPTV else KEY_WEB
         val defaults = if (type == SourceType.IPTV) {
@@ -27,8 +29,9 @@ object SourcePreferences {
             listOf(DEFAULT_WEB_SOURCE)
         }
 
-        val raw = prefs(context).getString(key, null) ?: return defaults
-        return runCatching {
+        val store = prefs(context)
+        val raw = store.getString(key, null)
+        val saved = if (raw == null) defaults else runCatching {
             val array = JSONArray(raw)
             buildList {
                 for (i in 0 until array.length()) {
@@ -39,8 +42,18 @@ object SourcePreferences {
                 }
             }.distinct()
         }.getOrDefault(defaults)
+        // Add the requested feed once even on upgrades with custom lists.
+        // Subsequent edits and removals remain under the user's control.
+        if (type == SourceType.WEB && !store.getBoolean("web_feed_194", false)) {
+            val ordered = Lab194WebFeed.prioritize(saved, DEFAULT_WEB_SOURCE)
+            store.edit().putString(key, JSONArray(ordered).toString())
+                .putBoolean("web_feed_194", true).apply()
+            return ordered
+        }
+        return saved
     }
 
+    @Synchronized
     fun set(context: Context, type: SourceType, values: List<String>) {
         val key = if (type == SourceType.IPTV) KEY_IPTV else KEY_WEB
         val normalized = values
