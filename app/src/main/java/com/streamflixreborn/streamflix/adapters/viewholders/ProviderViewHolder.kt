@@ -50,8 +50,9 @@ class ProviderViewHolder(
     private fun displayMobileItem(binding: ItemProviderMobileBinding) {
         binding.root.apply {
             setOnClickListener {
-                val endpointOverride = provider.endpointOverride
-                if (provider.origin == Provider.Origin.PASTEBIN && !provider.endpointHealthy) {
+                val retryEuro = provider.provider is com.streamflixreborn.streamflix.providers.EuroBase && !provider.endpointHealthy
+                val endpointOverride = provider.endpointOverride.takeUnless { retryEuro }
+                if (provider.origin == Provider.Origin.PASTEBIN && !provider.endpointHealthy && !retryEuro) {
                     Toast.makeText(context, "Provider Pastebin non disponibile", Toast.LENGTH_SHORT).show()
                     return@setOnClickListener
                 }
@@ -92,8 +93,9 @@ class ProviderViewHolder(
     private fun displayTvItem(binding: ItemProviderTvBinding) {
         binding.root.apply {
             setOnClickListener {
-                val endpointOverride = provider.endpointOverride
-                if (provider.origin == Provider.Origin.PASTEBIN && !provider.endpointHealthy) {
+                val retryEuro = provider.provider is com.streamflixreborn.streamflix.providers.EuroBase && !provider.endpointHealthy
+                val endpointOverride = provider.endpointOverride.takeUnless { retryEuro }
+                if (provider.origin == Provider.Origin.PASTEBIN && !provider.endpointHealthy && !retryEuro) {
                     Toast.makeText(context, "Provider Pastebin non disponibile", Toast.LENGTH_SHORT).show()
                     return@setOnClickListener
                 }

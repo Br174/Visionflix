@@ -90,7 +90,7 @@ class ProvidersViewModel : ViewModel() {
                         val engine = Provider.providers.keys.firstOrNull { it.name == entry.engineName }
                             ?: return@mapNotNull null
                         ModelProvider(
-                            name = if (entry.healthy) entry.displayName else "${entry.displayName} · non disponibile",
+                            name = if (entry.healthy) entry.displayName else if (engine is com.streamflixreborn.streamflix.providers.EuroBase) entry.displayName + " · riprova" else "${entry.displayName} · non disponibile",
                             logo = entry.logo ?: engine.logo,
                             language = entry.language,
                             provider = engine,

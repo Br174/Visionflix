@@ -95,4 +95,24 @@ class Lab194WebFeedTest {
         assertEquals(listOf(2,1),rows.map { it.links.size })
         assertEquals("Due",rows.last().title)
     }
+
+    @Test fun euroArchiveUsesLiveCategoryPath() {
+        val root = "https://eurostreamings.digital"
+        assertEquals("$root/category/serie-tv-archive/", EuroPages.seriesArchive(root,1))
+        assertEquals("$root/category/serie-tv-archive/page/2/", EuroPages.seriesArchive(root,2))
+    }
+    @Test fun euroRejectsLoopAndExternalRedirects() {
+        val from = "https://eurostreaming.design/archive?type=tv"
+        assertNull(EuroPages.redirect(from,from,setOf(from)))
+        assertNull(EuroPages.redirect(from,"//example.org/",setOf(from)))
+        assertNull(EuroPages.redirect(from,"http://eurostreaming.design/",setOf(from)))
+        assertEquals("https://eurostreaming.design/archive/",EuroPages.redirect(from,"/archive/",setOf(from)))
+    }
+    @Test fun euroLivePostLayoutKeepsImageAndExcludesSidebar() {
+        val html = """<li class="post type-post"><div class="post-thumb"><a href="/abc/"><img src="/abc.jpg"></a></div>
+            <div class="post-content"><h2><a href="/abc/" title="ABC">ABC</a></h2></div></li><aside><h2><a href="/other/">Other</a></h2></aside>"""
+        val card = EuroPages.cards(org.jsoup.Jsoup.parse(html,"https://eurostreamings.digital/"),false).single()
+        assertEquals("ABC",card.title)
+        assertEquals("https://eurostreamings.digital/abc.jpg",card.image)
+    }
 }

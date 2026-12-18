@@ -44,8 +44,21 @@ internal object EuroPages {
         return prefix + (if (page == 1) "/" else "/page/$page/") + if (q.isEmpty()) "" else "?s=$q"
     }
 
+    fun seriesArchive(root: String, page: Int): String {
+        require(page > 0)
+        return root.trimEnd('/') + "/category/serie-tv-archive/" + if (page == 1) "" else "page/$page/"
+    }
+
+    fun redirect(from: String, location: String?, seen: Set<String>): String? {
+        if (location.isNullOrBlank()) return null
+        val next = runCatching { URI(from).resolve(location).toString().substringBefore('#') }.getOrNull() ?: return null
+        if (!AdaptiveSourceRules.matchesSameHost(from,next) || next in seen) return null
+        if (URI(from).scheme == "https" && URI(next).scheme != "https") return null
+        return next
+    }
+
     fun cards(doc: Document, archive: Boolean): List<Card> {
-        val selector = if (archive) "a[href*=/detail/]" else "h2 a[href], h3 a[href], a[href]:has(h2), article a[href]:has(img)"
+        val selector = if (!archive && doc.selectFirst("li.post h2 a[href]") != null) "li.post h2 a[href]" else if (archive) "a[href*=/detail/]" else "h2 a[href], h3 a[href], a[href]:has(h2), article a[href]:has(img)"
         return doc.select(selector).mapNotNull { a ->
             val url = a.absUrl("href").substringBefore('#')
             if (!AdaptiveSourceRules.matchesSameHost(doc.location(),url)) return@mapNotNull null
@@ -119,12 +132,49 @@ internal abstract class EuroBase(
     override val baseUrl get() = ProviderEndpointRegistry.effectiveBaseUrl(name,builtInBaseUrl)
     override val logo get() = "$baseUrl/favicon.ico"
 
-    private suspend fun read(url: String): Document = withContext(Dispatchers.IO) {
-        require(AdaptiveSourceRules.matchesSameHost(baseUrl,url))
-        val response = Jsoup.connect(url).userAgent("Mozilla/5.0 (Android) AppleWebKit/537.36 Chrome/130.0 Mobile Safari/537.36")
-            .timeout(8000).maxBodySize(3_000_000).followRedirects(false).execute()
-        if (response.statusCode()!=200) throw java.io.IOException("Risposta non valida")
-        response.parse()
+    private val http by lazy {
+        okhttp3.OkHttpClient.Builder()
+            .dns(com.streamflixreborn.streamflix.utils.DnsResolver.doh)
+            .followRedirects(false).followSslRedirects(false)
+            .callTimeout(6,java.util.concurrent.TimeUnit.SECONDS).build()
+    }
+
+    private suspend fun read(url: String, root: String = baseUrl): Document = withContext(Dispatchers.IO) {
+        require(AdaptiveSourceRules.matchesSameHost(root,url))
+        val seen = linkedSetOf<String>()
+        var current = url
+        repeat(4) {
+            seen.add(current)
+            val request = okhttp3.Request.Builder().url(current)
+                .header("User-Agent","Mozilla/5.0 (Android) VerlezzaVision/1.0")
+                .header("Accept","text/html,application/xhtml+xml").build()
+            http.newCall(request).execute().use { response ->
+                if (response.isRedirect) {
+                    current = EuroPages.redirect(current,response.header("Location"),seen)
+                        ?: throw java.io.IOException("Reindirizzamento non valido per $name")
+                } else {
+                    if (!response.isSuccessful) throw java.io.IOException("$name HTTP "+response.code)
+                    return@withContext Jsoup.parse(response.peekBody(3000000L).string(),current)
+                }
+            }
+        }
+        throw java.io.IOException("Troppi reindirizzamenti per $name")
+    }
+
+    internal suspend fun availableAt(root: String): Boolean {
+        val url = EuroPages.address(root,archive,false,1)
+        return try { EuroPages.cards(read(url,root),archive).isNotEmpty() }
+        catch (_: java.io.IOException) { false }
+    }
+
+    private fun seriesFallback(id: String) = archive && id.startsWith("series:")
+    private suspend fun showDocument(id: String): Document {
+        if (!seriesFallback(id)) return read(detail(id))
+        val engine = EuroSeriesProvider
+        val path = URI(id.removePrefix("series:").substringBefore('#')).rawPath
+        require(path.startsWith("/") && !path.startsWith("//"))
+        val root = engine.baseUrl
+        return read(root.trimEnd('/')+path,root)
     }
 
     private fun detail(id: String): String {
@@ -143,19 +193,48 @@ internal abstract class EuroBase(
     override suspend fun getMovies(page: Int): List<Movie> = if (!archive) emptyList() else
         list(page,true).filter { it.movie }.map { Movie(id=it.url,title=it.title,poster=it.image,providerName=name) }
 
-    override suspend fun getTvShows(page: Int) = list(page,false).filterNot { it.movie }
+    private suspend fun alternate(page: Int, query: String = ""): List<EuroPages.Card> {
+        val root = EuroSeriesProvider.baseUrl
+        val url = if (query.isBlank()) EuroPages.seriesArchive(root,page)
+            else EuroPages.address(root,false,false,page,query)
+        return EuroPages.cards(read(url,root),false).map { if (archive) it.copy(url="series:"+it.url) else it }
+    }
+
+    @Volatile private var alternateRoot: String? = null
+    override fun onEndpointSelectionChanged() { alternateRoot = null }
+
+    private suspend fun shows(page: Int, query: String = ""): List<EuroPages.Card> {
+        val root = baseUrl
+        if (archive && alternateRoot == root && (page > 1 || query.isNotBlank()) &&
+            ProviderEndpointRegistry.diagnosticAddress(name) == null) return alternate(page,query)
+        val primary = try { list(page,false,query) } catch (_: java.io.IOException) { null }
+        if (!primary.isNullOrEmpty() && query.isBlank() && page == 1) alternateRoot = null
+        if (primary != null && (primary.isNotEmpty() || page > 1 || query.isNotBlank())) return primary
+        if (ProviderEndpointRegistry.diagnosticAddress(name) != null || (!archive && query.isNotBlank())) return primary.orEmpty()
+        return alternate(page,query).also {
+            if (archive && page == 1 && query.isBlank() && it.isNotEmpty()) alternateRoot = root
+        }
+    }
+
+    override suspend fun getTvShows(page: Int) = shows(page).filterNot { it.movie }
         .map { TvShow(id=it.url,title=it.title,poster=it.image,providerName=name) }
 
-    override suspend fun getHome(): List<Category> = buildList {
-        val shows = try { getTvShows(1) } catch (_: java.io.IOException) { emptyList() }
-        if (shows.isNotEmpty()) add(Category("Serie TV",shows))
-        val films = try { getMovies(1) } catch (_: java.io.IOException) { emptyList() }
-        if (films.isNotEmpty()) add(Category("Film",films))
+    override suspend fun getHome(): List<Category> = coroutineScope {
+        val movies = async { try { getMovies(1) } catch (_: java.io.IOException) { emptyList() } }
+        val series = try { getTvShows(1) } catch (_: java.io.IOException) { emptyList() }
+        val films = movies.await()
+        if (series.isEmpty() && films.isEmpty())
+            throw java.io.IOException("$name non raggiungibile. Controlla l'indirizzo nelle impostazioni del provider.")
+        buildList {
+            if (series.isNotEmpty()) add(Category(if (seriesFallback(series.first().id))
+                "Serie TV · archivio alternativo Eurostreaming Serie" else "Serie TV",series))
+            if (films.isNotEmpty()) add(Category("Film",films))
+        }
     }
 
     override suspend fun search(query: String, page: Int): List<AppAdapter.Item> {
-        if (query.isBlank()) return getTvShows(page) + getMovies(page)
-        return list(page,false,query).map { c ->
+        if (query.isBlank()) return getTvShows(page) + (try { getMovies(page) } catch (_: java.io.IOException) { emptyList() })
+        return shows(page,query).map { c ->
             if (c.movie) Movie(id=c.url,title=c.title,poster=c.image,providerName=name)
             else TvShow(id=c.url,title=c.title,poster=c.image,providerName=name)
         }
@@ -169,20 +248,20 @@ internal abstract class EuroBase(
         return Movie(id=id,title=title(doc),poster=poster(doc),overview=doc.selectFirst("meta[name=description]")?.attr("content"),providerName=name)
     }
     override suspend fun getTvShow(id: String): TvShow {
-        val doc = read(detail(id))
+        val doc = showDocument(id)
         val seasons = EuroPages.rows(doc).map { it.season }.distinct().sorted().map { Season(id="$id#s$it",number=it) }
         return TvShow(id=id,title=title(doc),poster=poster(doc),overview=doc.selectFirst("meta[name=description]")?.attr("content"),providerName=name,seasons=seasons)
     }
     override suspend fun getEpisodesBySeason(seasonId: String): List<Episode> {
         val number = seasonId.substringAfterLast("#s").toInt()
-        return EuroPages.rows(read(detail(seasonId))).filter { it.season==number }.sortedBy { it.episode }.map {
+        return EuroPages.rows(showDocument(seasonId)).filter { it.season==number }.sortedBy { it.episode }.map {
             Episode(id=seasonId+"e"+it.episode,number=it.episode,title=it.title.ifBlank { "Episodio "+it.episode })
         }
     }
     override suspend fun getServers(id: String, videoType: Video.Type): List<Video.Server> {
         if ('#' !in id) return if (archive) AdaptiveCinemaProvider.getServers(detail(id),videoType) else emptyList()
         val key = id.substringAfterLast('#')
-        val row = EuroPages.rows(read(detail(id))).firstOrNull { "s"+it.season+"e"+it.episode == key } ?: return emptyList()
+        val row = EuroPages.rows(showDocument(id)).firstOrNull { "s"+it.season+"e"+it.episode == key } ?: return emptyList()
         return row.links.map { (url,label) -> Video.Server(id=url,name=label,src=url) }
     }
     override suspend fun getVideo(server: Video.Server): Video {

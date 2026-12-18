@@ -38,7 +38,7 @@ object ProviderEndpointRegistry {
 
     private const val PREFS_SUFFIX = ".provider_endpoint_registry"
     private const val KEY_REMOTE = "remote_entries"
-    private const val KEY_REFRESH_AT = "refresh_at_lab197"
+    private const val KEY_REFRESH_AT = "refresh_at_lab199"
     private const val REFRESH_TTL_MS = 10 * 60 * 1000L
 
     private val client = OkHttpClient.Builder()
@@ -216,6 +216,7 @@ object ProviderEndpointRegistry {
                         checks.withPermit {
                             val engine = providerByName[entry.engineName] as? EndpointManagedProvider
                             val address = Lab193EndpointPolicy.firstWorking(listOf(entry.url)) { url ->
+                                if (engine is EuroBase) return@firstWorking url.takeIf { engine.availableAt(it) }
                                 val response = probe(url)
                                 if (!response.first || engine == null) return@firstWorking null
                                 val target = normalizeUrl(response.second ?: url) ?: return@firstWorking null
@@ -265,6 +266,7 @@ object ProviderEndpointRegistry {
     }
 
     private suspend fun hasCatalogue(provider: EndpointManagedProvider, address: String): Boolean {
+        if (provider is EuroBase) return provider.availableAt(address)
         if (provider === Altadefinizione01Provider) return Altadefinizione01Provider.hasCatalogueAt(address)
         if (provider === AdaptiveCinemaProvider) return AdaptiveCinemaProvider.recognizesSite(address)
         return withContext(trial.asContextElement(provider.name to address)) {
