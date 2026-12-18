@@ -762,8 +762,6 @@ class SearchViewModel(database: AppDatabase, availabilityContext: Context? = nul
         query: String,
         filters: AdvancedSearchFilters,
         page: Int,
-        sharedMetadata: List<AppAdapter.Item>? = null,
-        candidateLimit: Int = 24,
         providedPage: List<AppAdapter.Item>? = null,
         inlineRecovery: Boolean = true,
     ): List<AppAdapter.Item> {
@@ -779,13 +777,15 @@ class SearchViewModel(database: AppDatabase, availabilityContext: Context? = nul
             genres = emptySet(),
         ) else filters
         // A thin provider poster is not proof of a non-matching genre/year.
-        // Local facts first, one batched TMDb catalogue lookup ONLY when a
+        // Local facts first, then bounded verification only when a
         // requested filter cannot be evaluated from available source fields.
         if (raw.isEmpty()) return emptyList()
         val local = applyProviderFilters(raw, effectiveFilters)
         val hasYearFilter = filters.year != null ||
             !filters.dateFrom.isNullOrBlank() || !filters.dateTo.isNullOrBlank()
-        val missingGenre = effectiveFilters.effectiveGenres.isNotEmpty() && raw.any { item ->
+        val missingGenre = (effectiveFilters.effectiveGenres.isNotEmpty() ||
+            effectiveFilters.type == AdvancedSearchFilters.ContentType.ANIME ||
+            effectiveFilters.type == AdvancedSearchFilters.ContentType.CARTOON) && raw.any { item ->
             val entries = when (item) {
                 is Movie -> item.genres
                 is TvShow -> item.genres
@@ -806,7 +806,8 @@ class SearchViewModel(database: AppDatabase, availabilityContext: Context? = nul
             }
             released == null && Lab172NativeYearPolicy.fromTitle(title) == null
         }
-        val strictMetadata = Lab174FilteredSourcePolicy.requiresStrictMetadata(filters)
+        val strictMetadata = Lab174FilteredSourcePolicy.requiresStrictMetadata(filters) ||
+            filters.type == AdvancedSearchFilters.ContentType.ANIME
         if (!strictMetadata && !missingGenre && !missingYear) return local
         if (!tmdbConfigured()) {
             if (!strictMetadata && local.isNotEmpty()) return local
@@ -816,25 +817,8 @@ class SearchViewModel(database: AppDatabase, availabilityContext: Context? = nul
                 "oppure una categoria nativa del provider."
             )
         }
-        val approved = sharedMetadata ?: searchTmdbAdvanced(
-            TmdbProvider(provider.language),
-            query, filters, page,
-            candidateSelection = !Lab173TvCombinedFilterPolicy.needsBroaderCountryWindow(filters, query) &&
-                !missingGenre && !missingYear
-        )
-        if (approved.isEmpty()) {
-            if (!strictMetadata && local.isNotEmpty()) return local
-            return emptyList()
-        }
-        val keys = approved.mapNotNull(::filterMatchKey).toSet()
-        val metadataVerified = applyProviderFilters(raw, effectiveFilters, trustMetadata = true)
-            .filter { item -> filterMatchKey(item)?.let { key ->
-                Lab164SearchMatchPolicy.matchesMetadata(key, keys)
-            } == true }
-        // Strict country/language/platform must never be inferred locally.
-        // For genre/year, locally proven matches remain visible immediately.
-        return if (strictMetadata) metadataVerified
-            else (local + metadataVerified).distinctBy { it.searchIdentityKey() }
+        // Validate the actual provider cards, never intersect unrelated page numbers.
+        return verifyItalianSourcePage(raw, effectiveFilters)
     }
 
     private fun filterMatchKey(item: AppAdapter.Item): String? {
@@ -986,7 +970,6 @@ class SearchViewModel(database: AppDatabase, availabilityContext: Context? = nul
     private suspend fun nativeProviderPage(
         provider: Provider, pageIndex: Int, filters: AdvancedSearchFilters,
         text: String,
-        metadata: List<AppAdapter.Item>? = null,
         inlineRecovery: Boolean = true,
     ): Pair<List<AppAdapter.Item>, List<AppAdapter.Item>> {
         if (provider is TmdbProvider && (filters.isActive || text.isNotBlank())) {
@@ -1001,7 +984,7 @@ class SearchViewModel(database: AppDatabase, availabilityContext: Context? = nul
         ) else filters
         val displayed = if (filters.isActive) searchProviderAdvanced(
             provider, text, safeFilters, pageIndex,
-            providedPage = raw, sharedMetadata = metadata, inlineRecovery = inlineRecovery
+            providedPage = raw, inlineRecovery = inlineRecovery
         ) else raw
         return raw to displayed
     }
@@ -1199,49 +1182,10 @@ class SearchViewModel(database: AppDatabase, availabilityContext: Context? = nul
                     }
                 }
             }
-            val firstDiscoverPage = ((page - 1) * 6) + 1
 
             val actorCreditsDeferred = actorId?.let { id ->
                 async { provider.getPeople(id, page = 1).filmography }
             }
-
-            val needsDiscoverConstraint = platformProviderIds != null || productionCountry != null
-            val movieConstraintDeferred = if (needsDiscoverConstraint && includeMovies) async {
-                (firstDiscoverPage until firstDiscoverPage + 6).map { discoverPage ->
-                    async {
-                        val params = mutableMapOf(
-                            "language" to language,
-                            "page" to discoverPage.toString(),
-                            "sort_by" to movieSort,
-                            "include_adult" to "false",
-                        )
-                        platformProviderIds?.let {
-                            params["watch_region"] = "IT"
-                            params["with_watch_providers"] = it
-                        }
-                        productionCountry?.let { params["with_origin_country"] = it }
-                        TMDb3.Discover.movie(params).results.map { it.id.toString() }
-                    }
-                }.awaitAll().flatten().toHashSet()
-            } else null
-            val tvConstraintDeferred = if (needsDiscoverConstraint && includeTv) async {
-                (firstDiscoverPage until firstDiscoverPage + 6).map { discoverPage ->
-                    async {
-                        val params = mutableMapOf(
-                            "language" to language,
-                            "page" to discoverPage.toString(),
-                            "sort_by" to tvSort,
-                            "include_adult" to "false",
-                        )
-                        platformProviderIds?.let {
-                            params["watch_region"] = "IT"
-                            params["with_watch_providers"] = it
-                        }
-                        productionCountry?.let { params["with_origin_country"] = it }
-                        TMDb3.Discover.tv(params).results.map { it.id.toString() }
-                    }
-                }.awaitAll().flatten().toHashSet()
-            } else null
 
             val searchResults = searchDeferred.awaitAll().flatten()
             val actorCredits = actorCreditsDeferred?.await().orEmpty()
@@ -1258,8 +1202,6 @@ class SearchViewModel(database: AppDatabase, availabilityContext: Context? = nul
                 ?.mapTo(hashSetOf()) { it.id.toString() }
                 .orEmpty()
             val restrictToDirector = directorId != null
-            val constrainedMovieIds = movieConstraintDeferred?.await()
-            val constrainedTvIds = tvConstraintDeferred?.await()
             val sortedSearchResults = when (filters.sort) {
                 AdvancedSearchFilters.SortFilter.OLDEST -> searchResults.sortedBy {
                     when (it) {
@@ -1300,14 +1242,13 @@ class SearchViewModel(database: AppDatabase, availabilityContext: Context? = nul
                     }
                 }.toMap()
             else emptyMap()
-            return@coroutineScope verifyCollectionResults(sortedSearchResults.mapNotNull { multi ->
+            val matchedTitles = sortedSearchResults.mapNotNull { multi ->
                 when (multi) {
                     is TMDb3.Movie -> {
                         if (!includeMovies) return@mapNotNull null
                         if (!filters.acceptsGenreIds(multi.genresIds, movie = true)) return@mapNotNull null
                         if (restrictToActor && multi.id.toString() !in actorMovieIds) return@mapNotNull null
                         if (restrictToDirector && multi.id.toString() !in directorMovieIds) return@mapNotNull null
-                        if (constrainedMovieIds != null && multi.id.toString() !in constrainedMovieIds) return@mapNotNull null
                         if (!matchesYearFilter(multi.releaseDate, filters)) return@mapNotNull null
 
                         Movie(
@@ -1326,7 +1267,6 @@ class SearchViewModel(database: AppDatabase, availabilityContext: Context? = nul
                         if (!filters.acceptsGenreIds(multi.genresIds, movie = false)) return@mapNotNull null
                         if (restrictToActor && multi.id.toString() !in actorTvIds) return@mapNotNull null
                         if (restrictToDirector && multi.id.toString() !in directorTvIds) return@mapNotNull null
-                        if (constrainedTvIds != null && multi.id.toString() !in constrainedTvIds) return@mapNotNull null
                         if (!matchesYearFilter(multi.firstAirDate, filters)) return@mapNotNull null
 
                         TvShow(
@@ -1342,7 +1282,33 @@ class SearchViewModel(database: AppDatabase, availabilityContext: Context? = nul
 
                     else -> null
                 }
-            }.flatMap { item ->
+            }.distinctBy { it.searchIdentityKey() }
+            val platformIds = Lab192MetadataPolicy.platformIds(platformProviderIds)
+            val checked = if (productionCountry == null && platformIds == null) matchedTitles
+            else Lab192MetadataPolicy.retainVerified(matchedTitles, sourceTmdbGate) { item ->
+                when (item) {
+                    is Movie -> {
+                        val info = TMDb3.Movies.details(
+                            movieId = item.id.toInt(), language = language,
+                            appendToResponse = if (platformIds == null) null
+                            else listOf(TMDb3.Params.AppendToResponse.Movie.WATCH_PROVIDERS)
+                        )
+                        Lab192MetadataPolicy.matches(productionCountry,
+                            info.productionCountries?.map { it.iso3166 }, platformIds, info.watchProviders)
+                    }
+                    is TvShow -> {
+                        val info = TMDb3.TvSeries.details(
+                            seriesId = item.id.toInt(), language = language,
+                            appendToResponse = if (platformIds == null) null
+                            else listOf(TMDb3.Params.AppendToResponse.Tv.WATCH_PROVIDERS)
+                        )
+                        Lab192MetadataPolicy.matches(productionCountry,
+                            info.originCountry, platformIds, info.watchProviders)
+                    }
+                    else -> false
+                }
+            }
+            return@coroutineScope verifyCollectionResults(checked.flatMap { item ->
                 val key = when (item) {
                     is Movie -> "movie|" + item.id
                     is TvShow -> "tv|" + item.id
@@ -1630,7 +1596,8 @@ class SearchViewModel(database: AppDatabase, availabilityContext: Context? = nul
             local.forEach { onVerified(it) }
             return@coroutineScope local
         }
-        val localProof = if (Lab174FilteredSourcePolicy.requiresStrictMetadata(filters))
+        val localProof = if (Lab174FilteredSourcePolicy.requiresStrictMetadata(filters) ||
+            filters.type == AdvancedSearchFilters.ContentType.ANIME)
             emptySet() else local.toSet()
         eligible.filter { it is Movie || it is TvShow }.map { item ->
             async(Dispatchers.IO) {
@@ -1675,10 +1642,10 @@ class SearchViewModel(database: AppDatabase, availabilityContext: Context? = nul
         val sourceKey = filterMatchKey(source) ?: return false
         if (clean.isBlank()) return false
         val country = filters.country.isoCode
+            ?: if (filters.type == AdvancedSearchFilters.ContentType.ANIME) "JP" else null
         val actorId = filters.actorId?.toIntOrNull()
         val directorId = filters.directorId?.toIntOrNull()
-        val platformIds = filters.platform.providerIds
-            ?.split('|', ',')?.mapNotNull { it.trim().toIntOrNull() }?.toSet()
+        val platformIds = Lab192MetadataPolicy.platformIds(filters.platform.providerIds)
         val needsCredits = actorId != null || directorId != null
         val needsCollection = filters.collection != AdvancedSearchFilters.CollectionFilter.ALL
         val candidates = TMDb3.Search.multi(query = clean, page = 1, language = "it").results
@@ -1711,9 +1678,7 @@ class SearchViewModel(database: AppDatabase, availabilityContext: Context? = nul
                 if (country != null && details?.productionCountries?.any {
                         it.iso3166.equals(country, ignoreCase = true)
                     } != true) continue
-                if (platformIds != null && details?.watchProviders?.results?.get("IT")?.let {
-                        p -> (p.flatrate + p.buy).any { it.providerId in platformIds }
-                    } != true) continue
+                if (!Lab192MetadataPolicy.matches(null, null, platformIds, details?.watchProviders)) continue
                 if (actorId != null && details?.credits?.cast?.any { it.id == actorId } != true) continue
                 if (directorId != null && details?.credits?.crew?.any {
                         it.id == directorId && it.job.equals("Director", ignoreCase = true)
@@ -1741,9 +1706,7 @@ class SearchViewModel(database: AppDatabase, availabilityContext: Context? = nul
                         },
                         language = "it",
                     ) else null
-                if (platformIds != null && details?.watchProviders?.results?.get("IT")?.let {
-                        p -> (p.flatrate + p.buy).any { it.providerId in platformIds }
-                    } != true) continue
+                if (!Lab192MetadataPolicy.matches(null, null, platformIds, details?.watchProviders)) continue
                 if (actorId != null && details?.credits?.cast?.any { it.id == actorId } != true) continue
                 if (directorId != null && details?.credits?.crew?.any {
                         it.id == directorId && it.job.equals("Director", ignoreCase = true)

@@ -945,11 +945,10 @@ object TMDb3 {
 
         companion object {
             fun build(): ApiService {
-                val credentials = Lab164TmdbCredentialRouting.resolve(
-                    UserPreferences.tmdbApiKey, BuildConfig.TMDB_API_KEY
-                )
-
                 val client = OkHttpClient.Builder().addInterceptor { chain ->
+                    val credentials = Lab164TmdbCredentialRouting.resolve(
+                        UserPreferences.tmdbApiKey, BuildConfig.TMDB_API_KEY
+                    )
                     val original = chain.request()
                     val requestBuilder = original.newBuilder()
                     when (credentials) {
