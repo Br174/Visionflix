@@ -139,8 +139,35 @@ class ProviderViewHolder(
             menu.add(0, 3, 2, if (item.isFavorite) "Rimuovi dai preferiti" else "Aggiungi ai preferiti")
             menu.add(0, 4, 3, "Inserisci / modifica link")
             menu.add(0, 5, 4, "Ripristina indirizzo automatico")
+            menu.add(0, 6, 5, "Verifica pagine del provider")
+            menu.add(0, 7, 6, "Verifica tutti i cataloghi")
             setOnMenuItemClickListener { menuItem ->
                 when (menuItem.itemId) {
+                    6, 7 -> {
+                        val owner = context.toActivity() as? LifecycleOwner
+                        if (owner != null) {
+                            val all = menuItem.itemId == 7
+                            val targets = if (all) EngineProvider.providers.keys.filterNot {
+                                it is com.streamflixreborn.streamflix.providers.IptvProvider
+                            } else listOf(item.provider)
+                            val dialog = android.app.AlertDialog.Builder(context)
+                                .setTitle("Nuovi titoli per pagina · 1–4")
+                                .setMessage("Verifica in corso")
+                                .setPositiveButton("Chiudi", null).show()
+                            val task = owner.lifecycleScope.launch {
+                                val lines = mutableListOf<String>()
+                                for ((index, engine) in targets.withIndex()) {
+                                    dialog.setMessage("Controllo ${index+1}/${targets.size} · ${engine.name}\n\n" +
+                                        lines.joinToString("\n\n"))
+                                    val result = com.streamflixreborn.streamflix.providers.Lab195ProviderCheck.report(engine)
+                                    lines.add("${engine.name} (${engine.language})\n$result")
+                                }
+                                dialog.setMessage(lines.joinToString("\n\n"))
+                            }
+                            dialog.setOnDismissListener { task.cancel() }
+                        }
+                        true
+                    }
                     1 -> {
                         Toast.makeText(context, "Controllo ${item.name} in corso", Toast.LENGTH_SHORT).show()
                         val owner = context.toActivity() as? LifecycleOwner

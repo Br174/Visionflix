@@ -167,7 +167,14 @@ object FilmyOnlineCcProvider : Provider {
     }
 
     override suspend fun getMovies(page: Int): List<Movie> {
-        val root = getBootstrapRoot(getDocument(baseUrl))
+        val root = if (page <= 1) getBootstrapRoot(getDocument(baseUrl)) else {
+            val url = baseUrl.trimEnd('/') + "/movies?page=" + page
+            val doc = try { service.getDocument(url) } catch (error: retrofit2.HttpException) {
+                if (error.code() == 404) return emptyList()
+                throw error
+            }
+            getBootstrapRoot(doc)
+        }
         cacheBootstrapCsrfToken(root)
         return bootstrapTitleItems(root) { channel ->
             channel.optJSONObject("config")?.optString("contentModel") == "movie"
@@ -175,7 +182,14 @@ object FilmyOnlineCcProvider : Provider {
     }
 
     override suspend fun getTvShows(page: Int): List<TvShow> {
-        val root = getBootstrapRoot(getDocument(baseUrl))
+        val root = if (page <= 1) getBootstrapRoot(getDocument(baseUrl)) else {
+            val url = baseUrl.trimEnd('/') + "/series?page=" + page
+            val doc = try { service.getDocument(url) } catch (error: retrofit2.HttpException) {
+                if (error.code() == 404) return emptyList()
+                throw error
+            }
+            getBootstrapRoot(doc)
+        }
         cacheBootstrapCsrfToken(root)
         return bootstrapTitleItems(root) { channel ->
             channel.optJSONObject("config")?.optString("contentModel") == "series"

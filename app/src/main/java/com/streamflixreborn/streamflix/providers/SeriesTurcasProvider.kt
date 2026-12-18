@@ -148,9 +148,12 @@ object SeriesTurcasProvider : Provider {
     override suspend fun getMovies(page: Int): List<Movie> = emptyList()
 
     override suspend fun getTvShows(page: Int): List<TvShow> {
-        if (page > 1) return emptyList()
-        val url = "$baseUrl/series/"
-        return service.getPage(url)
+        val url = pagedUrl("$baseUrl/series/", page)
+        val doc = try { service.getPage(url) } catch (e: retrofit2.HttpException) {
+            if (page > 1 && e.code() == 404) return emptyList()
+            throw e
+        }
+        return doc
             .select("#body .filmlist > .item")
             .mapNotNull { parseShowCard(it, url) }
             .distinctBy { it.id }

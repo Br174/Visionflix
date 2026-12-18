@@ -153,6 +153,14 @@ class SearchViewModel(database: AppDatabase, availabilityContext: Context? = nul
 
     private var page = 1
     private var localLoadingMore = false
+    private val scanGeneration = java.util.concurrent.atomic.AtomicLong()
+    private fun archiveSearch(provider: Provider, text: String): Boolean =
+        text.isNotBlank() && provider.javaClass.simpleName in setOf(
+            "Altadefinizione01Provider", "MStreamProvider", "PoseidonHD2Provider",
+            "DoramasflixProvider", "FlixLatamProvider", "JKAnimeProvider",
+            "AnimeOnlineNinjaProvider", "FrenchStreamProvider", "FrenchMangaProvider",
+            "FilmyOnlineCcProvider", "CineHaxProvider"
+        )
     private val nativeGenreCache = mutableMapOf<String, List<Genre>>()
     private val nativeGenreCacheMutex = Mutex()
     private var usingWebFallback = false
@@ -633,7 +641,13 @@ class SearchViewModel(database: AppDatabase, availabilityContext: Context? = nul
 
     private suspend fun searchProviderWithRecovery(provider: Provider, text: String, page: Int, inlineRecovery: Boolean = true): List<AppAdapter.Item> {
         return try {
-            provider.search(text, page)
+            try {
+                provider.search(text, page)
+            } catch (cancel: kotlinx.coroutines.CancellationException) { throw cancel }
+            catch (e: Exception) {
+                if (archiveSearch(provider, text) && inlineRecovery &&
+                    (e !is retrofit2.HttpException || e.code() == 404)) emptyList() else throw e
+            }
         } catch (error: retrofit2.HttpException) {
             Log.w("SearchViewModel", "Provider=${provider.name}, search HTTP=${error.code()}, page=$page")
             if (Lab155SearchSafety.isRestricted(error.code())) {
@@ -658,6 +672,7 @@ class SearchViewModel(database: AppDatabase, availabilityContext: Context? = nul
         filters: AdvancedSearchFilters,
         targetPage: Int,
     ) {
+        scanGeneration.incrementAndGet()
         ++activeIndexedSearchGeneration
         indexedGlobalEnabled = false
         indexedMetadataReady = false
@@ -682,12 +697,12 @@ class SearchViewModel(database: AppDatabase, availabilityContext: Context? = nul
             page = targetPage
             val filtered = ParentalControlUtils.filterItems(results)
             val hasMore = !usingWebFallback &&
-                Lab164SearchMatchPolicy.canLoadLocalMore(filtered.isNotEmpty(), filters.isActive, targetPage)
+                (archiveSearch(provider, query) || Lab164SearchMatchPolicy.canLoadLocalMore(filtered.isNotEmpty(), filters.isActive, targetPage))
             _state.emit(State.SuccessSearching(filtered, hasMore = hasMore))
             // No items -> RecyclerView never binds a last poster, so its scroll
             // listener cannot request the next page. Continue on the same native
             // source automatically until matching posters or source exhaustion.
-            if (filtered.isEmpty() && filters.isActive && hasMore) loadMore()
+            if (filtered.isEmpty() && (filters.isActive || archiveSearch(provider, query)) && hasMore) loadMore()
         } catch (e: Exception) {
             Log.e("SearchViewModel", "executeSearch", e)
             _state.emit(State.FailedSearching(e))
@@ -976,6 +991,20 @@ class SearchViewModel(database: AppDatabase, availabilityContext: Context? = nul
             val direct = searchTmdbAdvanced(provider, text, filters, pageIndex)
             return direct to direct
         }
+        // Engines with a single native search page can still expose many archive pages.
+        if (pageIndex > 1 && archiveSearch(provider, text)) {
+            val rawPage = browseProvider(provider, pageIndex - 1, filters.type)
+            val wanted = normalizeFilterTitle(text).ifBlank { text.trim().lowercase() }
+            val hits = rawPage.filter {
+                val title = when (it) {
+                    is Movie -> it.title
+                    is TvShow -> it.title
+                    else -> ""
+                }
+                normalizeFilterTitle(title).contains(wanted) || title.contains(text.trim(), true)
+            }
+            return rawPage to if (filters.isActive) verifyItalianSourcePage(hits, filters) else hits
+        }
         val nativeGenre = if (text.isBlank()) nativeGenrePage(provider, filters, pageIndex) else null
         val raw = nativeGenre ?: if (text.isBlank()) browseProvider(provider, pageIndex, filters.type)
             else searchProviderWithRecovery(provider, text, pageIndex, inlineRecovery)
@@ -997,6 +1026,7 @@ class SearchViewModel(database: AppDatabase, availabilityContext: Context? = nul
             _state.emit(initial.copy(hasMore = false))
             return@launch
         }
+        val scanId = scanGeneration.get()
         localLoadingMore = true
         var continueScanning = false
         _state.emit(State.SearchingMore)
@@ -1014,6 +1044,7 @@ class SearchViewModel(database: AppDatabase, availabilityContext: Context? = nul
                 additions.isEmpty() && sourceHasMore) {
                 val nextPage = page + 1
                 val (raw, shown) = nativeProviderPage(provider, nextPage, advancedFilters, query)
+                if (scanId != scanGeneration.get()) return@launch
                 page = nextPage
                 batch++
                 val signature = Lab170NativePagingPolicy.signature(raw.map { it.searchIdentityKey() })
@@ -1035,9 +1066,9 @@ class SearchViewModel(database: AppDatabase, availabilityContext: Context? = nul
             Log.e("SearchViewModel", "LAB170 native page scan", error)
             _state.emit(initial.copy(hasMore = false))
         } finally {
-            localLoadingMore = false
+            if (scanId == scanGeneration.get()) localLoadingMore = false
         }
-        if (continueScanning) loadMore().join()
+        if (continueScanning && scanId == scanGeneration.get()) loadMore()
     }
 
     private fun normalizeFilters(filters: AdvancedSearchFilters): AdvancedSearchFilters {
@@ -1723,6 +1754,7 @@ class SearchViewModel(database: AppDatabase, availabilityContext: Context? = nul
      * This separate path avoids injecting live channels into the general wall.
      */
     fun searchLiveTv(query: String) = viewModelScope.launch(Dispatchers.IO) {
+        scanGeneration.incrementAndGet()
         ++activeIndexedSearchGeneration
         val generation = ++activeGlobalGeneration
         advancedFilters = AdvancedSearchFilters(type = AdvancedSearchFilters.ContentType.LIVE_TV)
@@ -1762,6 +1794,7 @@ class SearchViewModel(database: AppDatabase, availabilityContext: Context? = nul
         filters: AdvancedSearchFilters = AdvancedSearchFilters(),
     ) = viewModelScope.launch(Dispatchers.IO) {
         // Search every Italian-language source live; the partial index is not a complete search.
+        scanGeneration.incrementAndGet()
         ++activeIndexedSearchGeneration
         indexedGlobalEnabled = false
         advancedFilters = normalizeFilters(filters)

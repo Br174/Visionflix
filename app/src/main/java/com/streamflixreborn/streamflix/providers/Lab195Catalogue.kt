@@ -34,7 +34,7 @@ internal object Lab195Catalogue {
 
     data class Batch<T>(val additions: List<T>, val page: Int, val more: Boolean)
     suspend fun <T> next(after: Int, existing: Set<String>, key: (T) -> String,
-                         visible: (List<T>) -> List<T>, fetch: suspend (Int) -> List<T>): Batch<T> {
+                         visible: suspend (List<T>) -> List<T>, fetch: suspend (Int) -> List<T>): Batch<T> {
         var index = after
         val seen = hashSetOf<List<String>>()
         var repeated = 0
