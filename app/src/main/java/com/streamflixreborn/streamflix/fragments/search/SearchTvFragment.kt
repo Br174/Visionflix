@@ -642,9 +642,9 @@ class SearchTvFragment : Fragment() {
                 ),
             ) {
                 when (it) {
-                    AdvancedSearchFilters.ItalianFilter.ALL -> "Solo audio italiano"
-                    AdvancedSearchFilters.ItalianFilter.YES -> "Solo audio italiano"
-                    AdvancedSearchFilters.ItalianFilter.NO -> "Tutte le lingue"
+                    AdvancedSearchFilters.ItalianFilter.ALL -> "Doppiato in italiano"
+                    AdvancedSearchFilters.ItalianFilter.YES -> "Doppiato in italiano"
+                    AdvancedSearchFilters.ItalianFilter.NO -> "Lingua originale"
                 }
             }
             val currentYear = Calendar.getInstance().get(Calendar.YEAR).coerceAtLeast(2026)
@@ -1973,7 +1973,7 @@ class SearchTvFragment : Fragment() {
     private fun openQuickAudioMenu() {
         if (!isAdded) return
         val choices = listOf(AdvancedSearchFilters.ItalianFilter.YES, AdvancedSearchFilters.ItalianFilter.NO)
-        val labels = arrayOf("Solo audio italiano", "Tutte le lingue")
+        val labels = arrayOf("Doppiato in italiano", "Lingua originale")
         android.app.AlertDialog.Builder(requireContext())
             .setTitle("Versione audio")
             .setSingleChoiceItems(labels, choices.indexOf(italianSelector?.value).coerceAtLeast(0)) { dialog, index ->
@@ -2068,7 +2068,7 @@ class SearchTvFragment : Fragment() {
         quickAudio?.text = "🔊"
         quickAudio?.contentDescription = "Audio: " +
             (if (italianSelector?.value == AdvancedSearchFilters.ItalianFilter.NO)
-                "Tutte le lingue" else "Solo audio italiano")
+                "Lingua originale" else "Doppiato in italiano")
         quickDate?.text = "↕"
         quickDate?.contentDescription = "Ordina: " + Lab156UnifiedSort.label(selectedSort)
         quickCollection?.text = "🏆"
