@@ -17,6 +17,8 @@ import okhttp3.OkHttpClient
 import okhttp3.dnsoverhttps.DnsOverHttps
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.Request
+import kotlinx.coroutines.*
+import com.streamflixreborn.streamflix.models.Season
 import org.jsoup.nodes.Document
 import org.jsoup.nodes.Element
 import retrofit2.Retrofit
@@ -32,9 +34,9 @@ import java.util.Base64
 object GuardaFlixProvider : EndpointManagedProvider {
 
     override val name: String = "GuardaFlix"
-    override val builtInBaseUrl: String = "https://guardaplay.store"
+    override val builtInBaseUrl: String = Lab204Guarda.root
     override val baseUrl: String get() = ProviderEndpointRegistry.effectiveBaseUrl(name, builtInBaseUrl)
-    override val logo: String get() = "$baseUrl/wp-content/uploads/2021/05/cropped-Guarda-Flix-2.png"
+    override val logo: String get() = if (Lab204Guarda.modern(baseUrl)) "$baseUrl/favicon.ico" else "$baseUrl/wp-content/uploads/2021/05/cropped-Guarda-Flix-2.png"
     override val language: String = "it"
 
     private const val USER_AGENT = "User-Agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
@@ -103,7 +105,33 @@ object GuardaFlixProvider : EndpointManagedProvider {
         }
     }
 
+    private val sections = linkedMapOf("films" to "Film","series" to "Serie TV","nuove-uscite" to "Nuove uscite","brividi-e-suspense" to "Brividi e suspense")
+    private val cache = java.util.concurrent.ConcurrentHashMap<String,Pair<Long,List<Show>>>()
+    private suspend fun catalogue(path:String,page:Int):List<Show> {
+        val root = baseUrl
+        val link = Lab204Guarda.listing(root,path,page)
+        cache[link]?.takeIf { System.currentTimeMillis()-it.first in 0L..600000L }?.let { return it.second }
+        val doc = service.getPage(link)
+        if(page>1 && !doc.text().contains("Pagina $page/")) return emptyList()
+        val cards = Lab204Guarda.cards(doc,root)
+        if(cache.size>240) cache.clear()
+        if(cards.isNotEmpty()) cache[link] = System.currentTimeMillis() to cards
+        return cards
+    }
+    private suspend fun section(path:String,page:Int) = try { catalogue(path,page) }
+        catch (e:CancellationException) { throw e }
+        catch (e:Exception) { if(Lab204Catalog.is451(e)) throw e else emptyList() }
+
     override suspend fun getHome(): List<Category> {
+        if(Lab204Guarda.modern(baseUrl)) return coroutineScope {
+            sections.map { (path,label) -> async {
+                section(path,1).takeIf { it.isNotEmpty() }?.let { Category(label,it) }
+            } }.awaitAll().filterNotNull().ifEmpty {
+                val rows = Lab204Guarda.cards(service.getHome(),baseUrl)
+                if(rows.isEmpty()) error("GuardaFlix · Catalogo non disponibile")
+                listOf(Category("GuardaFlix",rows))
+            }
+        }
         val doc = service.getHome()
         val categories = mutableListOf<Category>()
 
@@ -141,6 +169,20 @@ object GuardaFlixProvider : EndpointManagedProvider {
     }
 
     override suspend fun search(query: String, page: Int): List<AppAdapter.Item> {
+        if(Lab204Guarda.modern(baseUrl)) {
+            if(query.isBlank()) return if(page>1) emptyList() else sections.map { Genre(id="$baseUrl/"+it.key,name=it.value) }
+            val results=mutableListOf<AppAdapter.Item>()
+            var pending=listOf("films","series")
+            var n=1
+            val offset=(page-1).coerceAtLeast(0)*30
+            while(pending.isNotEmpty() && results.size<offset+30) {
+                val batch=coroutineScope { pending.map { path -> async { path to section(path,n) } }.awaitAll() }
+                pending=batch.filter { it.second.isNotEmpty() }.map { it.first }
+                batch.forEach { (_,items) -> results.addAll(items.filter { (if(it is Movie) it.title else (it as TvShow).title).orEmpty().contains(query.trim(),true) }) }
+                n++
+            }
+            return results.drop(offset).take(30)
+        }
         if (query.isBlank()) {
             if (page > 1) return emptyList()
             val doc = service.getHome()
@@ -166,6 +208,7 @@ object GuardaFlixProvider : EndpointManagedProvider {
     }
 
     override suspend fun getMovies(page: Int): List<Movie> {
+        if(Lab204Guarda.modern(baseUrl)) return catalogue("films",page).filterIsInstance<Movie>()
         val doc = if (page > 1) service.movies(page) else service.getHome()
         
         return doc.select("section.section.movies .post-lst li").mapNotNull { el: Element ->
@@ -174,10 +217,16 @@ object GuardaFlixProvider : EndpointManagedProvider {
     }
 
     override suspend fun getTvShows(page: Int): List<TvShow> {
+        if(Lab204Guarda.modern(baseUrl)) return catalogue("series",page).filterIsInstance<TvShow>()
         return emptyList() // GuardaFlix is movies only
     }
 
     override suspend fun getMovie(id: String): Movie {
+        if(Lab204Guarda.modern(baseUrl)) {
+            val detail=service.getPage(Lab201Playback.page(baseUrl,id,name))
+            return Movie(id=id,title=detail.selectFirst("h1")?.text().orEmpty(),poster=Lab204Guarda.poster(detail),
+                overview=detail.selectFirst("meta[name=description]")?.attr("content"),providerName=name)
+        }
         val doc = service.getPage(Lab201Playback.page(baseUrl,id,name))
         
         val title = doc.selectFirst("h1.entry-title")?.text()?.trim() ?: ""
@@ -256,14 +305,29 @@ object GuardaFlixProvider : EndpointManagedProvider {
     }
 
     override suspend fun getTvShow(id: String): TvShow {
+        if(Lab204Guarda.modern(baseUrl)) {
+            val detail=service.getPage(Lab201Playback.page(baseUrl,id,name))
+            return TvShow(id=id,title=detail.selectFirst("h1")?.text().orEmpty(),poster=Lab204Guarda.poster(detail),
+                seasons=Lab204Guarda.counts(detail).keys.sorted().map { Season(id="$id#s$it",number=it) })
+        }
         throw Exception("TV shows not supported")
     }
 
     override suspend fun getEpisodesBySeason(seasonId: String): List<Episode> {
+        if(Lab204Guarda.modern(baseUrl)) {
+            val number=seasonId.substringAfterLast("#s").toInt()
+            val detail=service.getPage(Lab201Playback.page(baseUrl,seasonId,name))
+            val count=Lab204Guarda.counts(detail)[number] ?: return emptyList()
+            return (1..count).map { Episode(id=seasonId+"e"+it,number=it,title="Episodio $it") }
+        }
         throw Exception("TV shows not supported")
     }
 
     override suspend fun getGenre(id: String, page: Int): Genre {
+        if(Lab204Guarda.modern(baseUrl)) {
+            val path=id.substringAfterLast('/')
+            return Genre(id=id,name=sections.getValue(path),shows=catalogue(path,page))
+        }
         val base = if (id.startsWith("http")) id.removeSuffix("/") else "$baseUrl/${id.removePrefix("/").removeSuffix("/")}"
         if (page > 1) {
             // Check if the category has pagination on the first page
@@ -312,6 +376,14 @@ object GuardaFlixProvider : EndpointManagedProvider {
     override suspend fun getServers(id: String, videoType: Video.Type): List<Video.Server> {
         val page = Lab201Playback.page(baseUrl,id,name)
         val doc = service.getPage(page)
+        if(Lab204Guarda.modern(baseUrl)) {
+            fun players(d:Document):List<Video.Server> =
+                if(videoType is Video.Type.Episode)
+                    (Lab201Playback.episode(d,page,videoType.season.number,videoType.number) +
+                        Lab203Player.episode(d,page,videoType.season.number,videoType.number)).distinctBy { it.src }
+                else (Lab201Playback.links(d,page)+Lab203Player.embedded(d,page)).distinctBy { it.src }
+            return players(doc).ifEmpty { Lab195ScrollArchive.snapshot(page) { players(org.jsoup.Jsoup.parse(it,page)) } }
+        }
         val outer = Lab201Playback.links(doc,doc.location().ifBlank { page })
         if (outer.any { Lab201Playback.direct(it.src) }) return outer
         val nested = mutableListOf<Video.Server>()

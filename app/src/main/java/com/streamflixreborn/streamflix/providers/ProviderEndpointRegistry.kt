@@ -81,13 +81,13 @@ object ProviderEndpointRegistry {
         runCatching {
             val p = prefs()
             trial.get()?.takeIf { it.first == providerName }?.second
-                ?: p.getString(key("selected", providerName), null)
+                ?: Lab204Guarda.migrate(providerName, p.getString(key("selected", providerName), null))
                 ?.takeIf { it.isNotBlank() }
                 ?: p.getString(key("manual", providerName), null)
                     ?.takeIf { it.isNotBlank() }
-                ?: p.getString(key("auto", providerName), null)
+                ?: Lab204Guarda.migrate(providerName, p.getString(key("auto", providerName), null))
                     ?.takeIf { it.isNotBlank() }
-                ?: p.getString(key("lastgood", providerName), null)
+                ?: Lab204Guarda.migrate(providerName, p.getString(key("lastgood", providerName), null))
                     ?.takeIf { it.isNotBlank() }
                 ?: builtInBaseUrl
         }.getOrDefault(builtInBaseUrl).trimEnd('/')
