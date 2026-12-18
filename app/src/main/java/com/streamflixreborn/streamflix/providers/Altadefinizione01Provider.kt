@@ -32,7 +32,7 @@ import retrofit2.http.Header
 object Altadefinizione01Provider : EndpointManagedProvider {
 
     override val name: String = "Altadefinizione01"
-    override val builtInBaseUrl: String = "https://altadefinizione-01.fun"
+    override val builtInBaseUrl: String = "https://altadefinizionex.ink"
     override val baseUrl: String get() = ProviderEndpointRegistry.effectiveBaseUrl(name, builtInBaseUrl)
     override val logo: String get() = "$baseUrl/templates/altadefinizione01/images/logo.png"
     override val language: String = "it"

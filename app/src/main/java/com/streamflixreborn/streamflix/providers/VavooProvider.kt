@@ -41,6 +41,7 @@ class VavooProvider(override val language: String) : IptvProvider {
     private val cacheTimestamps = mutableMapOf<String, Long>()
     
     // Cache to temporarily map channel IDs to their names when found via search/genres
+    private val channelLinks = java.util.concurrent.ConcurrentHashMap<String,String>()
     private val searchCache = java.util.concurrent.ConcurrentHashMap<String, String>()
 
     data class VavooChannel(
@@ -62,8 +63,8 @@ class VavooProvider(override val language: String) : IptvProvider {
             put("group", group)
         }
         val body = JSONObject().apply {
-            put("language", "de")
-            put("region", "DE")
+            put("language", config.first)
+            put("region", config.second)
             put("catalogId", "iptv")
             put("id", "")
             put("adult", false)
@@ -82,23 +83,27 @@ class VavooProvider(override val language: String) : IptvProvider {
                 .header("Referer", "$baseUrl/")
                 .build()
 
-            val response = client.newCall(request).execute()
-            val json = JSONObject(response.body?.string() ?: return Pair(emptyList(), null))
+            val json = client.newCall(request).execute().use { response ->
+                if (!response.isSuccessful) throw java.io.IOException("Vavoo HTTP " + response.code)
+                JSONObject(response.body?.string() ?: return Pair(emptyList(),null))
+            }
             val items = json.optJSONArray("items") ?: return Pair(emptyList(), null)
             val nextCursor = if (json.isNull("nextCursor")) null else json.optInt("nextCursor")
 
             val channels = (0 until items.length()).mapNotNull { i ->
-                val item = items.getJSONObject(i)
+                val item = items.optJSONObject(i) ?: return@mapNotNull null
                 val url = item.optString("url").takeIf { it.isNotEmpty() } ?: return@mapNotNull null
                 val name = item.optString("name").takeIf { it.isNotEmpty() } ?: return@mapNotNull null
                 VavooChannel(
-                    id = item.optJSONObject("ids")?.optString("id") ?: url,
+                    id = item.optJSONObject("ids")?.optString("id")?.takeIf { it.isNotBlank() && it!="null" } ?: url,
                     name = name,
                     url = url
                 )
             }
+            channels.forEach { channelLinks[it.id] = it.url }
             Pair(channels, nextCursor)
         } catch (e: Exception) {
+            if (e is java.io.IOException) throw e
             Log.e(TAG, "Error fetching channels (search='$search', group='$group'): ${e.message}")
             Pair(emptyList(), null)
         }
@@ -122,8 +127,8 @@ class VavooProvider(override val language: String) : IptvProvider {
 
     private fun resolveChannel(vavooUrl: String): ResolvedChannel? {
         val body = JSONObject().apply {
-            put("language", "de")
-            put("region", "DE")
+            put("language", config.first)
+            put("region", config.second)
             put("url", vavooUrl)
         }.toString()
         return try {
@@ -134,8 +139,11 @@ class VavooProvider(override val language: String) : IptvProvider {
                 .header("Origin", baseUrl)
                 .header("Referer", "$baseUrl/")
                 .build()
-            val response = client.newCall(request).execute()
-            val jsonArray = org.json.JSONArray(response.body?.string() ?: return null)
+            val jsonArray = client.newCall(request).execute().use { response ->
+                if (!response.isSuccessful) throw java.io.IOException("Vavoo HTTP " + response.code)
+                val raw = response.body?.string()?.trim() ?: return null
+                if (raw.startsWith("[")) org.json.JSONArray(raw) else org.json.JSONArray().put(JSONObject(raw))
+            }
             if (jsonArray.length() > 0) {
                 val obj = jsonArray.getJSONObject(0)
                 val url = obj.optString("url").takeIf { it.isNotEmpty() } ?: return null
@@ -143,21 +151,24 @@ class VavooProvider(override val language: String) : IptvProvider {
                 ResolvedChannel(name = name, url = url)
             } else null
         } catch (e: Exception) {
+            if (e is java.io.IOException) throw e
             Log.e(TAG, "Resolve error for $vavooUrl: ${e.message}")
             null
         }
     }
 
     override suspend fun getHome(): List<Category> {
-        return primaryGroups.map { group ->
+        val categories = primaryGroups.map { group ->
             val channels = loadHomeGroupChannels(group)
             Category(
                 name = "Vavoo $group Live TV",
-                list = channels.take(300).map { ch ->
+                list = channels.map { ch ->
                     TvShow(id = ch.id, title = ch.name, poster = POSTER, banner = POSTER)
                 }
             )
-        }
+        }.filter { it.list.isNotEmpty() }
+        if (categories.isEmpty()) throw java.io.IOException("$name · Catalogo canali non disponibile")
+        return categories
     }
 
     override suspend fun search(query: String, page: Int): List<AppAdapter.Item> {
@@ -199,7 +210,7 @@ class VavooProvider(override val language: String) : IptvProvider {
         // 2. If not found (e.g. after app restart), call the resolve API:
         //    the response contains the real channel name on the "name" field
         val title = cachedName ?: run {
-            val vavooUrl = "$baseUrl/vavoo-iptv/play/$id"
+            val vavooUrl = Lab204Catalog.channelUrl(baseUrl,id,channelLinks[id])
             val resolved = resolveChannel(vavooUrl)
             if (resolved != null && resolved.name.isNotEmpty()) {
                 searchCache[id] = resolved.name
@@ -242,7 +253,7 @@ class VavooProvider(override val language: String) : IptvProvider {
     }
 
     override suspend fun getVideo(server: Video.Server): Video {
-        val vavooUrl = if (server.id.startsWith("http")) server.id else "$baseUrl/vavoo-iptv/play/${server.id}"
+        val vavooUrl = Lab204Catalog.channelUrl(baseUrl,server.id,channelLinks[server.id])
         Log.d(TAG, "[$language] Resolving: $vavooUrl")
         val resolved = resolveChannel(vavooUrl)
             ?: throw Exception("Vavoo: could not resolve stream URL for $vavooUrl")

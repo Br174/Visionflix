@@ -44,12 +44,16 @@ internal object Lab200Library {
     }
 
     suspend fun home(provider: Provider, publish: suspend (List<Category>)->Unit) = coroutineScope {
+        val restricted = java.util.concurrent.atomic.AtomicBoolean(false)
         val sections = linkedMapOf<Int,List<Category>>()
         val updates = kotlinx.coroutines.channels.Channel<Pair<Int,List<Category>>>(4)
         suspend fun load(slot: Int, block: suspend () -> List<Category>) {
             val rows = try { withTimeoutOrNull(25000L) { block() }.orEmpty() }
                 catch (cancel: CancellationException) { throw cancel }
-                catch (_: Exception) { emptyList() }
+                catch (e: Exception) {
+                    if (Lab204Catalog.is451(e)) restricted.set(true)
+                    emptyList()
+                }
             updates.send(slot to rows.filter { it.list.isNotEmpty() })
         }
         val movies = Provider.supportsMovies(provider)
@@ -80,7 +84,8 @@ internal object Lab200Library {
         }
         if (sections.values.flatten().none { row -> row.list.any { it is Movie || it is TvShow } }) {
             val index = sections[1].orEmpty()
-            if (index.any { it.list.size > 2 }) publish(index)
+            if (restricted.get()) throw java.io.IOException(Lab204Catalog.blocked(provider.name))
+            if (provider !is EuroBase && index.any { it.list.size > 2 }) publish(index)
             else throw java.io.IOException(provider.name + " · Catalogo non disponibile. Riprova o aggiorna l'indirizzo.")
         }
         Unit

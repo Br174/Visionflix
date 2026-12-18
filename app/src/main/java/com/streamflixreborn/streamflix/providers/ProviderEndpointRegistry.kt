@@ -194,7 +194,7 @@ object ProviderEndpointRegistry {
         if (full) manualEndpoint(AdaptiveCinemaProvider.name)?.let { AdaptiveCinemaProvider.recognizesSite(it) }
         val previous = cachedRemoteEntries()
         val beforeUrls = managed.associateWith { effectiveBaseUrl(it.name, it.builtInBaseUrl) }
-        val previousSelection = providers.associate { it.name to selectedOverride(it.name) }
+        val previousSelection = (providers.toList() + listOf(EuroSeriesProvider, EuroArchiveProvider)).associate { it.name to selectedOverride(it.name) }
         val lists = coroutineScope {
             val readers = Semaphore(3)
             sourceUrls.map { source -> async {
@@ -209,6 +209,9 @@ object ProviderEndpointRegistry {
             providerByName["Eurostreaming Serie"] = EuroSeriesProvider
             providerByName["Eurostreaming Archivio"] = EuroArchiveProvider
         }
+        val preferred = lists.firstOrNull().orEmpty().mapNotNull(::parseEntry)
+            .filter { it.engineName != AdaptiveCinemaProvider.name }
+            .map { it.engineName to it.url }.toSet()
         val parsed = rawEntries
             .mapNotNull(::parseEntry)
             .mapNotNull { entry ->
@@ -248,15 +251,10 @@ object ProviderEndpointRegistry {
                         manualEndpoint(name) == null && engine !== AdaptiveCinemaProvider
                     }
                     val healthy = result.filter { it.healthy }.map { it.url }
-                    val working = if (current != null && engine != null && healthy.isNotEmpty() &&
-                        current !in healthy && group.none { it.url == current }) {
-                        checks.withPermit {
-                            Lab193EndpointPolicy.firstWorking(listOf(current)) { old ->
-                                old.takeIf { hasCatalogue(engine, it) }
-                            }
-                        }
-                    } else null
-                    val candidate = Lab194WebFeed.chooseVerified(current, healthy + listOfNotNull(working))
+                    val fromFeed = group.zip(result).filter { (original, tested) ->
+                        tested.healthy && (name to original.url) in preferred
+                    }.map { it.second.url }
+                    val candidate = Lab204Catalog.preferred(current, fromFeed, healthy)
                     if (current != null && candidate == current) retainedWorking[name] = current
                     if (candidate != null) {
                         val p = prefs()
@@ -280,7 +278,7 @@ object ProviderEndpointRegistry {
         for (name in verified.keys) {
             val before = previousSelection[name] ?: continue
             if (retainedWorking[name] == before) continue
-            val replacement = Lab194WebFeed.successor(name, before,
+            val replacement = if (name != AdaptiveCinemaProvider.name && checked.any { it.engineName == name && it.healthy }) verified[name] else Lab194WebFeed.successor(name, before,
                 checked.filter { it.engineName == name && it.healthy }.map { it.url })
             if (replacement != null && selectedOverride(name) == before && manualEndpoint(name) == null) {
                 selectRemote(name, replacement)

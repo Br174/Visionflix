@@ -115,12 +115,20 @@ object GuardaFlixProvider : EndpointManagedProvider {
             }
         }
 
+        if (categories.isEmpty()) {
+            val root = baseUrl
+            val films = Lab204Catalog.films(doc,root).ifEmpty {
+                Lab195ScrollArchive.snapshot(root) { html -> Lab204Catalog.films(org.jsoup.Jsoup.parse(html,root),root) }
+            }
+            if (films.isNotEmpty()) categories.add(Category("Film",films))
+        }
         return categories
     }
 
     private fun parseGridItem(el: Element): AppAdapter.Item? {
         val title = el.selectFirst(".entry-title")?.text()?.trim() ?: return null
-        val href = el.selectFirst("a.lnk-blk")?.attr("href") ?: return null
+        val href = Lab201Playback.url(baseUrl,el.selectFirst("a.lnk-blk")?.attr("href") ?: return null) ?: return null
+        if (!AdaptiveSourceRules.matchesSameHost(baseUrl,href)) return null
         val poster = el.selectFirst("img")?.attr("src")?.let { normalizeUrl(it) } ?: ""
         val rating = el.selectFirst(".vote")?.text()?.trim()?.toDoubleOrNull()
 
@@ -154,7 +162,7 @@ object GuardaFlixProvider : EndpointManagedProvider {
 
         val doc = if (page > 1) service.search(page, encoded) else service.search(encoded)
 
-        return doc.select(".post-lst li").mapNotNull { el: Element -> parseGridItem(el) }
+        return doc.select(".post-lst li").mapNotNull { el: Element -> parseGridItem(el) }.ifEmpty { Lab204Catalog.films(doc,baseUrl) }
     }
 
     override suspend fun getMovies(page: Int): List<Movie> {
@@ -162,7 +170,7 @@ object GuardaFlixProvider : EndpointManagedProvider {
         
         return doc.select("section.section.movies .post-lst li").mapNotNull { el: Element ->
             parseGridItem(el) as? Movie
-        }
+        }.ifEmpty { Lab204Catalog.films(doc,baseUrl) }
     }
 
     override suspend fun getTvShows(page: Int): List<TvShow> {

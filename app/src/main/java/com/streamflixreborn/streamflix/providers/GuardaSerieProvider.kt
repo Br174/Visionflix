@@ -41,7 +41,7 @@ import kotlinx.coroutines.sync.withLock
 object GuardaSerieProvider : EndpointManagedProvider {
 
     override val name = "GuardaSerie"
-    override val builtInBaseUrl = "https://guardoserie.study"
+    override val builtInBaseUrl = "https://guardaseriex.lol"
     override val baseUrl: String get() = ProviderEndpointRegistry.effectiveBaseUrl(name, builtInBaseUrl)
     override val logo: String get() = "$baseUrl/wp-content/uploads/2026/06/Guardoserie1.png"
     override val language = "it"
@@ -195,11 +195,22 @@ object GuardaSerieProvider : EndpointManagedProvider {
 
     override suspend fun getHome(): List<Category> = coroutineScope {
         val categories = mutableListOf<Category>()
-        val current = Lab202Series.cards(getDocument(baseUrl),baseUrl)
+        val root = baseUrl
+        val current = try {
+            val doc = getDocument(root)
+            Lab202Series.cards(doc,root).ifEmpty {
+                val url = doc.location().takeIf { AdaptiveSourceRules.matchesSameHost(it,root) } ?: root
+                Lab195ScrollArchive.snapshot(url) { html -> Lab202Series.cards(Jsoup.parse(html,url),root) }
+            }
+        } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+          catch (e: Exception) { if (Lab204Catalog.is451(e)) throw e else emptyList() }
         if (current.isNotEmpty()) return@coroutineScope listOf(Category("Serie TV",current))
         
-        val docSerieDeferred = async { getDocument("$baseUrl/serie/") }
-        val docTurcheDeferred = async { getDocument("$baseUrl/turche/") }
+        suspend fun section(path: String) = try { getDocument(root+path) }
+            catch (e: kotlinx.coroutines.CancellationException) { throw e }
+            catch (e: Exception) { if (Lab204Catalog.is451(e)) throw e else Jsoup.parse("",root) }
+        val docSerieDeferred = async { section("/serie/") }
+        val docTurcheDeferred = async { section("/turche/") }
         
         val docSerie = docSerieDeferred.await()
         val itemsSerie = docSerie.select("div.movies-list.movies-list-full div.ml-item").mapNotNull { el: Element ->
@@ -287,7 +298,9 @@ object GuardaSerieProvider : EndpointManagedProvider {
 
     override suspend fun getTvShows(page: Int): List<TvShow> {
         val path = if (page == 1) "/serietv-streaming/" else "/serietv-streaming/page/$page/"
-        val modern = runCatching { Lab202Series.cards(getDocument(baseUrl+path),baseUrl) }.getOrDefault(emptyList())
+        val modern = try { Lab202Series.cards(getDocument(baseUrl+path),baseUrl) }
+            catch (e: kotlinx.coroutines.CancellationException) { throw e }
+            catch (e: Exception) { if (Lab204Catalog.is451(e)) throw e else emptyList() }
         if (modern.isNotEmpty()) return modern
         if (page == 1) {
             val home = Lab202Series.cards(getDocument(baseUrl),baseUrl)

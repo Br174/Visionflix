@@ -48,4 +48,31 @@ class Lab204NativeTest {
             <a href="https://other.example/catalog">Other</a><aside><a href="/abc.mp4">Ads</a></aside>""",url)
         assertEquals("https://deltabit.example/embed/abc",Lab201Playback.relayLinks(doc,url).single().src)
     }
+
+    @Test fun filmArticleWithLazyPoster() {
+        val root="https://guardaplay.example"
+        val doc=Jsoup.parse("""<article><h2><a href="/film/example/">Film</a></h2><img data-lazy-src="/cover.png"></article>""",root)
+        val item=Lab204Catalog.films(doc,root).single()
+        assertEquals("https://guardaplay.example/cover.png",item.poster)
+    }
+    @Test fun seriesWithSeparateImage() {
+        val root="https://guardaseriex.example"
+        val doc=Jsoup.parse("""<article><img data-original="/cover.png"><a href="/serie/example/">Serie</a></article>""",root)
+        assertEquals("$root/cover.png",Lab202Series.cards(doc,root).single().poster)
+    }
+    @Test fun liveUsesProvidedUrl() {
+        assertEquals("https://vavoo.to/channel/99",Lab204Catalog.channelUrl("https://vavoo.to","55","https://vavoo.to/channel/99"))
+        assertEquals("https://vavoo.to/channel/12",Lab204Catalog.channelUrl("https://vavoo.to","55","/channel/12"))
+    }
+    @Test fun legalStatusIsNotEmptyCatalogue() {
+        assertTrue(Lab204Catalog.is451(java.io.IOException("HTTP 451")))
+        assertFalse(Lab204Catalog.is451(java.io.IOException("HTTP 404")))
+    }
+
+    @Test fun feedWinsOverOldWorkingMirror() {
+        assertEquals("new", Lab204Catalog.preferred("old",listOf("new"),listOf("old","new")))
+        assertEquals("old", Lab204Catalog.preferred("old",listOf("new","old"),listOf("old")))
+        assertEquals("old", Lab204Catalog.preferred("old",emptyList(),listOf("old")))
+        assertNull(Lab204Catalog.preferred("old",emptyList(),emptyList()))
+    }
 }
