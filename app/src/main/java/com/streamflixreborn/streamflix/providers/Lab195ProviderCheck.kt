@@ -3,6 +3,7 @@ package com.streamflixreborn.streamflix.providers
 import com.streamflixreborn.streamflix.models.Movie
 import com.streamflixreborn.streamflix.models.TvShow
 import kotlinx.coroutines.*
+import com.streamflixreborn.streamflix.models.Video
 
 internal object Lab195ProviderCheck {
     private data class Sample(val id: String, val title: String)
@@ -44,13 +45,37 @@ internal object Lab195ProviderCheck {
             }
         } catch (e: CancellationException) { throw e }
         catch (_: Exception) { "errore" }
-        return counts.joinToString(" / ") + " · Ricerca " + lookup
+        val playback = if (example == null || provider !is EndpointManagedProvider) "" else try {
+            withTimeoutOrNull(22000L) {
+                val type: Video.Type = if (!tv) Video.Type.Movie(example.id,example.title,"","",null)
+                else {
+                    val show = provider.getTvShow(example.id)
+                    val season = show.seasons.firstOrNull() ?: return@withTimeoutOrNull " · Stagione assente"
+                    val ep = provider.getEpisodesBySeason(season.id).firstOrNull()
+                        ?: return@withTimeoutOrNull " · Episodio assente"
+                    Video.Type.Episode(ep.id,ep.number,ep.title,ep.poster,ep.overview,
+                        Video.Type.Episode.TvShow(example.id,example.title,show.poster,show.banner,null,show.imdbId),
+                        Video.Type.Episode.Season(season.number,season.title))
+                }
+                val id = if (type is Video.Type.Episode) type.id else example.id
+                val native = Lab202Scope.allowed(provider.getServers(id,type),false)
+                if (native.isEmpty()) return@withTimeoutOrNull " · Nessun lettore del provider"
+                val playable = native.take(3).any { server ->
+                    try { Lab200Sources.media(provider.getVideo(server)) }
+                    catch (e: CancellationException) { throw e }
+                    catch (_: Exception) { false }
+                }
+                if (playable) " · Campione video ricevuto" else " · Lettori presenti, video non verificato"
+            } ?: " · Verifica video scaduta"
+        } catch (e: CancellationException) { throw e }
+          catch (_: Exception) { " · Errore verifica video" }
+        return counts.joinToString(" / ") + " · Ricerca " + lookup + playback
     }
 
     suspend fun report(provider: Provider): String = withContext(Dispatchers.IO) {
         if (provider is IptvProvider) return@withContext "TV in diretta, senza archivio Film e Serie TV"
         val movies = section(provider, false)
         val shows = section(provider, true)
-        "Film  $movies\nSerie TV  $shows"
+        Lab202Scope.label(provider.name,provider.baseUrl) + "\nFilm  $movies\nSerie TV  $shows"
     }
 }

@@ -1,6 +1,9 @@
 package com.streamflixreborn.streamflix.fragments.player
 
 import android.net.Uri
+import com.streamflixreborn.streamflix.providers.Lab202Scope
+import com.streamflixreborn.streamflix.providers.ProviderEndpointRegistry
+import com.streamflixreborn.streamflix.providers.EndpointManagedProvider
 import com.streamflixreborn.streamflix.providers.Lab200Sources
 import android.os.Bundle
 import android.util.Log
@@ -40,6 +43,19 @@ class PlayerViewModel(
     private var videoJob: kotlinx.coroutines.Job? = null
     private var lookupJob: kotlinx.coroutines.Job? = null
     private var matches = java.util.concurrent.ConcurrentHashMap<String,com.streamflixreborn.streamflix.adapters.AppAdapter.Item>()
+
+    private val origin = UserPreferences.currentProvider
+    private val address = (origin as? EndpointManagedProvider)?.baseUrl
+    val originLabel = Lab202Scope.label(origin?.name ?: "Provider",address)
+    var externalOnly = false
+        private set
+    private val aggregate = Lab202Scope.automatic(origin is com.streamflixreborn.streamflix.providers.TmdbProvider,origin?.language.orEmpty())
+    val canAsk get() = !aggregate && origin != null && origin !is IptvProvider && !externalOnly
+
+    fun searchElsewhere() {
+        if (!canAsk) return
+        getServers(lastVideoType ?: return,lastId ?: return,true)
+    }
 
     init {
         getServers(videoType, id)
@@ -103,7 +119,8 @@ class PlayerViewModel(
         getSubtitles(episode)
     }
 
-    private fun getServers(videoType: Video.Type, id: String) {
+    private fun getServers(videoType: Video.Type, id: String, elsewhere: Boolean = false) {
+        externalOnly = elsewhere
         lookupJob?.cancel()
         videoJob?.cancel()
         val found = java.util.concurrent.ConcurrentHashMap<String,com.streamflixreborn.streamflix.adapters.AppAdapter.Item>()
@@ -114,36 +131,35 @@ class PlayerViewModel(
         lastId = id
         _state.emit(State.LoadingServers)
 
-        val provider = UserPreferences.currentProvider
+        val provider = origin
         if (provider == null) {
             _state.emit(State.FailedLoadingServers(Exception("Provider non disponibile")))
             return@launch
         }
 
         var primaryError: Throwable? = null
-        val primaryServers = runCatching {
-            provider.getServers(id, videoType)
-        }.onFailure {
-            primaryError = it
-            Log.e("PlayerViewModel", "Errore server nativi ${provider.name}: ${it.message}")
-        }.getOrDefault(emptyList())
-
-        val fallbackServers = if (provider is IptvProvider) {
-            emptyList()
-        } else {
-            runCatching { WebSourceFallback.fallbackPlaceholders(provider.name, videoType.takeIf { primaryServers.isEmpty() && provider.language.startsWith("it",true) }, found) }
-                .onFailure { Log.w("PlayerViewModel", "Impossibile preparare fallback web: ${it.message}") }
-                .getOrDefault(emptyList())
-        }
-
-        val addons = if (provider !is IptvProvider && provider.language.startsWith("it",true) && primaryServers.isEmpty())
-            Lab200Sources.servers(videoType) else emptyList()
-        val servers = (primaryServers + addons + fallbackServers).distinctBy { it.id to it.src }
+        val servers = try {
+            Lab202Scope.collect(elsewhere, aggregate, native = {
+                ProviderEndpointRegistry.forAudioCheck(provider,address) {
+                    try { provider.getServers(id,videoType) } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+                    catch (e: Exception) { if (aggregate) emptyList() else throw e }
+                }
+            }, others = {
+                try { WebSourceFallback.fallbackPlaceholders(provider.name,if (aggregate) null else videoType,found) }
+                catch (e: kotlinx.coroutines.CancellationException) { throw e }
+                catch (_: Exception) { emptyList() }
+            })
+        } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+          catch (e: Exception) { primaryError = e; emptyList() }
         kotlinx.coroutines.currentCoroutineContext().ensureActive()
         if (servers.isEmpty()) {
             _state.emit(
                 State.FailedLoadingServers(
-                    Exception(provider.name + if (primaryError != null) " · Errore di apertura della pagina video. Nessuna alternativa trovata." else " · Nessun lettore trovato per questo titolo o episodio.")
+                    Exception(when {
+                        elsewhere -> "Nessuna corrispondenza sugli altri provider."
+                        primaryError != null -> "Errore durante l’apertura della pagina del video."
+                        else -> "Nessun lettore trovato per questo titolo o episodio."
+                    })
                 )
             )
             return@launch
@@ -151,7 +167,7 @@ class PlayerViewModel(
 
         Log.i(
             "StreamFlixES",
-            "[SERVERS LIST] -> Provider: ${provider.name}; nativi=${primaryServers.size}, fallback=${fallbackServers.size}",
+            "[SERVERS LIST] -> Provider: ${provider.name}; altri=$elsewhere, risultati=${servers.size}",
         )
         Log.i("StreamFlixES", "[SERVERS LIST] -> Found ${servers.size} servers: ${servers.joinToString { it.name }}")
 
@@ -165,12 +181,13 @@ class PlayerViewModel(
         Log.d("PlayerViewModel", "Inizio estrazione video dal server: ${server.name}")
         _state.emit(State.LoadingVideo(server))
         try {
-            val provider = UserPreferences.currentProvider ?: throw Exception("Provider non disponibile")
-            val video = if (server.id.startsWith("vv-addon:")) Video(source=server.src) else if (WebSourceFallback.isFallbackPlaceholder(server)) {
+            val provider = origin ?: throw Exception("Provider non disponibile")
+            require(aggregate || Lab202Scope.external(server) == externalOnly)
+            val video = if ((externalOnly || aggregate) && WebSourceFallback.isFallbackPlaceholder(server)) {
                 val type = lastVideoType ?: throw Exception("Contenuto non disponibile per il fallback")
                 WebSourceFallback.resolveFallbackVideo(server, type, matches)
             } else {
-                provider.getVideo(server)
+                ProviderEndpointRegistry.forAudioCheck(provider,address) { provider.getVideo(server) }
             }
             if (video.source.isEmpty()) throw Exception("No source found")
 

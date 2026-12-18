@@ -230,9 +230,10 @@ class SearchMobileFragment : Fragment() {
             clearActorField()
             clearDirectorField()
             binding.etSearch.setText("")
-            binding.swGlobalSearch.isChecked = true
+            binding.swGlobalSearch.isChecked = (UserPreferences.currentProvider is com.streamflixreborn.streamflix.providers.TmdbProvider && UserPreferences.currentProvider?.language?.startsWith("it",true) == true)
             SearchFilterPersistence.clear(requireContext())
-            viewModel.searchGlobal("", "it")
+            if (binding.swGlobalSearch.isChecked) viewModel.searchGlobal("", "it")
+            else viewModel.searchAdvanced("", com.streamflixreborn.streamflix.providers.AdvancedSearchFilters())
         }
     }
 
@@ -389,7 +390,7 @@ class SearchMobileFragment : Fragment() {
         if (_binding == null || !isAdded) return
         val saved = SearchFilterPersistence.load(requireContext())
         binding.etSearch.setText(saved.query)
-        binding.swGlobalSearch.isChecked = saved.globalSearch
+        binding.swGlobalSearch.isChecked = (UserPreferences.currentProvider is com.streamflixreborn.streamflix.providers.TmdbProvider && UserPreferences.currentProvider?.language?.startsWith("it",true) == true)
         binding.spContentType.setSelection(
             when (saved.type) {
                 com.streamflixreborn.streamflix.providers.AdvancedSearchFilters.ContentType.MOVIE -> 1

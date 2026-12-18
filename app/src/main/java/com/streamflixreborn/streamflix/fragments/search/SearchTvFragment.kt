@@ -78,7 +78,7 @@ class SearchTvFragment : Fragment() {
     private var voiceHelper: VoiceRecognitionHelper? = null
     private var actorSearchJob: Job? = null
     private var directorSearchJob: Job? = null
-    private var isGlobalSearchChecked = true
+    private var isGlobalSearchChecked = (UserPreferences.currentProvider is com.streamflixreborn.streamflix.providers.TmdbProvider && UserPreferences.currentProvider?.language?.startsWith("it",true) == true)
     private var currentGridColumns = 1
     private var suppressActorTextChange = false
     private var suppressDirectorTextChange = false
@@ -223,7 +223,7 @@ class SearchTvFragment : Fragment() {
 
     override fun onResume() {
         super.onResume()
-        searchViewModel?.startAvailabilityMaintenance(
+        if (isGlobalSearchChecked) searchViewModel?.startAvailabilityMaintenance(
             UserPreferences.currentProvider?.language ?: "it"
         )
     }
@@ -327,6 +327,8 @@ class SearchTvFragment : Fragment() {
         }
         llGlobalSearch.setOnClickListener {
             isGlobalSearchChecked = !isGlobalSearchChecked
+            if (isGlobalSearchChecked) searchViewModel?.startAvailabilityMaintenance("it")
+            else searchViewModel?.stopAvailabilityMaintenance()
             updateGlobalSwitch()
             savePersistedFiltersSafely()
         }
@@ -465,7 +467,7 @@ class SearchTvFragment : Fragment() {
             collectActorSuggestionsSafely()
             collectDirectorSuggestionsSafely()
             collectIndexProgressSafely()
-            searchViewModel?.startAvailabilityMaintenance(
+            if (isGlobalSearchChecked) searchViewModel?.startAvailabilityMaintenance(
                 UserPreferences.currentProvider?.language ?: "it"
             )
         } catch (error: Exception) {
@@ -1362,10 +1364,11 @@ class SearchTvFragment : Fragment() {
         displayActorSuggestions(emptyList())
         displayDirectorSuggestions(emptyList())
         etSearch.setText("")
-        isGlobalSearchChecked = true
+        isGlobalSearchChecked = (UserPreferences.currentProvider is com.streamflixreborn.streamflix.providers.TmdbProvider && UserPreferences.currentProvider?.language?.startsWith("it",true) == true)
         updateGlobalSwitch()
         SearchFilterPersistence.clear(requireContext())
-        searchViewModel?.searchGlobal("", "it")
+        if (isGlobalSearchChecked) searchViewModel?.searchGlobal("", "it")
+        else { searchViewModel?.stopAvailabilityMaintenance(); searchViewModel?.searchAdvanced("", AdvancedSearchFilters()) }
     }
 
     private fun showMultiGenrePicker() {
@@ -1543,7 +1546,7 @@ class SearchTvFragment : Fragment() {
         try {
             val saved = SearchFilterPersistence.load(requireContext())
             etSearch.setText(saved.query)
-            isGlobalSearchChecked = saved.globalSearch
+            isGlobalSearchChecked = (UserPreferences.currentProvider is com.streamflixreborn.streamflix.providers.TmdbProvider && UserPreferences.currentProvider?.language?.startsWith("it",true) == true)
             updateGlobalSwitch()
             typeSelector?.selectValue(saved.type)
             updateQuickBar()

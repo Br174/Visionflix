@@ -266,6 +266,8 @@ object Altadefinizione01Provider : EndpointManagedProvider {
             service.searchPaged(searchStart = searchStart, resultFrom = resultFrom, story = encoded)
         }
 
+        val modern = Lab195Catalogue.read(doc,baseUrl,false) + Lab195Catalogue.read(doc,baseUrl,true)
+        if (modern.isNotEmpty()) return modern.map { it.asItem() }
         return doc.select("#dle-content .boxgrid.caption")
             .mapNotNull { el -> parseGridItem(el) }
     }
@@ -459,7 +461,7 @@ object Altadefinizione01Provider : EndpointManagedProvider {
             poster = poster,
             banner = tmdbTvShow?.banner,
             imdbId = tmdbTvShow?.imdbId,
-            seasons = seasons,
+            seasons = seasons.ifEmpty { Lab202Series.episodes(doc).keys.sorted().map { Season(id="$id#season-$it",number=it) } },
             genres = tmdbTvShow?.genres ?: doc.select("p.meta_dd:has(b.icon-medal) a[href]").map { Genre(it.attr("href"), it.text().trim()) } ?: emptyList(),
             cast = doc.select("p.meta_dd.limpiar:has(b.icon-male) a[href]").map { el ->
                 val href = el.attr("href").trim()
@@ -475,6 +477,9 @@ object Altadefinizione01Provider : EndpointManagedProvider {
         val seasonNumber = seasonId.substringAfter("#season-").toIntOrNull() ?: 0
         val doc = try { service.getPage(showUrl) } catch (e: Exception) { null } ?: return emptyList()
 
+        val indexed = Lab202Series.episodes(doc)[seasonNumber].orEmpty()
+        if (indexed.isNotEmpty() && doc.selectFirst("#season-$seasonNumber a[allowfullscreen][data-link]") == null)
+            return indexed.map { Episode(id="$showUrl#s${seasonNumber}e$it",number=it,title="Episodio $it") }
         val paneId = "season-$seasonNumber"
         val seasonPane = doc.selectFirst("#${paneId}")
         val episodes = seasonPane?.select("ul > li > a[allowfullscreen][data-link]")?.map { ep ->
@@ -636,9 +641,9 @@ object Altadefinizione01Provider : EndpointManagedProvider {
         val doc = try { service.getPage(Lab201Playback.page(baseUrl,id,name)) } catch (e: Exception) { null } ?: throw Exception("Failed to load page")
         
         val additional = Lab201Playback.links(doc,doc.location().ifBlank { Lab201Playback.page(baseUrl,id,name) })
-        val guardahdIframe = doc.selectFirst("iframe[src*='guardahd.stream']")
+        val guardahdIframe = doc.selectFirst("iframe[src*='guardahd.stream'], iframe[data-src*='guardahd.stream']")
         if (guardahdIframe != null) {
-            val iframeSrc = guardahdIframe.attr("src")
+            val iframeSrc = guardahdIframe.attr("data-src").ifBlank { guardahdIframe.attr("src") }
             val embedUrl = normalizeUrl(iframeSrc)
             try {
                 val embedDoc = service.getPage(embedUrl)

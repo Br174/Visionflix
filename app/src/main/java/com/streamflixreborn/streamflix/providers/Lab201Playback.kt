@@ -17,6 +17,7 @@ internal object Lab201Playback {
     fun page(root: String, id: String, name: String): String {
         val resolved = requireNotNull(url(root.trimEnd('/')+"/",id.substringBefore('#')))
         val u = URI(resolved)
+        require(AdaptiveSourceRules.matchesSameHost(root,resolved) || Lab194WebFeed.engine(resolved) == name) { "Scheda di un altro provider" }
         return if (Lab194WebFeed.engine(resolved) == name && Lab194WebFeed.engine(root) == name)
             root.trimEnd('/') + u.rawPath + (u.rawQuery?.let { "?"+it } ?: "")
         else resolved
@@ -30,12 +31,13 @@ internal object Lab201Playback {
     fun links(scope: Element, base: String): List<Video.Server> {
         val nodes = scope.select("video[src], video source[src], video source[data-src], iframe, .player[data-src], .mirrors [data-link], ._player-mirrors [data-link], [data-embed], [data-player-url], a[data-link], [data-video]")
         return nodes.mapNotNull { el ->
-            if (el.closest("aside, footer, nav, .ads, .advertisement, .banner, .social") != null) return@mapNotNull null
+            if (el.closest("aside, footer, nav, .ads, .advertisement, .banner, .social, .trailer, #trailer") != null) return@mapNotNull null
             val link = listOf("data-src","data-lazy-src","data-embed","data-player-url","data-link","data-video","src")
                 .firstNotNullOfOrNull { key -> url(base,el.attr(key))?.takeIf {
                     it != base && (key == "src" || el.attr(key).contains('/') || direct(it))
                 } } ?: return@mapNotNull null
             if (el.tagName() in setOf("video","source") && !direct(link)) return@mapNotNull null
+            if (URI(link).host.removePrefix("www.") in setOf("youtube.com","youtu.be","youtube-nocookie.com")) return@mapNotNull null
             server(link)
         }.distinctBy { it.src }.sortedByDescending { direct(it.src) }
     }
@@ -44,8 +46,11 @@ internal object Lab201Playback {
         val pane = scope.selectFirst("#season-$season, #season_$season, #stagione-$season")
         val item = pane?.select("[data-num], [data-episode], a[data-link]")?.firstOrNull {
             val label = it.attr("data-num").ifBlank { it.attr("data-episode") }.ifBlank { it.text() }
-            val parts = label.lowercase().trim().split('x')
+            val parts = label.lowercase().trim().removePrefix("s").split('x','×','e').map { it.trim() }
             (parts.size == 1 || parts.first().toIntOrNull() == season) && parts.last().toIntOrNull() == number
+        } ?: scope.select("[data-num], [data-episode], a[data-link], .ep-item").firstOrNull {
+            val raw = it.attr("data-num").ifBlank { it.attr("data-episode") }.ifBlank { it.text() }
+            Regex("""(?i)(?<!\d)s?0*${season}\s*[x×e]\s*0*${number}(?!\d)""").containsMatchIn(raw)
         } ?: scope.selectFirst("[data-season='$season'][data-episode='$number']") ?: return emptyList()
         val row = item.closest("li, tr, .episode") ?: item
         return links(row,base)

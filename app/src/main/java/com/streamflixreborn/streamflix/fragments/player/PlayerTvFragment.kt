@@ -151,6 +151,22 @@ class PlayerTvFragment : Fragment() {
     private val viewModel by viewModelsFactory { PlayerViewModel(args.videoType, args.id) }
 
     private lateinit var player: ExoPlayer
+    private var sourceDialog: android.app.AlertDialog? = null
+    private fun sourceFailure(reason: String) {
+        if (!isAdded || view == null || sourceDialog?.isShowing == true) return
+        lookupStatus(null)
+        val native = viewModel.canAsk
+        val dialog = android.app.AlertDialog.Builder(requireContext())
+            .setTitle(if (viewModel.externalOnly) "Altri provider" else viewModel.originLabel)
+            .setMessage(reason + if (native) "\n\nLa ricerca si è fermata su questo provider." else "")
+            .setNegativeButton("Torna indietro") { _,_ -> findNavController().navigateUp() }
+            .setOnCancelListener { if (isAdded) findNavController().navigateUp() }
+        if (native) dialog.setPositiveButton("Cerca in tutti i provider") { _,_ -> viewModel.searchElsewhere() }
+        sourceDialog = dialog.show().also {
+            it.getButton(android.content.DialogInterface.BUTTON_NEGATIVE)?.requestFocus()
+        }
+    }
+
     private var lookupLabel: android.widget.TextView? = null
     private fun lookupStatus(message: String?) {
         val root = view as? android.view.ViewGroup ?: return
@@ -328,7 +344,7 @@ class PlayerTvFragment : Fragment() {
         viewLifecycleOwner.lifecycleScope.launch {
             viewModel.state.flowWithLifecycle(lifecycle, Lifecycle.State.CREATED).collect { state ->
                 when (state) {
-                    PlayerViewModel.State.LoadingServers -> lookupStatus("Ricerca del video in corso…")
+                    PlayerViewModel.State.LoadingServers -> lookupStatus(if (viewModel.externalOnly) "Ricerca su altri provider…" else viewModel.originLabel + "\nRicerca del video…")
                     is PlayerViewModel.State.SuccessLoadingServers -> {
                         lookupStatus(null)
                         servers = state.servers
@@ -433,18 +449,12 @@ class PlayerTvFragment : Fragment() {
 
                     }
                         is PlayerViewModel.State.FailedLoadingServers -> {
-                        lookupStatus(null)
-                            Toast.makeText(
-                                requireContext(),
-                                state.error.message ?: "",
-                                Toast.LENGTH_LONG
-                            ).show()
-                            findNavController().navigateUp()
+                            sourceFailure(state.error.message ?: "Nessun lettore disponibile.")
                         }
 
                         is PlayerViewModel.State.LoadingVideo -> {
                         triedServers.add(state.server)
-                        lookupStatus("Apertura video · " + state.server.name.take(54) + "\nTentativo " + triedServers.size)
+                        lookupStatus((if (viewModel.externalOnly) "Altri provider" else viewModel.originLabel) + "\n" + state.server.name.take(54) + "\nTentativo " + triedServers.size)
                         }
 
                         is PlayerViewModel.State.SuccessLoadingVideo -> {
@@ -461,37 +471,9 @@ class PlayerTvFragment : Fragment() {
                             if (nextServer != null) {
                                 viewModel.getVideo(nextServer)
                             } else {
-                                val providerName = UserPreferences.currentProvider?.name ?: ""
-                                val isTmdb = providerName.contains("TMDb", ignoreCase = true)
-                                val isAD = providerName.contains("AfterDark", ignoreCase = true)
-
-                                val message = if (isTmdb || isAD) {
-                                    val langCode =
-                                        providerName.substringAfter("(").substringBefore(")")
-                                    val locale = Locale.forLanguageTag(langCode)
-                                    val langDisplayName =
-                                        locale.getDisplayLanguage(Locale.getDefault())
-                                            .replaceFirstChar {
-                                                if (it.isLowerCase()) it.titlecase(
-                                                    Locale.getDefault()
-                                                ) else it.toString()
-                                            }
-
-                                    if (isTmdb) getString(
-                                        R.string.player_not_available_lang_message,
-                                        langDisplayName
-                                    )
-                                    else getString(R.string.player_retry_later_message)
-                                } else {
-                                    "$providerName · Riproduzione fallita dopo ${triedServers.size} tentativi. Ultima fonte: ${state.server.name.take(40)}."
-                                }
-
-                                Toast.makeText(
-                                    requireContext(),
-                                    message,
-                                    Toast.LENGTH_LONG
-                                ).show()
-                                findNavController().navigateUp()
+                            val reason = state.error.message?.takeIf { it.startsWith("Audio ") }
+                                ?: "Riproduzione fallita dopo ${triedServers.size} tentativi."
+                            sourceFailure(reason + "\nUltimo lettore · " + state.server.name.take(50))
                             }
                         }
                     }
@@ -666,6 +648,8 @@ class PlayerTvFragment : Fragment() {
     }
 
         override fun onDestroyView() {
+            sourceDialog?.dismiss()
+            sourceDialog = null
             lookupStatus(null)
             super.onDestroyView()
             nextEpisodePrefetchJob?.cancel()
@@ -1498,9 +1482,7 @@ class PlayerTvFragment : Fragment() {
                         Log.i("PlayerTvFragment", "Playback failed, trying next server: ${nextServer.name}")
                         viewModel.getVideo(nextServer)
                     } else if (isAdded) {
-                        Toast.makeText(requireContext(),
-                            "Riproduzione interrotta: nessun altro server disponibile.",
-                            Toast.LENGTH_LONG).show()
+                        sourceFailure("Il lettore non è riuscito a riprodurre il video.")
                     }
                 }
                 })

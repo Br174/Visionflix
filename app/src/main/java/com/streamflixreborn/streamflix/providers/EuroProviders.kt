@@ -168,18 +168,12 @@ internal abstract class EuroBase(
         catch (_: java.io.IOException) { false }
     }
 
-    private fun seriesFallback(id: String) = archive && id.startsWith("series:")
-    private suspend fun showDocument(id: String): Document {
-        if (!seriesFallback(id)) return read(detail(id))
-        val engine = EuroSeriesProvider
-        val path = URI(id.removePrefix("series:").substringBefore('#')).rawPath
-        require(path.startsWith("/") && !path.startsWith("//"))
-        val root = engine.baseUrl
-        return read(root.trimEnd('/')+path,root)
-    }
+    private suspend fun showDocument(id: String): Document = read(detail(id))
 
     private fun detail(id: String): String {
+        require(!id.startsWith("series:")) { "Scheda precedente da aggiornare" }
         val uri = URI(id.substringBefore('#'))
+        require(!uri.isAbsolute || AdaptiveSourceRules.matchesSameHost(baseUrl,uri.toString()) || Lab194WebFeed.engine(uri.toString()) == name)
         require(uri.rawPath.startsWith("/") && !uri.rawPath.startsWith("//"))
         return baseUrl.trimEnd('/') + uri.rawPath
     }
@@ -194,28 +188,10 @@ internal abstract class EuroBase(
     override suspend fun getMovies(page: Int): List<Movie> = if (!archive) emptyList() else
         list(page,true).filter { it.movie }.map { Movie(id=it.url,title=it.title,poster=it.image,providerName=name) }
 
-    private suspend fun alternate(page: Int, query: String = ""): List<EuroPages.Card> {
-        val root = EuroSeriesProvider.baseUrl
-        val url = if (query.isBlank()) EuroPages.seriesArchive(root,page)
-            else EuroPages.address(root,false,false,page,query)
-        return EuroPages.cards(read(url,root),false).map { if (archive) it.copy(url="series:"+it.url) else it }
-    }
+    override fun onEndpointSelectionChanged() = Unit
 
-    @Volatile private var alternateRoot: String? = null
-    override fun onEndpointSelectionChanged() { alternateRoot = null }
-
-    private suspend fun shows(page: Int, query: String = ""): List<EuroPages.Card> {
-        val root = baseUrl
-        if (archive && alternateRoot == root && (page > 1 || query.isNotBlank()) &&
-            ProviderEndpointRegistry.diagnosticAddress(name) == null) return alternate(page,query)
-        val primary = try { list(page,false,query) } catch (_: java.io.IOException) { null }
-        if (!primary.isNullOrEmpty() && query.isBlank() && page == 1) alternateRoot = null
-        if (primary != null && (primary.isNotEmpty() || page > 1 || query.isNotBlank())) return primary
-        if (ProviderEndpointRegistry.diagnosticAddress(name) != null || (!archive && query.isNotBlank())) return primary.orEmpty()
-        return alternate(page,query).also {
-            if (archive && page == 1 && query.isBlank() && it.isNotEmpty()) alternateRoot = root
-        }
-    }
+    private suspend fun shows(page: Int, query: String = ""): List<EuroPages.Card> =
+        list(page,false,query)
 
     override suspend fun getTvShows(page: Int) = shows(page).filterNot { it.movie }
         .map { TvShow(id=it.url,title=it.title,poster=it.image,providerName=name) }
@@ -227,8 +203,7 @@ internal abstract class EuroBase(
         if (series.isEmpty() && films.isEmpty())
             throw java.io.IOException("$name non raggiungibile. Controlla l'indirizzo nelle impostazioni del provider.")
         buildList {
-            if (series.isNotEmpty()) add(Category(if (seriesFallback(series.first().id))
-                "Serie TV · archivio alternativo Eurostreaming Serie" else "Serie TV",series))
+            if (series.isNotEmpty()) add(Category("Serie TV",series))
             if (films.isNotEmpty()) add(Category("Film",films))
         }
     }
@@ -263,8 +238,7 @@ internal abstract class EuroBase(
         if ('#' !in id && videoType !is Video.Type.Episode) {
             val url = detail(id)
             val native = runCatching { Lab201Playback.links(showDocument(id),url) }.getOrDefault(emptyList())
-            val extra = if (archive) runCatching { AdaptiveCinemaProvider.getServers(url,videoType) }.getOrDefault(emptyList()) else emptyList()
-            return (extra + native).distinctBy { it.src }
+            return native
         }
         val key = if ('#' in id) id.substringAfterLast('#') else (videoType as Video.Type.Episode).let { "s"+it.season.number+"e"+it.number }
         val row = EuroPages.rows(showDocument(id)).firstOrNull { "s"+it.season+"e"+it.episode == key } ?: return emptyList()
@@ -272,11 +246,11 @@ internal abstract class EuroBase(
     }
     override suspend fun getVideo(server: Video.Server): Video {
         require(AdaptiveSourceRules.isPublicHttpUrl(server.src))
-        return if (server.id.startsWith("adaptive-")) AdaptiveCinemaProvider.getVideo(server) else Lab201Playback.video(server)
+        return Lab201Playback.video(server)
     }
     override suspend fun getGenre(id: String,page: Int): Genre {
         if (id != "euro:archive") return Genre(id,"")
-        val rows = alternate(page).map { TvShow(id=it.url,title=it.title,poster=it.image,providerName=name) }
+        val rows = if (archive) getTvShows(page) else EuroPages.cards(read(EuroPages.seriesArchive(baseUrl,page)),false).map { TvShow(id=it.url,title=it.title,poster=it.image,providerName=name) }
         return Genre(id,"Archivio serie TV",rows)
     }
     override suspend fun getPeople(id: String,page: Int) = People(id,"")

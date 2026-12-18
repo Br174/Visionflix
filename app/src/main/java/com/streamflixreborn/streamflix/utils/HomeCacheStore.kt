@@ -68,6 +68,7 @@ object HomeCacheStore {
     private fun cacheKey(provider: Provider): String {
         val baseUrlKey = provider.baseUrl.trim().trimEnd('/')
         return buildList {
+            add("scope202")
             add(provider.name)
             if (baseUrlKey.isNotEmpty()) {
                 add(baseUrlKey)

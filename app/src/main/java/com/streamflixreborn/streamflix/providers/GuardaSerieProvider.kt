@@ -195,6 +195,8 @@ object GuardaSerieProvider : EndpointManagedProvider {
 
     override suspend fun getHome(): List<Category> = coroutineScope {
         val categories = mutableListOf<Category>()
+        val current = Lab202Series.cards(getDocument(baseUrl),baseUrl)
+        if (current.isNotEmpty()) return@coroutineScope listOf(Category("Serie TV",current))
         
         val docSerieDeferred = async { getDocument("$baseUrl/serie/") }
         val docTurcheDeferred = async { getDocument("$baseUrl/turche/") }
@@ -220,7 +222,8 @@ object GuardaSerieProvider : EndpointManagedProvider {
 
     private fun parseGridItem(el: Element): AppAdapter.Item? {
         val link = el.selectFirst("a.ml-mask[href]") ?: return null
-        val href = link.attr("href").trim()
+        val href = Lab201Playback.url(baseUrl,link.attr("href")) ?: return null
+        if (!AdaptiveSourceRules.matchesSameHost(baseUrl,href)) return null
         if (href.isBlank()) return null
 
         val title = el.selectFirst("span.mli-info h2")?.text()?.trim() ?: return null
@@ -258,6 +261,8 @@ object GuardaSerieProvider : EndpointManagedProvider {
         }
 
         val encoded = URLEncoder.encode(query, "UTF-8")
+        val modern = runCatching { Lab202Series.cards(getDocument("$baseUrl/index.php?do=search&subaction=search&story=$encoded&search_start=$page"),baseUrl) }.getOrDefault(emptyList())
+        if (modern.isNotEmpty()) return modern.filter { it.title.contains(query.trim(),true) }
         val searchUrl = if (page > 1) "$baseUrl/page/$page/?s=$encoded" else "$baseUrl/?s=$encoded"
         if (page > 1) {
             val firstDoc = getDocument("$baseUrl/?s=$encoded")
@@ -281,6 +286,13 @@ object GuardaSerieProvider : EndpointManagedProvider {
     }
 
     override suspend fun getTvShows(page: Int): List<TvShow> {
+        val path = if (page == 1) "/serietv-streaming/" else "/serietv-streaming/page/$page/"
+        val modern = runCatching { Lab202Series.cards(getDocument(baseUrl+path),baseUrl) }.getOrDefault(emptyList())
+        if (modern.isNotEmpty()) return modern
+        if (page == 1) {
+            val home = Lab202Series.cards(getDocument(baseUrl),baseUrl)
+            if (home.isNotEmpty()) return home
+        }
         val url = if (page > 1) "$baseUrl/serie/page/$page/" else "$baseUrl/serie/"
         val doc = getDocument(url)
         
@@ -291,7 +303,7 @@ object GuardaSerieProvider : EndpointManagedProvider {
     override suspend fun getMovie(id: String): Movie {
         val doc = getDocument(id)
 
-        val title = doc.selectFirst("div.mvic-desc h3")?.text()?.trim() ?: ""
+        val title = doc.selectFirst("div.mvic-desc h3, h1")?.text()?.trim() ?: doc.title().substringBefore(" streaming")
 
         val tmdbMovie = TmdbUtils.getMovie(title, language = language)
 
@@ -331,7 +343,7 @@ object GuardaSerieProvider : EndpointManagedProvider {
     override suspend fun getTvShow(id: String): TvShow {
         val doc = getDocument(id)
         
-        val title = doc.selectFirst("div.mvic-desc h3")?.text()?.trim() ?: ""
+        val title = doc.selectFirst("div.mvic-desc h3, h1")?.text()?.trim() ?: doc.title().substringBefore(" streaming")
         
         val tmdbTvShow = TmdbUtils.getTvShow(title, language = language)
 
@@ -345,7 +357,7 @@ object GuardaSerieProvider : EndpointManagedProvider {
 
         val seasons = doc.select("div#seasons div.tvseason").mapNotNull { seasonEl: Element ->
             val content = seasonEl.selectFirst("div.les-content")
-            if (content?.selectFirst("a.ep-404") != null) return@mapNotNull null
+            if (content?.selectFirst("a[href]:not(.ep-404)") == null) return@mapNotNull null
             val titleText = seasonEl.selectFirst("div.les-title strong")?.text()?.trim() ?: return@mapNotNull null
             val seasonMatch = Regex("Stagione\\s+(\\d+)", RegexOption.IGNORE_CASE).find(titleText)
             val seasonNumber = seasonMatch?.groupValues?.getOrNull(1)?.toIntOrNull() ?: return@mapNotNull null
@@ -372,7 +384,7 @@ object GuardaSerieProvider : EndpointManagedProvider {
                 val tmdbPerson = tmdbTvShow?.cast?.find { it.name.equals(name, ignoreCase = true) }
                 People(id = href, name = name, image = tmdbPerson?.image)
             },
-            seasons = seasons,
+            seasons = seasons.ifEmpty { Lab202Series.episodes(doc).keys.sorted().map { Season(id="$id#s$it",number=it) } },
             banner = tmdbTvShow?.banner,
             imdbId = tmdbTvShow?.imdbId,
             trailer = tmdbTvShow?.trailer
@@ -384,6 +396,10 @@ object GuardaSerieProvider : EndpointManagedProvider {
         val seasonNum = seasonId.substringAfter("#s").toIntOrNull() ?: return emptyList()
 
         val doc = getDocument(showId)
+        val modern = Lab202Series.episodes(doc)[seasonNum].orEmpty()
+        if (modern.isNotEmpty()) return modern.map {
+            Episode(id="$showId#s${seasonNum}e$it",number=it,title="Episodio $it")
+        }
         val tmdbTvShow = TmdbUtils.getTvShow(cleanTitle(doc.selectFirst("div.mvic-desc h3")?.text() ?: ""), language = language)
         val tmdbEpisodes = if (tmdbTvShow != null) TmdbUtils.getEpisodesBySeason(tmdbTvShow.id, seasonNum, language = language) else emptyList()
 
@@ -393,9 +409,9 @@ object GuardaSerieProvider : EndpointManagedProvider {
         } ?: return emptyList()
 
         val contentEl = seasonEl.selectFirst("div.les-content") ?: return emptyList()
-        if (contentEl.selectFirst("a.ep-404") != null) return emptyList()
+        
 
-        return contentEl.select("a[href]").mapNotNull { a: Element ->
+        return contentEl.select("a[href]:not(.ep-404)").mapNotNull { a: Element ->
             val href = a.attr("href").trim()
             val text = a.text().trim()
             if (href.isBlank() || text.isBlank()) return@mapNotNull null
@@ -423,6 +439,8 @@ object GuardaSerieProvider : EndpointManagedProvider {
         return try {
             val url = if (page <= 1) id else "${id.trimEnd('/')}/page/$page/"
             val doc = getDocument(url)
+            val modern = Lab202Series.cards(doc,baseUrl)
+            if (modern.isNotEmpty()) return Genre(id=id,name="",shows=modern)
             val name = ""
             val shows = doc.select("div.movies-list.movies-list-full div.ml-item").mapNotNull { el: Element ->
                 parseGridItem(el) as? Show
@@ -459,6 +477,8 @@ object GuardaSerieProvider : EndpointManagedProvider {
     override suspend fun getServers(id: String, videoType: Video.Type): List<Video.Server> {
         val page = Lab201Playback.page(baseUrl,id,name)
         val doc = getDocument(page)
+        if (videoType is Video.Type.Episode && id.contains("#s"))
+            return Lab201Playback.episode(doc,page,videoType.season.number,videoType.number)
         val outer = Lab201Playback.links(doc,doc.location().ifBlank { page })
         return outer
     }

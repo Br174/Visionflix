@@ -50,7 +50,7 @@ object AdaptiveCinemaProvider : EndpointManagedProvider {
 
     private suspend fun activeSites(): List<String> {
         val selected = ProviderEndpointRegistry.diagnosticAddress(name) ?: ProviderEndpointRegistry.selectedOverride(name)
-        if (selected != null && (ready(selected) || ProviderEndpointRegistry.diagnosticAddress(name) != null)) return listOf(selected).filter(::publicUrl)
+        if (selected != null) return if (publicUrl(selected) && (ready(selected) || recognizesSite(selected))) listOf(selected) else emptyList()
         val manual = ProviderEndpointRegistry.manualEndpoint(name)
         if (manual != null) return if (ready(manual) || recognizesSite(manual)) listOf(manual) else emptyList()
         val entries = ProviderEndpointRegistry.refreshIfNeeded(Provider.providers.keys)
@@ -59,6 +59,7 @@ object AdaptiveCinemaProvider : EndpointManagedProvider {
             .map { it.url }
             .filter(::publicUrl)
             .distinct()
+            .take(1)
             .toList()
     }
 
@@ -164,6 +165,7 @@ object AdaptiveCinemaProvider : EndpointManagedProvider {
     override suspend fun getPeople(id: String, page: Int): People = People(id, "")
 
     override suspend fun getServers(id: String, videoType: Video.Type): List<Video.Server> {
+        if (activeSites().none { AdaptiveSourceRules.matchesSameHost(it,id) }) return emptyList()
         val doc = page(id) ?: return emptyList()
         return AdaptiveMediaLinks.fromDocument(doc).mapIndexed { index, link ->
             Video.Server(

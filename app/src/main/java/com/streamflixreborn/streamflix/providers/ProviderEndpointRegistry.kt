@@ -60,7 +60,7 @@ object ProviderEndpointRegistry {
     }
 
     internal suspend fun inspectCatalogue(provider: Provider, endpoint: String?): String {
-        if (endpoint.isNullOrBlank()) return Lab195ProviderCheck.report(provider)
+        if (endpoint.isNullOrBlank()) return forAudioCheck(provider,(provider as? EndpointManagedProvider)?.baseUrl) { Lab195ProviderCheck.report(provider) }
         val address = normalizeUrl(endpoint) ?: return "Indirizzo non valido"
         return withContext(trial.asContextElement(provider.name to address)) {
             Lab195ProviderCheck.report(provider)
