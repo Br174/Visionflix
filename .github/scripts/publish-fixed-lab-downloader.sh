@@ -18,7 +18,7 @@ grep -Fq "$cert" "$dir/signature-info.txt"
 grep -Fq "permanent-v1" "$dir/signing-mode.txt"
 grep -Fq "package: name='com.br174.visionflix.tv.debug'" "$dir/apk-info.txt"
 grep -Fq "application-label:'Verlezza Vision'" "$dir/apk-info.txt"
-code="$(grep -oE "versionCode='[0-9]+'" "$dir/apk-info.txt" | head -1 | cut -d"'" -f2)"
+code="$(grep -oE "versionCode='[0-9]+'" "$dir/apk-info.txt" | sed -n '1p' | cut -d"'" -f2)"
 [[ "$code" =~ ^[0-9]+$ ]] || { echo "::error::Invalid TV versionCode"; exit 73; }
 expected="$(sha256sum "$dir/$asset" | awk '{print $1}')"
 immutable="visionflix-lab-ci-$run_id"
@@ -46,11 +46,11 @@ if ! gh release view "$channel" -R "$repo" >/dev/null 2>&1; then
   gh release create "$channel" "$dir/$asset" -R "$repo" --target main --title "Verlezza Vision LAB fixed channel ($code)" --notes-file "$notes" --prerelease --latest=false
 else
   old_notes="$(gh release view "$channel" -R "$repo" --json body,isDraft,isPrerelease --jq '. | select(.isDraft == false and .isPrerelease == true) | .body')"
-  old_code="$(sed -n 's/^VERSION_CODE=//p' <<< "$old_notes" | head -1)"
+  old_code="$(sed -n 's/^VERSION_CODE=//p' <<< "$old_notes" | sed -n '1p')"
   [[ "$old_code" =~ ^[0-9]+$ ]] || { echo "::error::Existing channel not recognized, refusing overwrite"; exit 76; }
   if (( code <= old_code )); then echo "[LAST_GOOD] Stable code $old_code is newer or equal, preserving"; exit 0; fi
   release_id="$(gh api "repos/$repo/releases/tags/$channel" --jq .id)"
-  old_id="$(gh api --paginate "repos/$repo/releases/$release_id/assets?per_page=100" --jq '.[] | select(.name == "Verlezza-Vision-TV.apk") | .id' | head -1)"
+  old_id="$(gh api --paginate "repos/$repo/releases/$release_id/assets?per_page=100" --jq '.[] | select(.name == "Verlezza-Vision-TV.apk") | .id' | sed -n '1p')"
   if [[ ! "$old_id" =~ ^[0-9]+$ ]]; then
     # Restore the missing canonical asset from this checksum-verified immutable build.
     # Do not delete or replace any existing downloadable APK.
@@ -60,13 +60,13 @@ else
     if ! gh release upload "$channel" "$dir/$asset" -R "$repo"; then
       echo "[RECOVERY] Upload conflicted; checking the canonical asset again"
     fi
-    restored_id="$(gh api --paginate "repos/$repo/releases/$release_id/assets?per_page=100" --jq '.[] | select(.name == "Verlezza-Vision-TV.apk") | .id' | head -1)"
+    restored_id="$(gh api --paginate "repos/$repo/releases/$release_id/assets?per_page=100" --jq '.[] | select(.name == "Verlezza-Vision-TV.apk") | .id' | sed -n '1p')"
     [[ "$restored_id" =~ ^[0-9]+$ ]] || { echo "::error::Recovery upload unavailable"; exit 77; }
   else
-  incoming="Verlezza-Vision-TV-INCOMING-$run_id.apk"
+  incoming="Verlezza-Vision-TV-INCOMING-$run_id-${GITHUB_RUN_ATTEMPT:-1}.apk"
   cp "$dir/$asset" "$RUNNER_TEMP/$incoming"
   gh release upload "$channel" "$RUNNER_TEMP/$incoming" -R "$repo"
-  incoming_id="$(gh api --paginate "repos/$repo/releases/$release_id/assets?per_page=100" --jq '.[] | .name + "=" + (.id|tostring)' | awk -F= -v n="$incoming" '$1 == n {print $2; exit}')"
+  incoming_id="$(gh api --paginate "repos/$repo/releases/$release_id/assets?per_page=100" --jq '.[] | .name + "=" + (.id|tostring)' | awk -F= -v n="$incoming" '$1 == n && !found {print $2; found=1}')"
   [[ "$incoming_id" =~ ^[0-9]+$ ]] || { echo "::error::Staged asset unavailable"; exit 78; }
   mkdir -p "$RUNNER_TEMP/staged"
   gh release download "$channel" -R "$repo" -p "$incoming" -D "$RUNNER_TEMP/staged"
