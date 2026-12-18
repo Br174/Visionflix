@@ -621,10 +621,10 @@ class SearchViewModel(database: AppDatabase, availabilityContext: Context? = nul
         // LAB168: Streamflix's direct provider page, avoiding unrequested media types.
         val movies: kotlinx.coroutines.Deferred<List<Movie>>? =
             if (type == AdvancedSearchFilters.ContentType.TV) null
-            else async { runCatching { provider.getMovies(page) }.getOrDefault(emptyList()) }
+            else async { Lab191SearchPolicy.browse { provider.getMovies(page) } }
         val series: kotlinx.coroutines.Deferred<List<TvShow>>? =
             if (type == AdvancedSearchFilters.ContentType.MOVIE) null
-            else async { runCatching { provider.getTvShows(page) }.getOrDefault(emptyList()) }
+            else async { Lab191SearchPolicy.browse { provider.getTvShows(page) } }
         val results = mutableListOf<AppAdapter.Item>()
         movies?.await()?.let { results.addAll(it) }
         series?.await()?.let { results.addAll(it) }
@@ -702,14 +702,20 @@ class SearchViewModel(database: AppDatabase, availabilityContext: Context? = nul
      * Use THAT native source route instead of discarding every poster.
      */
     private suspend fun nativeGenrePage(
+        provider: Provider, filters: AdvancedSearchFilters, requestedPage: Int,
+    ): List<AppAdapter.Item>? = Lab191SearchPolicy.categoryOrFallback {
+        loadNativeGenrePage(provider, filters, requestedPage)
+    }
+
+    private suspend fun loadNativeGenrePage(
         provider: Provider,
         filters: AdvancedSearchFilters,
         requestedPage: Int,
     ): List<AppAdapter.Item>? {
         if (filters.effectiveGenres.isEmpty() || provider is TmdbProvider) return null
         val cacheKey = provider.name + "|" + (ProviderEndpointRegistry.selectedOverride(provider.name) ?: "")
-        val choices = nativeGenreCacheMutex.withLock {
-            nativeGenreCache[cacheKey] ?: run {
+        val choices = nativeGenreCacheMutex.withLock { nativeGenreCache[cacheKey] }
+            ?: run {
                 val entries = try {
                     provider.search("", 1).filterIsInstance<Genre>()
                 } catch (cancel: kotlinx.coroutines.CancellationException) {
@@ -728,10 +734,10 @@ class SearchViewModel(database: AppDatabase, availabilityContext: Context? = nul
                     Log.w("SearchViewModel", "Native home genres unavailable for ${provider.name}", error)
                     emptyList()
                 }
-                nativeGenreCache[cacheKey] = available
+                if (available.isNotEmpty()) nativeGenreCacheMutex.withLock { nativeGenreCache[cacheKey] = available }
                 available
             }
-        }
+
         val ids = Lab171NativeGenrePolicy.matchingNativeIds(choices, filters.effectiveGenres)
         if (ids.isEmpty()) return null
         return coroutineScope {
@@ -838,7 +844,8 @@ class SearchViewModel(database: AppDatabase, availabilityContext: Context? = nul
             is TvShow -> Triple("tv", item.title, item.released?.get(java.util.Calendar.YEAR))
             else -> return null
         }
-        return "${type}|${normalizeFilterTitle(title)}|${year ?: ""}"
+        val effectiveYear = year ?: Lab172NativeYearPolicy.fromTitle(title)?.toIntOrNull()
+        return "${type}|${normalizeFilterTitle(title)}|${effectiveYear ?: ""}"
     }
 
     private fun itemMatchesMetadata(
@@ -1595,7 +1602,7 @@ class SearchViewModel(database: AppDatabase, availabilityContext: Context? = nul
     // Discover's first page is not a complete admissible-title set.
     private val sourceTmdbGate = Semaphore(4)
     private val sourceTmdbMutex = Mutex()
-    private val sourceTmdbCache = mutableMapOf<String, Boolean>()
+    private val sourceTmdbCache = mutableMapOf<Pair<String, AdvancedSearchFilters>, Boolean>()
 
     private suspend fun fetchItalianSourcePage(
         provider: Provider, text: String, filters: AdvancedSearchFilters, index: Int,
@@ -1617,23 +1624,27 @@ class SearchViewModel(database: AppDatabase, availabilityContext: Context? = nul
             sourceItems.forEach { onVerified(it) }
             return@coroutineScope sourceItems
         }
-        val local = applyProviderFilters(sourceItems, filters)
+        val eligible = applyProviderFilters(sourceItems, filters, trustMetadata = true)
+        val local = applyProviderFilters(eligible, filters)
         if (!Lab182SourceMatchPolicy.requiresMetadata(filters)) {
             local.forEach { onVerified(it) }
             return@coroutineScope local
         }
         val localProof = if (Lab174FilteredSourcePolicy.requiresStrictMetadata(filters))
             emptySet() else local.toSet()
-        sourceItems.filter { it is Movie || it is TvShow }.map { item ->
+        eligible.filter { it is Movie || it is TvShow }.map { item ->
             async(Dispatchers.IO) {
                 if (item in localProof) {
                     onVerified(item)
                     return@async item
                 }
                 if (!tmdbConfigured()) return@async null
-                val key = filterMatchKey(item).orEmpty() + "|" + filters.hashCode()
+                val key = filterMatchKey(item).orEmpty() to filters
                 val known = sourceTmdbMutex.withLock { sourceTmdbCache[key] }
-                if (known != null) return@async item.takeIf { known }
+                if (known != null) {
+                    if (known) onVerified(item)
+                    return@async item.takeIf { known }
+                }
                 val verified: Boolean? = try {
                     sourceTmdbGate.withPermit {
                         withTimeoutOrNull(7_000L) { verifyItalianSourceTitle(item, filters) }
@@ -1827,7 +1838,7 @@ class SearchViewModel(database: AppDatabase, availabilityContext: Context? = nul
         globalLastRawByTarget.clear()
         globalFinishedTargets.clear()
         sourceTmdbMutex.withLock {
-            if (sourceTmdbCache.size > 2500) sourceTmdbCache.clear()
+            sourceTmdbCache.clear()
         }
         globalPage = 1
         globalLoadingMore = false

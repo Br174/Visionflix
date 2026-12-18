@@ -11,6 +11,7 @@ internal object Lab182SourceMatchPolicy {
         !filters.actorId.isNullOrBlank() || !filters.directorId.isNullOrBlank() ||
         filters.effectiveGenres.isNotEmpty() ||
         filters.type == AdvancedSearchFilters.ContentType.CARTOON ||
+        filters.type == AdvancedSearchFilters.ContentType.ANIME ||
         filters.year != null || !filters.dateFrom.isNullOrBlank() || !filters.dateTo.isNullOrBlank()
 
     fun matchesTypedTitle(source: String, localized: String, original: String): Boolean =
