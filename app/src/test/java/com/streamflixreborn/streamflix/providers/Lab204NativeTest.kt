@@ -79,13 +79,14 @@ class Lab204NativeTest {
     @Test fun guardaOrgCatalog() {
         val root=Lab204Guarda.root
         val doc=Jsoup.parse("""<a href="/film-streaming/tt18469946">10.0 Stessi battiti 2022</a>
-        <a href="/serie-tv-streaming/tt7678620"><img alt="Bluey"></a>
+        <a href="/serie-tv-streaming/tt7678620"><img alt="Bluey" data-src="/poster.jpg"></a>
         <a href="/serie-tv-streaming/tt7678620">Bluey</a>
         <a href="https://other.example/film-streaming/tt7654">Foreign</a>""",root)
         val rows=Lab204Guarda.cards(doc,root)
         assertEquals(2,rows.size)
         assertEquals("Stessi battiti",(rows[0] as com.streamflixreborn.streamflix.models.Movie).title)
         assertEquals("Bluey",(rows[1] as com.streamflixreborn.streamflix.models.TvShow).title)
+        assertEquals(root+"/poster.jpg",(rows[1] as com.streamflixreborn.streamflix.models.TvShow).poster)
         assertEquals(root+"/films?page=63",Lab204Guarda.listing(root,"films",63))
     }
     @Test fun guardaSeasonCounts() {

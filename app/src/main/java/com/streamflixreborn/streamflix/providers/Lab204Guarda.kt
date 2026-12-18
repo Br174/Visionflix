@@ -26,7 +26,7 @@ internal object Lab204Guarda {
             }.ifBlank { a.text().replace(Regex("""^\d{1,2}\.\d\s+|\s+(19|20)\d{2}$"""),"") }.trim()
             if(title.isEmpty() || !seen.add(path.trimEnd('/'))) return@mapNotNull null
             val poster=listOf("data-src","data-original","src").firstNotNullOfOrNull { key ->
-                img?.attr(key)?.takeIf { it.isNotBlank() }?.let { Lab201Playback.url(base+"/",it) }
+                img?.attr(key)?.takeIf { it.isNotBlank() }?.let { raw -> runCatching { URI(base+"/").resolve(raw).toASCIIString() }.getOrNull()?.takeIf(AdaptiveSourceRules::isPublicHttpUrl) }
             }
             val id=base+path
             if(path.startsWith("/film-")) Movie(id=id,title=title,poster=poster,providerName="GuardaFlix")
