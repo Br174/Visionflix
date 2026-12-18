@@ -1,6 +1,9 @@
 package com.streamflixreborn.streamflix.fragments.movies
 
 import android.util.Log
+import com.streamflixreborn.streamflix.providers.Lab195Catalogue
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.streamflixreborn.streamflix.database.AppDatabase
@@ -39,7 +42,7 @@ class MoviesViewModel(database: AppDatabase) : ViewModel() {
                     if (state.movies.isEmpty()) {
                         emit(emptyList())
                     } else {
-                        emitAll(database.movieDao().getByIds(state.movies.map { it.id }))
+                        emitAll(Lab195Catalogue.rows(state.movies.map { it.id }) { ids -> database.movieDao().getByIds(ids) })
                     }
                 }
                 else -> emit(emptyList<Movie>())
@@ -77,45 +80,36 @@ class MoviesViewModel(database: AppDatabase) : ViewModel() {
     }
 
 
+    private val gate = Mutex()
+
     fun getMovies() = viewModelScope.launch(Dispatchers.IO) {
-        _state.emit(State.Loading)
-
-        try {
-            val movies = ParentalControlUtils.filterItems(
-                UserPreferences.currentProvider!!.getMovies()
-            ).filterIsInstance<Movie>()
-
-            page = 1
-
-            _state.emit(State.SuccessLoading(movies, movies.isNotEmpty()))
-        } catch (e: Exception) {
-            Log.e("MoviesViewModel", "getMovies: ", e)
-            _state.emit(State.FailedLoading(e))
-        }
+        gate.withLock { advance(null) }
     }
 
     fun loadMoreMovies() = viewModelScope.launch(Dispatchers.IO) {
-        val currentState = _state.value
-        if (currentState is State.SuccessLoading) {
-            _state.emit(State.LoadingMore)
+        val prior = _state.value as? State.SuccessLoading ?: return@launch
+        if (!prior.hasMore || !gate.tryLock()) return@launch
+        try {
+            if (_state.value === prior) advance(prior)
+        } finally { gate.unlock() }
+    }
 
-            try {
-                val movies = ParentalControlUtils.filterItems(
-                    UserPreferences.currentProvider!!.getMovies(page + 1)
-                ).filterIsInstance<Movie>()
-
-                page += 1
-
-                _state.emit(
-                    State.SuccessLoading(
-                        movies = currentState.movies + movies,
-                        hasMore = movies.isNotEmpty(),
-                    )
-                )
-            } catch (e: Exception) {
-                Log.e("MoviesViewModel", "loadMoreMovies: ", e)
-                _state.emit(State.FailedLoading(e))
-            }
+    private suspend fun advance(prior: State.SuccessLoading?) {
+        val previous = prior?.movies.orEmpty()
+        _state.emit(if (prior == null) State.Loading else State.LoadingMore)
+        try {
+            val provider = requireNotNull(UserPreferences.currentProvider)
+            val batch = Lab195Catalogue.next<Movie>(
+                if (prior == null) 0 else page, previous.mapTo(hashSetOf()) { it.id },
+                { it.id }, { ParentalControlUtils.filterItems(it).filterIsInstance<Movie>() }
+            ) { index -> provider.getMovies(index) }
+            page = batch.page
+            _state.emit(State.SuccessLoading(previous + batch.additions, batch.more))
+        } catch (cancel: kotlinx.coroutines.CancellationException) {
+            throw cancel
+        } catch (error: Exception) {
+            Log.w("MoviesViewModel", "Errore pagina catalogo", error)
+            _state.emit(prior ?: State.FailedLoading(error))
         }
     }
 }

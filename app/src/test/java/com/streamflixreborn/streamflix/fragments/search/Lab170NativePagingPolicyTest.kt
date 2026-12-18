@@ -13,7 +13,8 @@ class Lab170NativePagingPolicyTest {
         assertTrue(Lab170NativePagingPolicy.shouldContinue(3, 2, 0))
         assertFalse(Lab170NativePagingPolicy.shouldContinue(3, 3, 0))
         assertFalse(Lab170NativePagingPolicy.shouldContinue(3, 0, 2))
-        assertFalse(Lab170NativePagingPolicy.shouldContinue(240, 0, 0))
+        assertTrue(Lab170NativePagingPolicy.shouldContinue(240, 0, 0))
+        assertFalse(Lab170NativePagingPolicy.shouldContinue(Int.MAX_VALUE, 0, 0))
     }
 
     @Test fun pageFingerprintComesFromUnfilteredProviderItems() {

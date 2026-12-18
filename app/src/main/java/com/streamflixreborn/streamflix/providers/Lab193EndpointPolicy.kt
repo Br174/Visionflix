@@ -5,6 +5,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 
 internal object Lab193EndpointPolicy {
     fun hasAltadefinizioneCards(page: org.jsoup.nodes.Document): Boolean =
+        page.select(Lab195Catalogue.CARDS).any { it.attr("href").isNotBlank() && it.attr("data-title").isNotBlank() } ||
         page.select("#dle-content .boxgrid.caption").any { el ->
             val anchor = el.selectFirst(".cover.boxcaption h2 a, h3 a, .boxcaption h2 a")
             anchor != null && anchor.text().isNotBlank() && anchor.attr("href").isNotBlank()

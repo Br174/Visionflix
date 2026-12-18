@@ -97,7 +97,7 @@ class SearchViewModel(database: AppDatabase, availabilityContext: Context? = nul
                 is State.SuccessSearching -> {
                     val movies = state.results.filterIsInstance<Movie>()
                     if (movies.isEmpty()) emit(emptyList())
-                    else emitAll(database.movieDao().getByIds(movies.map { it.id }))
+                    else emitAll(com.streamflixreborn.streamflix.providers.Lab195Catalogue.rows(movies.map { it.id }) { ids -> database.movieDao().getByIds(ids) })
                 }
                 else -> emit(emptyList<Movie>())
             }
@@ -107,7 +107,7 @@ class SearchViewModel(database: AppDatabase, availabilityContext: Context? = nul
                 is State.SuccessSearching -> {
                     val tvShows = state.results.filterIsInstance<TvShow>()
                     if (tvShows.isEmpty()) emit(emptyList())
-                    else emitAll(database.tvShowDao().getByIds(tvShows.map { it.id }))
+                    else emitAll(com.streamflixreborn.streamflix.providers.Lab195Catalogue.rows(tvShows.map { it.id }) { ids -> database.tvShowDao().getByIds(ids) })
                 }
                 else -> emit(emptyList<TvShow>())
             }

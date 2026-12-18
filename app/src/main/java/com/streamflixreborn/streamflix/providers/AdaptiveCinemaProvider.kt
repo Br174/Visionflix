@@ -14,6 +14,7 @@ import com.streamflixreborn.streamflix.utils.SourcePreferences
 import java.net.URLEncoder
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
@@ -36,8 +37,6 @@ object AdaptiveCinemaProvider : EndpointManagedProvider {
     // Local, independent logo: never confuse Adaptive Cinema with TMDb.
     override val logo: String = "android.resource://${BuildConfig.APPLICATION_ID}/drawable/ic_adaptive_cinema_logo"
 
-    private const val MAX_SOURCES = 6
-    private const val MAX_CARDS = 24
     private const val FETCH_TIMEOUT = 5_000
     private const val UA = "Mozilla/5.0 (Android; Verlezza Vision) AppleWebKit/537.36"
 
@@ -55,7 +54,7 @@ object AdaptiveCinemaProvider : EndpointManagedProvider {
             .map { it.url }
             .filter(::publicUrl)
             .distinct()
-            .take(MAX_SOURCES).toList()
+            .toList()
     }
 
     private suspend fun page(url: String): Document? = withContext(Dispatchers.IO) {
@@ -79,8 +78,8 @@ object AdaptiveCinemaProvider : EndpointManagedProvider {
             val poster = element.selectFirst("img")?.let { img ->
                 img.absUrl("data-src").ifBlank { img.absUrl("src") }
             }
-            Movie(id = url, title = title, poster = poster, providerName = name, providerEndpoint = doc.location())
-        }.distinctBy { it.id }.take(MAX_CARDS)
+            Movie(id = url, title = title, poster = poster, providerName = name, providerEndpoint = java.net.URI(doc.location()).resolve("/").toString().trimEnd('/'))
+        }.distinctBy { it.id }
     }
 
     /** A homepage returning HTTP 200 is not enough: require a usable media catalogue. */
@@ -90,21 +89,32 @@ object AdaptiveCinemaProvider : EndpointManagedProvider {
             doc.selectFirst("video[src], video source[src]") != null
     }
 
+    private val nextPages = java.util.concurrent.ConcurrentHashMap<String, String>()
+
     private suspend fun scan(site: String, query: String?, pageNumber: Int): List<Movie> {
-        val candidate = if (query.isNullOrBlank()) {
+        val scope = site + "|" + query.orEmpty() + "|"
+        val candidate = nextPages[scope + pageNumber] ?: if (query.isNullOrBlank()) {
             if (pageNumber > 1) site.trimEnd('/') + "/page/$pageNumber/" else site
         } else {
             val term = URLEncoder.encode(query, "UTF-8")
             val suffix = if (pageNumber > 1) "/page/$pageNumber/" else "/"
             site.trimEnd('/') + suffix + "?s=$term"
         }
-        return page(candidate)?.let(::cards).orEmpty()
+        val doc = page(candidate) ?: return emptyList()
+        val next = doc.selectFirst("a[rel=next], a.next[href], .next a[href], a.nextpostslink[href]")
+            ?.absUrl("href")
+        if (next != null && next != candidate && AdaptiveSourceRules.matchesSameHost(site, next)) {
+            if (nextPages.size > 256) nextPages.clear()
+            nextPages[scope + (pageNumber + 1)] = next
+        }
+        return cards(doc)
     }
 
     private suspend fun collect(query: String?, pageNumber: Int): List<Movie> = coroutineScope {
+        val gate = kotlinx.coroutines.sync.Semaphore(3)
         activeSites().map { site ->
-            async(Dispatchers.IO) { scan(site, query, pageNumber) }
-        }.awaitAll().flatten().distinctBy { it.id }.take(MAX_CARDS)
+            async(Dispatchers.IO) { gate.withPermit { scan(site, query, pageNumber) } }
+        }.awaitAll().flatten().distinctBy { it.id }
     }
 
     override suspend fun getHome(): List<Category> {

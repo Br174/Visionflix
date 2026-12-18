@@ -1,6 +1,9 @@
 package com.streamflixreborn.streamflix.fragments.tv_shows
 
 import android.util.Log
+import com.streamflixreborn.streamflix.providers.Lab195Catalogue
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.streamflixreborn.streamflix.database.AppDatabase
@@ -39,7 +42,7 @@ class TvShowsViewModel(database: AppDatabase) : ViewModel() {
                     if (state.tvShows.isEmpty()) {
                         emit(emptyList())
                     } else {
-                        emitAll(database.tvShowDao().getByIds(state.tvShows.map { it.id }))
+                        emitAll(Lab195Catalogue.rows(state.tvShows.map { it.id }) { ids -> database.tvShowDao().getByIds(ids) })
                     }
                 }
                 else -> emit(emptyList<TvShow>())
@@ -78,45 +81,36 @@ class TvShowsViewModel(database: AppDatabase) : ViewModel() {
     }
 
 
+    private val gate = Mutex()
+
     fun getTvShows() = viewModelScope.launch(Dispatchers.IO) {
-        _state.emit(State.Loading)
-
-        try {
-            val tvShows = ParentalControlUtils.filterItems(
-                UserPreferences.currentProvider!!.getTvShows()
-            ).filterIsInstance<TvShow>()
-
-            page = 1
-
-            _state.emit(State.SuccessLoading(tvShows, tvShows.isNotEmpty()))
-        } catch (e: Exception) {
-            Log.e("TvShowsViewModel", "getTvShows: ", e)
-            _state.emit(State.FailedLoading(e))
-        }
+        gate.withLock { advance(null) }
     }
 
     fun loadMoreTvShows() = viewModelScope.launch(Dispatchers.IO) {
-        val currentState = _state.value
-        if (currentState is State.SuccessLoading) {
-            _state.emit(State.LoadingMore)
+        val prior = _state.value as? State.SuccessLoading ?: return@launch
+        if (!prior.hasMore || !gate.tryLock()) return@launch
+        try {
+            if (_state.value === prior) advance(prior)
+        } finally { gate.unlock() }
+    }
 
-            try {
-                val tvShows = ParentalControlUtils.filterItems(
-                    UserPreferences.currentProvider!!.getTvShows(page + 1)
-                ).filterIsInstance<TvShow>()
-
-                page += 1
-
-                _state.emit(
-                    State.SuccessLoading(
-                        tvShows = currentState.tvShows + tvShows,
-                        hasMore = tvShows.isNotEmpty(),
-                    )
-                )
-            } catch (e: Exception) {
-                Log.e("TvShowsViewModel", "loadMoreTvShows: ", e)
-                _state.emit(State.FailedLoading(e))
-            }
+    private suspend fun advance(prior: State.SuccessLoading?) {
+        val previous = prior?.tvShows.orEmpty()
+        _state.emit(if (prior == null) State.Loading else State.LoadingMore)
+        try {
+            val provider = requireNotNull(UserPreferences.currentProvider)
+            val batch = Lab195Catalogue.next<TvShow>(
+                if (prior == null) 0 else page, previous.mapTo(hashSetOf()) { it.id },
+                { it.id }, { ParentalControlUtils.filterItems(it).filterIsInstance<TvShow>() }
+            ) { index -> provider.getTvShows(index) }
+            page = batch.page
+            _state.emit(State.SuccessLoading(previous + batch.additions, batch.more))
+        } catch (cancel: kotlinx.coroutines.CancellationException) {
+            throw cancel
+        } catch (error: Exception) {
+            Log.w("TvShowsViewModel", "Errore pagina catalogo", error)
+            _state.emit(prior ?: State.FailedLoading(error))
         }
     }
 }

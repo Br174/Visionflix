@@ -62,12 +62,12 @@ object Altadefinizione01Provider : EndpointManagedProvider {
         suspend fun getHome(): Document
 
         @Headers(USER_AGENT)
-        @GET("cinema/")
-        suspend fun getCinema(): Document
+        @GET("film")
+        suspend fun getFilmArchive(): Document
 
         @Headers(USER_AGENT)
-        @GET("cinema/page/{page}/")
-        suspend fun getCinema(@Path("page") page: Int): Document
+        @GET("film/page/{page}/")
+        suspend fun getFilmArchive(@Path("page") page: Int): Document
 
         @Headers(USER_AGENT)
         @GET("serie-tv/")
@@ -127,7 +127,7 @@ object Altadefinizione01Provider : EndpointManagedProvider {
         } catch (cancel: kotlinx.coroutines.CancellationException) {
             throw cancel
         } catch (_: Exception) { false }
-        return hasCards { trial.getCinema() } || hasCards { trial.getSerieTv() }
+        return hasCards { trial.getFilmArchive() } || hasCards { trial.getSerieTv() }
     }
 
     private var serviceUrl: String? = null
@@ -176,6 +176,12 @@ object Altadefinizione01Provider : EndpointManagedProvider {
             }
         }
 
+        if (categories.isEmpty()) {
+            val films = getMovies(1)
+            if (films.isNotEmpty()) categories.add(Category(name = "Film", list = films))
+            val shows = getTvShows(1)
+            if (shows.isNotEmpty()) categories.add(Category(name = "Serie TV", list = shows))
+        }
         return categories
     }
 
@@ -262,19 +268,38 @@ object Altadefinizione01Provider : EndpointManagedProvider {
             .mapNotNull { el -> parseGridItem(el) }
     }
 
-    override suspend fun getMovies(page: Int): List<Movie> {
-        val doc = if (page > 1) service.getCinema(page) else service.getCinema()
+    private val pageSizes = java.util.concurrent.ConcurrentHashMap<String, Int>()
 
-        return doc.select("#dle-content .boxgrid.caption")
-            .mapNotNull { el -> parseGridItem(el) as? Movie }
+    private suspend fun catalogue(page: Int, series: Boolean): List<AppAdapter.Item> {
+        val root = baseUrl.trimEnd('/')
+        val key = root + "|" + series
+        val api = service
+        if (page == 1 || !pageSizes.containsKey(key)) {
+            val doc = if (series) api.getSerieTv() else api.getFilmArchive()
+            val cards = Lab195Catalogue.read(doc, root, series)
+            pageSizes[key] = cards.size
+            if (page == 1) return if (cards.isNotEmpty()) cards.map { it.asItem() }
+                else doc.select("#dle-content .boxgrid.caption").mapNotNull { parseGridItem(it) }
+        }
+        val count = pageSizes[key] ?: 0
+        if (count > 0) return Lab195ScrollArchive.page(root, series, page, count).map { it.asItem() }
+        val doc = if (series) api.getSerieTv(page) else api.getFilmArchive(page)
+        return doc.select("#dle-content .boxgrid.caption").mapNotNull { parseGridItem(it) }
     }
 
-    override suspend fun getTvShows(page: Int): List<TvShow> {
-        val doc = if (page > 1) service.getSerieTv(page) else service.getSerieTv()
-
-        return doc.select("#dle-content .boxgrid.caption")
-            .mapNotNull { el -> parseGridItem(el) as? TvShow }
+    private fun Lab195Catalogue.Card.asItem(): AppAdapter.Item {
+        val tags = genres.map { Genre(id = it, name = it) }
+        return if (series) TvShow(id = path, title = title, poster = image, released = date,
+            rating = score, genres = tags)
+        else Movie(id = path, title = title, poster = image, released = date,
+            rating = score, genres = tags)
     }
+
+    override suspend fun getMovies(page: Int): List<Movie> =
+        catalogue(page, false).filterIsInstance<Movie>()
+
+    override suspend fun getTvShows(page: Int): List<TvShow> =
+        catalogue(page, true).filterIsInstance<TvShow>()
 
     override suspend fun getMovie(id: String): Movie {
         val doc = service.getPage(id)
