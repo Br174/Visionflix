@@ -204,7 +204,11 @@ object ProviderEndpointRegistry {
         val rawEntries = lists.filterNotNull().flatten()
         if (full && lists.none { it == null }) Lab200Sources.refresh(rawEntries)
 
-        val providerByName = providers.associateBy { it.name }
+        val providerByName = providers.associateBy { it.name }.toMutableMap()
+        if (providers.any { it === EuroStreamingProvider }) {
+            providerByName["Eurostreaming Serie"] = EuroSeriesProvider
+            providerByName["Eurostreaming Archivio"] = EuroArchiveProvider
+        }
         val parsed = rawEntries
             .mapNotNull(::parseEntry)
             .mapNotNull { entry ->
@@ -272,7 +276,7 @@ object ProviderEndpointRegistry {
             verified[name] = matches.first().url
         }
         verified.putAll(retainedWorking)
-        verified.putAll(refreshManagedEndpoints(providers.filter { it.name !in verified }))
+        verified.putAll(refreshManagedEndpoints(providers.filter { it.name !in verified && it !== EuroStreamingProvider }))
         for (name in verified.keys) {
             val before = previousSelection[name] ?: continue
             if (retainedWorking[name] == before) continue

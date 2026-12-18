@@ -92,6 +92,23 @@ internal object Lab201Playback {
         }
     }
 
+    internal fun relayLinks(doc: org.jsoup.nodes.Document, link: String): List<Video.Server> {
+        val known = setOf("mixdrop","mxdrop","m1xdrop","miixdrop","miiixdrop","maxstream","deltabit","supervideo","streamtape")
+        val declared = doc.select("a[href],meta[http-equiv=refresh],video source, video[src]").mapNotNull { el ->
+            if (el.closest("nav,footer,aside,.ads,.banner,.related") != null) return@mapNotNull null
+            val raw = when (el.tagName()) {
+                "meta" -> el.attr("content").substringAfter(';',"").substringAfter('=',"").trim().trim('"',39.toChar())
+                "a" -> el.attr("href")
+                else -> el.attr("src")
+            }
+            val next = url(link,raw) ?: return@mapNotNull null
+            if (URI(next).scheme != "https") return@mapNotNull null
+            if (direct(next) || URI(next).host.lowercase().removePrefix("www.").substringBefore('.') in known)
+                server(next) else null
+        }
+        return (links(doc,link)+declared).filter { it.src != link }.distinctBy { it.src }.sortedByDescending { direct(it.src) }
+    }
+
     private fun declaredPlayer(link: String): List<Video.Server> {
         val req = okhttp3.Request.Builder().url(link).build()
         return redirectClient.newCall(req).execute().use { r ->
@@ -102,7 +119,7 @@ internal object Lab201Playback {
             }
             if (!r.isSuccessful || r.header("Content-Type").orEmpty().contains("video/",true)) return@use emptyList()
             val doc = org.jsoup.Jsoup.parse(r.peekBody(650000L).string(),link)
-            links(doc,link).filter { it.src != link }
+            relayLinks(doc,link)
         }
     }
 
@@ -127,12 +144,26 @@ internal object Lab201Playback {
             catch (e: Exception) { failure = e }
         }
         // Only inspect markup published by this specific player. No title searches.
-        for (next in declaredPlayer(target ?: link).take(4)) {
-            if (next.src == link || next.src == target) continue
-            if (direct(next.src)) return Video(source=next.src)
-            try { return com.streamflixreborn.streamflix.extractors.Extractor.extract(next.src,next) }
-            catch (e: kotlinx.coroutines.CancellationException) { throw e }
-            catch (e: Exception) { failure = e }
+        val seen = linkedSetOf<String>()
+        val pending = java.util.ArrayDeque<String>()
+        pending.add(target ?: link)
+        if (target != null && target != link) pending.add(link)
+        while (pending.isNotEmpty() && seen.size < 3) {
+            val current = pending.removeFirst()
+            if (!seen.add(current)) continue
+            val options = try { declaredPlayer(current) }
+                catch (e: kotlinx.coroutines.CancellationException) { throw e }
+                catch (e: Exception) { failure = e; continue }
+            for (next in options.take(4)) {
+                if (next.src in seen) continue
+                if (direct(next.src)) return Video(source=next.src)
+                try { return com.streamflixreborn.streamflix.extractors.Extractor.extract(next.src,next) }
+                catch (e: kotlinx.coroutines.CancellationException) { throw e }
+                catch (e: Exception) { failure = e }
+                if (URI(next.src).host.removePrefix("www.").substringBefore('.') in
+                    setOf("clicka","deltabit","mixdrop","mxdrop","maxstream","uprot"))
+                    pending.add(next.src)
+            }
         }
         throw failure ?: IllegalStateException("Collegamento al lettore non disponibile")
     }

@@ -65,6 +65,36 @@ internal object Lab195ScrollArchive {
         }
     }
 
+    // Inspect only the selected provider's own DOM. No third-party navigation or playback.
+    suspend fun <T> snapshot(url: String, parse: (String) -> List<T>): List<T> =
+        withContext(Dispatchers.Main.immediate) {
+            val session = open(url)
+            val web = session.view
+            try {
+                withTimeoutOrNull(8500L) {
+                    var previous = ""
+                    repeat(14) {
+                        delay(450)
+                        val result = web.js("""(function(){
+                            if(!document.body || document.readyState==='loading') return '';
+                            return document.documentElement.outerHTML.slice(0,2000000);
+                        })()""")
+                        if (result == previous || result.length < 20) return@repeat
+                        previous = result
+                        val found = withContext(Dispatchers.Default) {
+                            val html = JSONTokener(result).nextValue() as? String ?: return@withContext emptyList<T>()
+                            parse(html)
+                        }
+                        if (found.isNotEmpty()) return@withTimeoutOrNull found
+                    }
+                    emptyList<T>()
+                }.orEmpty()
+            } finally {
+                web.stopLoading()
+                web.destroy()
+            }
+        }
+
     suspend fun page(root: String, series: Boolean, number: Int, size: Int): List<Lab195Catalogue.Card> =
         withContext(Dispatchers.Main.immediate) {
             val url = root.trimEnd('/') + if (series) "/serie-tv" else "/film"

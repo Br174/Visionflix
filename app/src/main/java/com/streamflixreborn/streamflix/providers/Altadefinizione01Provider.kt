@@ -306,7 +306,8 @@ object Altadefinizione01Provider : EndpointManagedProvider {
         catalogue(page, true).filterIsInstance<TvShow>()
 
     override suspend fun getMovie(id: String): Movie {
-        val doc = service.getPage(Lab201Playback.page(baseUrl,id,name))
+        val pageAddress = Lab201Playback.page(baseUrl,id,name)
+        val doc = Lab204Alta.enrich(service.getPage(pageAddress),pageAddress)
         val title = (doc.selectFirst("#single .data h1")?.text()?.trim()
             ?: doc.selectFirst("meta[property=og:title]")?.attr("content")?.trim()
             ?: doc.selectFirst("h1,h2,title")?.text()?.trim()
@@ -341,7 +342,8 @@ object Altadefinizione01Provider : EndpointManagedProvider {
     }
 
     override suspend fun getTvShow(id: String): TvShow {
-        val doc = service.getPage(Lab201Playback.page(baseUrl,id,name))
+        val pageAddress = Lab201Playback.page(baseUrl,id,name)
+        val doc = Lab204Alta.enrich(service.getPage(pageAddress),pageAddress)
         val title = (doc.selectFirst("#single .data h1")?.text()?.trim()
             ?: doc.selectFirst("meta[property=og:title]")?.attr("content")?.trim()
             ?: doc.selectFirst("h1,h2,title")?.text()?.trim()
@@ -478,7 +480,7 @@ object Altadefinizione01Provider : EndpointManagedProvider {
     override suspend fun getEpisodesBySeason(seasonId: String): List<Episode> {
         val showUrl = Lab201Playback.page(baseUrl,seasonId,name)
         val seasonNumber = seasonId.substringAfter("#season-").toIntOrNull() ?: 0
-        val doc = try { service.getPage(showUrl) } catch (e: Exception) { null } ?: return emptyList()
+        val doc = try { Lab204Alta.enrich(service.getPage(showUrl),showUrl) } catch (e: Exception) { null } ?: return emptyList()
 
         val indexed = (Lab202Series.episodes(doc)[seasonNumber].orEmpty() + Lab203Player.groups(doc,showUrl)[seasonNumber].orEmpty()).distinct().sorted()
         if (indexed.size > 1 && doc.selectFirst("#season-$seasonNumber a[allowfullscreen][data-link]") == null)
@@ -609,14 +611,14 @@ object Altadefinizione01Provider : EndpointManagedProvider {
         )
     }
 
-    override suspend fun getServers(id: String, videoType: Video.Type): List<Video.Server> {
+    private suspend fun originalServers(id: String, videoType: Video.Type): List<Video.Server> {
         if (videoType is Video.Type.Episode) {
             return try {
                 val showUrl = Lab201Playback.page(baseUrl,id,name)
                 val sPart = id.substringAfter('#', "") // format s{season}e{ep}
                 val seasonNum = sPart.substringAfter('s').substringBefore('e').toIntOrNull() ?: videoType.season.number
                 val epNum = sPart.substringAfter('e').toIntOrNull() ?: videoType.number
-                val doc = service.getPage(showUrl)
+                val doc = Lab204Alta.enrich(service.getPage(showUrl),showUrl)
                 val results = mutableListOf<Video.Server>()
 
                 results.addAll(Lab203Player.episode(doc,showUrl,seasonNum,epNum))
@@ -639,12 +641,13 @@ object Altadefinizione01Provider : EndpointManagedProvider {
                     }
                 }
                 results.distinctBy { it.src }
-            } catch (_: Exception) { emptyList() }
+            } catch (e: Exception) { throw e }
         }
 
-        val doc = try { service.getPage(Lab201Playback.page(baseUrl,id,name)) } catch (e: Exception) { null } ?: throw Exception("Failed to load page")
+        val pageAddress = Lab201Playback.page(baseUrl,id,name)
+        val doc = Lab204Alta.enrich(service.getPage(pageAddress),pageAddress)
         
-        val additional = Lab201Playback.links(doc,doc.location().ifBlank { Lab201Playback.page(baseUrl,id,name) })
+        val additional = Lab204Alta.discover(doc,Lab201Playback.page(baseUrl,id,name),videoType)
         val guardahdIframe = doc.selectFirst("iframe[src*='guardahd.stream'], iframe[data-src*='guardahd.stream']")
         if (guardahdIframe != null) {
             val iframeSrc = guardahdIframe.attr("data-src").ifBlank { guardahdIframe.attr("src") }
@@ -691,6 +694,53 @@ object Altadefinizione01Provider : EndpointManagedProvider {
         }
 
         return additional
+    }
+
+    override suspend fun getServers(id: String, videoType: Video.Type): List<Video.Server> {
+        val root = baseUrl
+        var failure: Exception? = null
+        suspend fun attempt(path: String): List<Video.Server> {
+            return try {
+                kotlinx.coroutines.withTimeoutOrNull(12000L) { originalServers(path,videoType) }.orEmpty()
+            } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+              catch (e: Exception) { failure = e; emptyList() }
+        }
+        val direct = attempt(id)
+        if (direct.isNotEmpty()) return direct
+        val series = videoType is Video.Type.Episode
+        val title = Lab204Alta.cleaned(when(videoType) {
+            is Video.Type.Movie -> videoType.title
+            is Video.Type.Episode -> videoType.tvShow.title
+        })
+        val year = when(videoType) {
+            is Video.Type.Movie -> videoType.releaseDate
+            is Video.Type.Episode -> videoType.tvShow.releaseDate
+        }?.take(4)?.toIntOrNull()
+        val current = runCatching { Lab201Playback.page(root,id,name) }.getOrNull()
+        val alternate = if (title.isBlank()) null else try {
+            kotlinx.coroutines.withTimeoutOrNull(6500L) {
+                val rows = search(title,1).mapNotNull { item ->
+                    when (item) {
+                        is Movie -> Lab204Alta.Hit(item.id,item.title,item.released?.get(java.util.Calendar.YEAR),false)
+                        is TvShow -> Lab204Alta.Hit(item.id,item.title,item.released?.get(java.util.Calendar.YEAR),true)
+                        else -> null
+                    }
+                }
+                Lab204Alta.match(id,title,year,series,rows)?.let { Lab201Playback.page(root,it,name) }
+            }
+        } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+          catch (_: Exception) { null }
+        if (alternate != null && alternate != current) {
+            val found = attempt(alternate)
+            if (found.isNotEmpty()) return found
+        }
+        val page = alternate ?: current
+        if (page != null && AdaptiveSourceRules.matchesSameHost(root,page)) {
+            val found = Lab204Alta.rendered(page,videoType)
+            if (found.isNotEmpty()) return found
+        }
+        failure?.let { throw it }
+        throw IllegalStateException("ALT204_EMPTY")
     }
 
     override suspend fun getVideo(server: Video.Server): Video {

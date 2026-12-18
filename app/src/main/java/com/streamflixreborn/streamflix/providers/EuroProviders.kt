@@ -15,6 +15,7 @@ import java.net.URLEncoder
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.sync.withPermit
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
@@ -65,11 +66,12 @@ internal object EuroPages {
             val path = (runCatching { URI(url).path }.getOrNull() ?: return@mapNotNull null).trim('/')
             if (archive && !Regex("detail/(film|tv)-[0-9]+.*").matches(path)) return@mapNotNull null
             if (!archive && (path.isBlank() || '/' in path || path in setOf("contatti","dmca","disclaimer","sitemap"))) return@mapNotNull null
+            if (a.closest("aside,footer,nav,.sidebar") != null) return@mapNotNull null
             val img = a.selectFirst("img") ?: a.closest("article,li,.item,.post")?.selectFirst("img")
             val title = a.selectFirst("h2,h3,.title")?.text().orEmpty().ifBlank { a.attr("title") }
                 .ifBlank { img?.attr("alt").orEmpty() }.ifBlank { a.text() }.removeSuffix(" streaming").trim()
             if (title.isBlank()) return@mapNotNull null
-            Card(url,title,img?.let { it.absUrl("data-src").ifBlank { it.absUrl("src") } },path.startsWith("detail/film-"))
+            Card(url,title,img?.let { it.absUrl("data-src").ifBlank { it.absUrl("data-lazy-src") }.ifBlank { it.absUrl("data-original") }.ifBlank { it.absUrl("src") } },path.startsWith("detail/film-"))
         }.distinctBy { it.url }
     }
 
@@ -162,9 +164,8 @@ internal abstract class EuroBase(
         throw java.io.IOException("Troppi reindirizzamenti per $name")
     }
 
-    internal suspend fun availableAt(root: String): Boolean {
-        val url = EuroPages.address(root,archive,false,1)
-        return try { EuroPages.cards(read(url,root),archive).isNotEmpty() }
+    internal open suspend fun availableAt(root: String): Boolean {
+        return try { firstPage(root).isNotEmpty() }
         catch (_: java.io.IOException) { false }
     }
 
@@ -173,13 +174,46 @@ internal abstract class EuroBase(
     private fun detail(id: String): String {
         require(!id.startsWith("series:")) { "Scheda precedente da aggiornare" }
         val uri = URI(id.substringBefore('#'))
-        require(!uri.isAbsolute || AdaptiveSourceRules.matchesSameHost(baseUrl,uri.toString()) || Lab194WebFeed.engine(uri.toString()) == name)
+        require(!uri.isAbsolute || AdaptiveSourceRules.matchesSameHost(baseUrl,uri.toString()) || Lab194WebFeed.engine(uri.toString()) == name || (name == "Eurostreaming" && Lab194WebFeed.engine(uri.toString()) == "Eurostreaming Serie"))
         require(uri.rawPath.startsWith("/") && !uri.rawPath.startsWith("//"))
         return baseUrl.trimEnd('/') + uri.rawPath + (uri.rawQuery?.let { "?"+it } ?: "")
     }
 
+    private val firstGate = kotlinx.coroutines.sync.Mutex()
+    @Volatile private var last: Triple<String,Long,List<EuroPages.Card>>? = null
+    private suspend fun firstPage(root: String): List<EuroPages.Card> = firstGate.withLock {
+        val key = root.trimEnd('/')
+        last?.takeIf { it.first == key && System.currentTimeMillis()-it.second in 0L..60000L }?.let { return@withLock it.third }
+        val home = "$key/"
+        val other = if (archive) "$key/archive" else EuroPages.seriesArchive(key,1)
+        for (url in listOf(home,other)) {
+            val cards = try { EuroPages.cards(read(url,key),archive) }
+                catch (cancel: kotlinx.coroutines.CancellationException) { throw cancel }
+                catch (_: Exception) { emptyList() }
+            if (cards.isNotEmpty()) {
+                last = Triple(key,System.currentTimeMillis(),cards)
+                return@withLock cards
+            }
+        }
+        val rendered = if (home.startsWith("https://")) Lab195ScrollArchive.snapshot(home) { html ->
+            EuroPages.cards(Jsoup.parse(html,home),archive)
+        } else emptyList()
+        if (rendered.isNotEmpty()) last = Triple(key,System.currentTimeMillis(),rendered)
+        rendered
+    }
+
     private suspend fun list(page: Int, film: Boolean, q: String = ""): List<EuroPages.Card> {
         val url = EuroPages.address(baseUrl,archive,film,page,q)
+        if (page == 1 && q.isBlank()) {
+            val primary = firstPage(baseUrl)
+            if (!archive && primary.isNotEmpty()) return primary
+            if (archive) {
+                val typed = try { EuroPages.cards(read(url),true) }
+                    catch (e: kotlinx.coroutines.CancellationException) { throw e }
+                    catch (_: Exception) { emptyList() }
+                return (typed + primary).distinctBy { it.url }
+            }
+        }
         val doc = read(url)
         if (page > 1 && doc.selectFirst("link[rel=canonical]")?.absUrl("href") == EuroPages.address(baseUrl,archive,film,1,q)) return emptyList()
         return EuroPages.cards(doc,archive)
@@ -188,7 +222,7 @@ internal abstract class EuroBase(
     override suspend fun getMovies(page: Int): List<Movie> = if (!archive) emptyList() else
         list(page,true).filter { it.movie }.map { Movie(id=it.url,title=it.title,poster=it.image,providerName=name) }
 
-    override fun onEndpointSelectionChanged() = Unit
+    override fun onEndpointSelectionChanged() { last = null }
 
     private suspend fun shows(page: Int, query: String = ""): List<EuroPages.Card> =
         list(page,false,query)
@@ -258,4 +292,45 @@ internal abstract class EuroBase(
         return Genre(id,"Archivio serie TV",rows)
     }
     override suspend fun getPeople(id: String,page: Int) = People(id,"")
+}
+
+internal object EuroStreamingProvider : EuroBase("Eurostreaming","https://eurostreamings.digital",false) {
+    override val baseUrl: String get() = ProviderEndpointRegistry.effectiveBaseUrl(name,EuroSeriesProvider.baseUrl)
+    internal fun usesFilmArchive(id: String) = java.net.URI.create(id.substringBefore('#')).path.orEmpty().startsWith("/detail/")
+    private suspend fun <T> safe(block: suspend () -> List<T>): List<T> = try {
+        kotlinx.coroutines.withTimeoutOrNull(14500L) { block() }.orEmpty()
+    } catch (cancel: kotlinx.coroutines.CancellationException) { throw cancel }
+      catch (_: Exception) { emptyList() }
+
+    override suspend fun getMovies(page: Int): List<Movie> =
+        safe { EuroArchiveProvider.getMovies(page) }.onEach { it.providerName = name }
+
+    private suspend fun mainSeries(page: Int) = super.getTvShows(page)
+    override suspend fun getTvShows(page: Int): List<TvShow> {
+        val items = safe { mainSeries(page) }
+        return items.ifEmpty { safe { EuroArchiveProvider.getTvShows(page) } }.onEach { it.providerName = name }
+    }
+
+    private suspend fun mainSearch(q: String,page: Int) = super.search(q,page)
+    override suspend fun search(query: String,page: Int): List<AppAdapter.Item> = coroutineScope {
+        val primary = async { safe { mainSearch(query,page) } }
+        val secondary = async { safe { EuroArchiveProvider.search(query,page) } }
+        (primary.await()+secondary.await()).onEach {
+            when (it) {
+                is Movie -> it.providerName = name
+                is TvShow -> it.providerName = name
+                else -> Unit
+            }
+        }.distinctBy { when (it) {
+            is Movie -> "m:"+it.id
+            is TvShow -> "s:"+it.title.lowercase().trim()
+            else -> it.toString()
+        } }
+    }
+    override suspend fun getMovie(id: String) = EuroArchiveProvider.getMovie(id).apply { providerName = name }
+    override suspend fun getTvShow(id: String) = (if (usesFilmArchive(id)) EuroArchiveProvider.getTvShow(id) else super.getTvShow(id)).apply { providerName = name }
+    override suspend fun getEpisodesBySeason(seasonId: String) =
+        if (usesFilmArchive(seasonId)) EuroArchiveProvider.getEpisodesBySeason(seasonId) else super.getEpisodesBySeason(seasonId)
+    override suspend fun getServers(id: String,videoType: Video.Type) =
+        if (usesFilmArchive(id)) EuroArchiveProvider.getServers(id,videoType) else super.getServers(id,videoType)
 }

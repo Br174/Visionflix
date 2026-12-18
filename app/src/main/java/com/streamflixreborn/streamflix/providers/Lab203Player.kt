@@ -71,6 +71,7 @@ internal object Lab203Player {
             causes.any { it is java.net.UnknownHostException } -> "Dominio non raggiungibile"
             causes.any { it is java.net.SocketTimeoutException } -> "Tempo di risposta scaduto"
             causes.any { it is javax.net.ssl.SSLException } -> "Connessione sicura non riuscita"
+            "ALT204_EMPTY" in message -> "Altadefinizione01 · Nessun lettore nella scheda, anche dopo la ricerca locale e il caricamento dinamico."
             "HTTP 403" in message -> "Accesso rifiutato dal sito (403)"
             "HTTP 404" in message -> "Pagina non trovata (404)"
             "HTTP 429" in message -> "Troppe richieste (429)"

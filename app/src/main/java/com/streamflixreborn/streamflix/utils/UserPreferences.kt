@@ -64,7 +64,10 @@ object UserPreferences {
 
     var currentProvider: Provider?
         get() {
-            val providerName = Key.CURRENT_PROVIDER.getString()
+            val providerName = when (val saved = Key.CURRENT_PROVIDER.getString()) {
+                "Eurostreaming Serie", "Eurostreaming Archivio" -> "Eurostreaming"
+                else -> saved
+            }
             if (providerName?.startsWith("TMDb (") == true && providerName.endsWith(")")) {
                 val lang = providerName.substringAfter("TMDb (").substringBefore(")")
                 return TmdbProvider(lang)
