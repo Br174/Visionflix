@@ -170,7 +170,7 @@ object GuardaFlixProvider : EndpointManagedProvider {
     }
 
     override suspend fun getMovie(id: String): Movie {
-        val doc = service.getPage(id)
+        val doc = service.getPage(Lab201Playback.page(baseUrl,id,name))
         
         val title = doc.selectFirst("h1.entry-title")?.text()?.trim() ?: ""
         
@@ -305,6 +305,7 @@ object GuardaFlixProvider : EndpointManagedProvider {
         val page = Lab201Playback.page(baseUrl,id,name)
         val doc = service.getPage(page)
         val outer = Lab201Playback.links(doc,doc.location().ifBlank { page })
+        if (outer.any { Lab201Playback.direct(it.src) }) return outer
         val nested = mutableListOf<Video.Server>()
         for (frame in outer.filterNot { Lab201Playback.direct(it.src) }.take(4)) {
             try {

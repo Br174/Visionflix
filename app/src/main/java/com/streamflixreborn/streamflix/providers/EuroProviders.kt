@@ -175,7 +175,7 @@ internal abstract class EuroBase(
         val uri = URI(id.substringBefore('#'))
         require(!uri.isAbsolute || AdaptiveSourceRules.matchesSameHost(baseUrl,uri.toString()) || Lab194WebFeed.engine(uri.toString()) == name)
         require(uri.rawPath.startsWith("/") && !uri.rawPath.startsWith("//"))
-        return baseUrl.trimEnd('/') + uri.rawPath
+        return baseUrl.trimEnd('/') + uri.rawPath + (uri.rawQuery?.let { "?"+it } ?: "")
     }
 
     private suspend fun list(page: Int, film: Boolean, q: String = ""): List<EuroPages.Card> {
@@ -225,14 +225,16 @@ internal abstract class EuroBase(
     }
     override suspend fun getTvShow(id: String): TvShow {
         val doc = showDocument(id)
-        val seasons = EuroPages.rows(doc).map { it.season }.distinct().sorted().map { Season(id="$id#s$it",number=it) }
+        val seasons = (EuroPages.rows(doc).map { it.season } + Lab203Player.groups(doc,baseUrl).keys).distinct().sorted().map { Season(id="$id#s$it",number=it) }
         return TvShow(id=id,title=title(doc),poster=poster(doc),overview=doc.selectFirst("meta[name=description]")?.attr("content"),providerName=name,seasons=seasons)
     }
     override suspend fun getEpisodesBySeason(seasonId: String): List<Episode> {
         val number = seasonId.substringAfterLast("#s").toInt()
-        return EuroPages.rows(showDocument(seasonId)).filter { it.season==number }.sortedBy { it.episode }.map {
+        val doc = showDocument(seasonId)
+        val embedded = Lab203Player.groups(doc,baseUrl)[number].orEmpty().map { Episode(id=seasonId+"e"+it,number=it,title="Episodio $it") }
+        return (EuroPages.rows(doc).filter { it.season==number }.sortedBy { it.episode }.map {
             Episode(id=seasonId+"e"+it.episode,number=it.episode,title=it.title.ifBlank { "Episodio "+it.episode })
-        }
+        } + embedded).distinctBy { it.number }.sortedBy { it.number }
     }
     override suspend fun getServers(id: String, videoType: Video.Type): List<Video.Server> {
         if ('#' !in id && videoType !is Video.Type.Episode) {
@@ -241,8 +243,10 @@ internal abstract class EuroBase(
             return native
         }
         val key = if ('#' in id) id.substringAfterLast('#') else (videoType as Video.Type.Episode).let { "s"+it.season.number+"e"+it.number }
-        val row = EuroPages.rows(showDocument(id)).firstOrNull { "s"+it.season+"e"+it.episode == key } ?: return emptyList()
-        return row.links.map { (url,label) -> Video.Server(id=url,name=label,src=url) }
+        val doc = showDocument(id)
+        val row = EuroPages.rows(doc).firstOrNull { "s"+it.season+"e"+it.episode == key }
+        val nested = if (videoType is Video.Type.Episode) Lab203Player.episode(doc,baseUrl,videoType.season.number,videoType.number) else emptyList()
+        return (row?.links.orEmpty().map { (url,label) -> Video.Server(id=url,name=label,src=url) } + nested).distinctBy { it.src }
     }
     override suspend fun getVideo(server: Video.Server): Video {
         require(AdaptiveSourceRules.isPublicHttpUrl(server.src))

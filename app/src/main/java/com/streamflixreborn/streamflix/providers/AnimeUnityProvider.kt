@@ -1245,6 +1245,15 @@ object AnimeUnityProvider : EndpointManagedProvider {
                 1
             }
             
+            if (videoType is Video.Type.Episode) {
+                val exact = Lab203Player.animeEpisode(id)
+                if (exact != null) {
+                    val link = try { Lab203Player.embedUrl(service.getEmbedUrl(exact).text(),baseUrl) }
+                        catch (e: kotlinx.coroutines.CancellationException) { throw e }
+                        catch (_: Exception) { null }
+                    if (link != null) return listOf(Video.Server(id,"Vixcloud",link))
+                }
+            }
             val animeIdFull = if (id.contains("/")) {
                 id.split("/")[0]
             } else {
@@ -1312,11 +1321,12 @@ object AnimeUnityProvider : EndpointManagedProvider {
                 embedUrl = embedDocument.text().trim()
             }
             
-            if (embedUrl.isNotEmpty()) {
+            val validUrl = Lab203Player.embedUrl(embedUrl,baseUrl)
+            if (validUrl != null) {
                 listOf(Video.Server(
                     id = id,
                     name = "Vixcloud",
-                    src = embedUrl
+                    src = validUrl
                 ))
             } else {
                 emptyList()

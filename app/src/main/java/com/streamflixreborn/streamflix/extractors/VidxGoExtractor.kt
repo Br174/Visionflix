@@ -41,9 +41,25 @@ class VidxGoExtractor : Extractor() {
         val request = requestBuilder.build()
 
         val response = client.newCall(request).execute()
-        val html = response.body?.string() ?: throw Exception("Failed to get HTML from VidxGo")
-
-        if (link.contains("/t/")) {
+        val html = response.use {
+            if (!it.isSuccessful) throw java.io.IOException("HTTP " + it.code)
+            it.body?.string() ?: throw Exception("Failed to get HTML from VidxGo")
+        }
+        val payload = html.trimStart()
+        if (payload.startsWith("#EXTM3U")) return Video(source=link)
+        if (payload.startsWith("<")) {
+            val doc = org.jsoup.Jsoup.parse(html,link)
+            val direct = doc.select("video[src], video source[src]").firstNotNullOfOrNull { tag ->
+                tag.absUrl("src").takeIf { com.streamflixreborn.streamflix.providers.Lab201Playback.direct(it) }
+            }
+            if (direct != null) return Video(source=direct)
+        }
+        if (payload.startsWith("{")) {
+            val declared = runCatching { org.json.JSONObject(payload).optString("url") }.getOrNull()
+            if (!declared.isNullOrBlank() && !link.contains("/t/") &&
+                com.streamflixreborn.streamflix.providers.Lab201Playback.direct(declared)) return Video(source=declared)
+        }
+        if (link.contains("/t/") && !payload.startsWith("<")) {
             // TV Series logic: the response is JSON-like with an "url" field
             val videoUrlRaw = Regex("\"url\"\\s*:\\s*\"([^\"]+)\"").find(html)?.groupValues?.get(1)
                 ?: throw Exception("VidxGo: Could not find url in TV series response")

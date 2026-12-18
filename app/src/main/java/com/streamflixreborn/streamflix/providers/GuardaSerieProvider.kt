@@ -384,7 +384,7 @@ object GuardaSerieProvider : EndpointManagedProvider {
                 val tmdbPerson = tmdbTvShow?.cast?.find { it.name.equals(name, ignoreCase = true) }
                 People(id = href, name = name, image = tmdbPerson?.image)
             },
-            seasons = seasons.ifEmpty { Lab202Series.episodes(doc).keys.sorted().map { Season(id="$id#s$it",number=it) } },
+            seasons = seasons.ifEmpty { (Lab202Series.episodes(doc).keys + Lab203Player.groups(doc,baseUrl).keys).sorted().map { Season(id="$id#s$it",number=it) } },
             banner = tmdbTvShow?.banner,
             imdbId = tmdbTvShow?.imdbId,
             trailer = tmdbTvShow?.trailer
@@ -396,7 +396,7 @@ object GuardaSerieProvider : EndpointManagedProvider {
         val seasonNum = seasonId.substringAfter("#s").toIntOrNull() ?: return emptyList()
 
         val doc = getDocument(showId)
-        val modern = Lab202Series.episodes(doc)[seasonNum].orEmpty()
+        val modern = (Lab202Series.episodes(doc)[seasonNum].orEmpty() + Lab203Player.groups(doc,baseUrl)[seasonNum].orEmpty()).distinct().sorted()
         if (modern.isNotEmpty()) return modern.map {
             Episode(id="$showId#s${seasonNum}e$it",number=it,title="Episodio $it")
         }
@@ -478,7 +478,7 @@ object GuardaSerieProvider : EndpointManagedProvider {
         val page = Lab201Playback.page(baseUrl,id,name)
         val doc = getDocument(page)
         if (videoType is Video.Type.Episode && id.contains("#s"))
-            return Lab201Playback.episode(doc,page,videoType.season.number,videoType.number)
+            return (Lab201Playback.episode(doc,page,videoType.season.number,videoType.number) + Lab203Player.episode(doc,page,videoType.season.number,videoType.number)).distinctBy { it.src }
         val outer = Lab201Playback.links(doc,doc.location().ifBlank { page })
         return outer
     }

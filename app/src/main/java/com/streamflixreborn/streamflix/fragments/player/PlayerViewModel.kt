@@ -50,6 +50,11 @@ class PlayerViewModel(
     var externalOnly = false
         private set
     private val aggregate = Lab202Scope.automatic(origin is com.streamflixreborn.streamflix.providers.TmdbProvider,origin?.language.orEmpty())
+    private val outcomes = java.util.concurrent.CopyOnWriteArrayList<String>()
+    fun details(): String = outcomes.distinct().takeLast(5).joinToString("\n")
+    fun retryNative() {
+        if (canAsk) getServers(lastVideoType ?: return,lastId ?: return)
+    }
     val canAsk get() = !aggregate && origin != null && origin !is IptvProvider && !externalOnly
 
     fun searchElsewhere() {
@@ -121,6 +126,7 @@ class PlayerViewModel(
 
     private fun getServers(videoType: Video.Type, id: String, elsewhere: Boolean = false) {
         externalOnly = elsewhere
+        outcomes.clear()
         lookupJob?.cancel()
         videoJob?.cancel()
         val found = java.util.concurrent.ConcurrentHashMap<String,com.streamflixreborn.streamflix.adapters.AppAdapter.Item>()
@@ -157,7 +163,7 @@ class PlayerViewModel(
                 State.FailedLoadingServers(
                     Exception(when {
                         elsewhere -> "Nessuna corrispondenza sugli altri provider."
-                        primaryError != null -> "Errore durante l’apertura della pagina del video."
+                        primaryError != null -> com.streamflixreborn.streamflix.providers.Lab203Player.diagnostic(requireNotNull(primaryError))
                         else -> "Nessun lettore trovato per questo titolo o episodio."
                     })
                 )
@@ -213,6 +219,9 @@ class PlayerViewModel(
         } catch (e: kotlinx.coroutines.CancellationException) { throw e
         } catch (e: Exception) {
             Log.e("PlayerViewModel", "Errore estrazione video: ", e)
+            kotlinx.coroutines.currentCoroutineContext().ensureActive()
+            val host = runCatching { java.net.URI(server.src).host }.getOrNull() ?: "Lettore"
+            outcomes.add(host + " · " + com.streamflixreborn.streamflix.providers.Lab203Player.diagnostic(e))
             _state.emit(State.FailedLoadingVideo(e, server))
         }
     }

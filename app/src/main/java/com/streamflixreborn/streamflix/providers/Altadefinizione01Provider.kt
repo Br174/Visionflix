@@ -306,7 +306,7 @@ object Altadefinizione01Provider : EndpointManagedProvider {
         catalogue(page, true).filterIsInstance<TvShow>()
 
     override suspend fun getMovie(id: String): Movie {
-        val doc = service.getPage(id)
+        val doc = service.getPage(Lab201Playback.page(baseUrl,id,name))
         val title = (doc.selectFirst("#single .data h1")?.text()?.trim()
             ?: doc.selectFirst("meta[property=og:title]")?.attr("content")?.trim()
             ?: doc.selectFirst("h1,h2,title")?.text()?.trim()
@@ -341,7 +341,7 @@ object Altadefinizione01Provider : EndpointManagedProvider {
     }
 
     override suspend fun getTvShow(id: String): TvShow {
-        val doc = service.getPage(id)
+        val doc = service.getPage(Lab201Playback.page(baseUrl,id,name))
         val title = (doc.selectFirst("#single .data h1")?.text()?.trim()
             ?: doc.selectFirst("meta[property=og:title]")?.attr("content")?.trim()
             ?: doc.selectFirst("h1,h2,title")?.text()?.trim()
@@ -385,10 +385,13 @@ object Altadefinizione01Provider : EndpointManagedProvider {
         }
 
         if (seasons.isEmpty()) {
-            val vidxgoIframe = doc.selectFirst("iframe#vidxgo-player")
+            Lab203Player.groups(doc,baseUrl).keys.sorted().forEach { num -> seasons.add(Season(id="$id#season-$num",number=num)) }
+        }
+        if (seasons.isEmpty()) {
+            val vidxgoIframe = doc.selectFirst("iframe#vidxgo-player, a[href*=vidxgo.co], iframe[src*=vidxgo.co], [data-src*=vidxgo.co]")
             if (vidxgoIframe != null) {
                 val scripts = doc.select("script")
-                val imdbId = scripts.firstNotNullOfOrNull { script ->
+                val imdbId = Lab203Player.refs(doc,baseUrl).firstOrNull()?.id ?: scripts.firstNotNullOfOrNull { script ->
                     Regex("var\\s+imdb\\s*=\\s*['\"]tt(\\d+)['\"]").find(script.html())?.groupValues?.get(1)
                 }
                 if (imdbId != null) {
@@ -473,12 +476,12 @@ object Altadefinizione01Provider : EndpointManagedProvider {
     }
 
     override suspend fun getEpisodesBySeason(seasonId: String): List<Episode> {
-        val showUrl = seasonId.substringBefore("#")
+        val showUrl = Lab201Playback.page(baseUrl,seasonId,name)
         val seasonNumber = seasonId.substringAfter("#season-").toIntOrNull() ?: 0
         val doc = try { service.getPage(showUrl) } catch (e: Exception) { null } ?: return emptyList()
 
-        val indexed = Lab202Series.episodes(doc)[seasonNumber].orEmpty()
-        if (indexed.isNotEmpty() && doc.selectFirst("#season-$seasonNumber a[allowfullscreen][data-link]") == null)
+        val indexed = (Lab202Series.episodes(doc)[seasonNumber].orEmpty() + Lab203Player.groups(doc,showUrl)[seasonNumber].orEmpty()).distinct().sorted()
+        if (indexed.size > 1 && doc.selectFirst("#season-$seasonNumber a[allowfullscreen][data-link]") == null)
             return indexed.map { Episode(id="$showUrl#s${seasonNumber}e$it",number=it,title="Episodio $it") }
         val paneId = "season-$seasonNumber"
         val seasonPane = doc.selectFirst("#${paneId}")
@@ -506,10 +509,10 @@ object Altadefinizione01Provider : EndpointManagedProvider {
         }
 
         if (episodes.isNullOrEmpty()) {
-            val vidxgoIframe = doc.selectFirst("iframe#vidxgo-player")
+            val vidxgoIframe = doc.selectFirst("iframe#vidxgo-player, a[href*=vidxgo.co], iframe[src*=vidxgo.co], [data-src*=vidxgo.co]")
             if (vidxgoIframe != null) {
                 val scripts = doc.select("script")
-                val imdbId = scripts.firstNotNullOfOrNull { script ->
+                val imdbId = Lab203Player.refs(doc,baseUrl).firstOrNull()?.id ?: scripts.firstNotNullOfOrNull { script ->
                     Regex("var\\s+imdb\\s*=\\s*['\"]tt(\\d+)['\"]").find(script.html())?.groupValues?.get(1)
                 }
                 if (imdbId != null) {
@@ -564,7 +567,7 @@ object Altadefinizione01Provider : EndpointManagedProvider {
             }
         }
         
-        return episodes ?: emptyList()
+        return episodes.orEmpty().ifEmpty { indexed.map { Episode(id="$showUrl#s${seasonNumber}e$it",number=it,title="Episodio $it") } }
     }
 
     override suspend fun getGenre(id: String, page: Int): Genre {
@@ -616,11 +619,12 @@ object Altadefinizione01Provider : EndpointManagedProvider {
                 val doc = service.getPage(showUrl)
                 val results = mutableListOf<Video.Server>()
 
+                results.addAll(Lab203Player.episode(doc,showUrl,seasonNum,epNum))
                 results.addAll(Lab201Playback.episode(doc,showUrl,seasonNum,epNum))
-                val vidxgoIframe = doc.selectFirst("iframe#vidxgo-player")
+                val vidxgoIframe = doc.selectFirst("iframe#vidxgo-player, a[href*=vidxgo.co], iframe[src*=vidxgo.co], [data-src*=vidxgo.co]")
                 if (vidxgoIframe != null) {
                     val scripts = doc.select("script")
-                    val imdbId = scripts.firstNotNullOfOrNull { script ->
+                    val imdbId = Lab203Player.refs(doc,baseUrl).firstOrNull()?.id ?: scripts.firstNotNullOfOrNull { script ->
                         Regex("var\\s+imdb\\s*=\\s*['\"]tt(\\d+)['\"]").find(script.html())?.groupValues?.get(1)
                     }
                     if (imdbId != null) {
@@ -634,7 +638,7 @@ object Altadefinizione01Provider : EndpointManagedProvider {
                         )
                     }
                 }
-                results
+                results.distinctBy { it.src }
             } catch (_: Exception) { emptyList() }
         }
 
@@ -671,7 +675,7 @@ object Altadefinizione01Provider : EndpointManagedProvider {
         val vidxgoIframe = doc.selectFirst("iframe#vidxgo-player-film")
         if (vidxgoIframe != null) {
             val scripts = doc.select("script")
-            val imdbId = scripts.firstNotNullOfOrNull { script ->
+            val imdbId = Lab203Player.refs(doc,baseUrl).firstOrNull()?.id ?: scripts.firstNotNullOfOrNull { script ->
                 Regex("var\\s+imdb\\s*=\\s*['\"]tt(\\d+)['\"]").find(script.html())?.groupValues?.get(1)
             }
             if (imdbId != null) {

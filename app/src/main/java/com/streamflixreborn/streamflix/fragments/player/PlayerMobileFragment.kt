@@ -133,9 +133,10 @@ class PlayerMobileFragment : Fragment() {
         val native = viewModel.canAsk
         val dialog = android.app.AlertDialog.Builder(requireContext())
             .setTitle(if (viewModel.externalOnly) "Altri provider" else viewModel.originLabel)
-            .setMessage(reason + if (native) "\n\nLa ricerca si è fermata su questo provider." else "")
+            .setMessage(reason + viewModel.details().let { if (it.isBlank()) "" else "\n\n"+it } + if (native) "\n\nLa ricerca si è fermata su questo provider." else "")
             .setNegativeButton("Torna indietro") { _,_ -> findNavController().navigateUp() }
             .setOnCancelListener { if (isAdded) findNavController().navigateUp() }
+        if (native) dialog.setNeutralButton("Riprova qui") { _,_ -> viewModel.retryNative() }
         if (native) dialog.setPositiveButton("Cerca in tutti i provider") { _,_ -> viewModel.searchElsewhere() }
         sourceDialog = dialog.show().also {
             it.getButton(android.content.DialogInterface.BUTTON_NEGATIVE)?.requestFocus()
