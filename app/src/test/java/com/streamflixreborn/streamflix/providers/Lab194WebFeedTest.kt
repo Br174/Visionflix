@@ -44,4 +44,25 @@ class Lab194WebFeedTest {
         assertNull(feed.replacement("Altadefinizione01", old, emptySet(), listOf(fresh)))
         assertNull(feed.replacement("Adaptive Cinema", old, setOf(old), listOf(fresh)))
     }
+
+    @Test fun expiredSelectionRecoversEvenAfterCacheLoss() {
+        assertEquals(fresh, feed.successor("Altadefinizione01", old, listOf(fresh)))
+        assertNull(feed.successor("Altadefinizione01", old, emptyList()))
+        assertNull(feed.successor("Altadefinizione01", old, listOf(fresh, old)))
+    }
+
+    @Test fun adaptiveSelectionStaysInSameFamily() {
+        val current = "https://eurostreamings.digital"
+        val other = "https://other.example"
+        assertEquals(current, feed.successor("Adaptive Cinema", "https://eurostreaming.old", listOf(other, current)))
+        assertNull(feed.successor("Adaptive Cinema", other, listOf(current)))
+        assertNull(feed.successor("Adaptive Cinema", current, listOf(other)))
+    }
+
+    @Test fun liveFeedAliases() {
+        assertEquals("Altadefinizione01", feed.engine("https://altadefinizionex.ink"))
+        assertEquals("CB01", feed.engine("https://cb01one.site"))
+        assertEquals("StreamingCommunity", feed.engine("https://streamingunity.day"))
+        assertEquals("GuardaSerie", feed.engine("https://guardaseriex.lol"))
+    }
 }

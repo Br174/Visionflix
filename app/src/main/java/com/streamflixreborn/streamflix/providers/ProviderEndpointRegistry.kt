@@ -38,7 +38,7 @@ object ProviderEndpointRegistry {
 
     private const val PREFS_SUFFIX = ".provider_endpoint_registry"
     private const val KEY_REMOTE = "remote_entries"
-    private const val KEY_REFRESH_AT = "refresh_at_lab194"
+    private const val KEY_REFRESH_AT = "refresh_at_lab196"
     private const val REFRESH_TTL_MS = 10 * 60 * 1000L
 
     private val client = OkHttpClient.Builder()
@@ -146,6 +146,21 @@ object ProviderEndpointRegistry {
         }.getOrDefault(emptyList())
     }
 
+    internal suspend fun watchWhileVisible() {
+        val engines = Provider.providers.keys.filterIsInstance<EndpointManagedProvider>()
+            .filter { it.language.startsWith("it", true) }
+        while (engines.isNotEmpty()) {
+            try {
+                refreshIfNeeded(engines)
+            } catch (cancel: kotlinx.coroutines.CancellationException) {
+                throw cancel
+            } catch (_: Exception) {
+                // A failed read must not stop later foreground checks.
+            }
+            kotlinx.coroutines.delay(60_000L)
+        }
+    }
+
     suspend fun refreshIfNeeded(
         providers: Collection<Provider>,
         force: Boolean = false,
@@ -157,13 +172,17 @@ object ProviderEndpointRegistry {
         withContext(Dispatchers.IO) {
         val now = System.currentTimeMillis()
         val lastRefresh = runCatching { prefs().getLong(KEY_REFRESH_AT, 0L) }.getOrDefault(0L)
-        if (!force && now - lastRefresh < REFRESH_TTL_MS) {
+        val managed = providers.filterIsInstance<EndpointManagedProvider>()
+        val full = managed.isNotEmpty() && Provider.providers.keys.filterIsInstance<EndpointManagedProvider>()
+            .filter { it.language.startsWith("it", true) }.all { it in managed }
+        if (!force && now - lastRefresh in 0L until REFRESH_TTL_MS) {
             val cached = cachedRemoteEntries()
             if (cached.isNotEmpty() || providers.size > 1) return@withContext cached
         }
 
         val sourceUrls = SourcePreferences.get(StreamFlixApp.instance, SourcePreferences.SourceType.WEB)
         val previous = cachedRemoteEntries()
+        val beforeUrls = managed.associateWith { effectiveBaseUrl(it.name, it.builtInBaseUrl) }
         val previousSelection = providers.associate { it.name to selectedOverride(it.name) }
         val lists = coroutineScope {
             val readers = Semaphore(3)
@@ -219,17 +238,21 @@ object ProviderEndpointRegistry {
             verified[name] = matches.first().url
         }
         verified.putAll(refreshManagedEndpoints(providers.filter { it.name !in verified }))
-        for ((name, auto) in verified) {
+        for (name in verified.keys) {
             val before = previousSelection[name] ?: continue
-            val replacement = Lab194WebFeed.replacement(name, before,
-                previous.filter { it.engineName == name }.map { it.url }.toSet(),
+            val replacement = Lab194WebFeed.successor(name, before,
                 checked.filter { it.engineName == name && it.healthy }.map { it.url })
-            if (replacement == auto && selectedOverride(name) == before && manualEndpoint(name) == null) {
-                selectRemote(name, auto)
+            if (replacement != null && selectedOverride(name) == before && manualEndpoint(name) == null) {
+                selectRemote(name, replacement)
             }
         }
         persistRemoteEntries(updated)
-        if (providers.size > 1 && lists.none { it == null } && checked.isNotEmpty())
+        beforeUrls.forEach { (engine, old) ->
+            if (old != effectiveBaseUrl(engine.name, engine.builtInBaseUrl)) {
+                runCatching { engine.onEndpointSelectionChanged() }
+            }
+        }
+        if (full && lists.none { it == null } && checked.any { it.healthy })
             runCatching { prefs().edit().putLong(KEY_REFRESH_AT, now).apply() }
         updated.filter { it.enabled && it.engineName in providerByName }
         }

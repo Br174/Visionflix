@@ -40,4 +40,18 @@ internal object Lab194WebFeed {
         if (old == null || name == "Adaptive Cinema" || old !in previous || old in current) return null
         return current.firstOrNull { engine(it) == name }
     }
+
+    private fun euro(url: String): Boolean {
+        val label = runCatching { URI(url).host }.getOrNull()?.lowercase()
+            ?.removePrefix("www.")?.substringBefore('.') ?: return false
+        return label == "eurostreaming" || label == "eurostreamings"
+    }
+
+    // Only selected list addresses reach this function. Manual settings are stored separately.
+    fun successor(name: String, old: String, healthy: List<String>): String? {
+        if (old in healthy) return null
+        if (name == "Adaptive Cinema") return if (euro(old)) healthy.firstOrNull(::euro) else null
+        if (engine(old) != name) return null
+        return healthy.firstOrNull { engine(it) == name }
+    }
 }

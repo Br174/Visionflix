@@ -49,6 +49,21 @@ class MainTvActivity : FragmentActivity() {
         super.attachBaseContext(AppLanguageManager.wrap(newBase))
     }
 
+    private var endpointUpdates: kotlinx.coroutines.Job? = null
+
+    override fun onStart() {
+        super.onStart()
+        endpointUpdates = lifecycleScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            com.streamflixreborn.streamflix.providers.ProviderEndpointRegistry.watchWhileVisible()
+        }
+    }
+
+    override fun onStop() {
+        endpointUpdates?.cancel()
+        endpointUpdates = null
+        super.onStop()
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
         setTheme(ThemeManager.tvThemeRes(UserPreferences.selectedTheme))
