@@ -89,6 +89,8 @@ class SearchViewModel(database: AppDatabase, availabilityContext: Context? = nul
     private val _directorSuggestions = MutableStateFlow<List<People>>(emptyList())
     val directorSuggestions: Flow<List<People>> = _directorSuggestions
 
+    private val movieGate = ItalianMovieGate()
+
     @OptIn(ExperimentalCoroutinesApi::class)
     val state: Flow<State> = combine(
         _state,
@@ -136,10 +138,24 @@ class SearchViewModel(database: AppDatabase, availabilityContext: Context? = nul
             }
             else -> state
         }
+    }.transformLatest { result ->
+        if (advancedFilters.italian == AdvancedSearchFilters.ItalianFilter.YES)
+            movieGate.check(result) { checked ->
+                emit(checked)
+                if (result === _state.value || result is State.SuccessSearching &&
+                    (_state.value as? State.SuccessSearching)?.results == result.results) {
+                    if (checked is State.SuccessSearching && checked.results.isEmpty() && checked.hasMore &&
+                        result is State.SuccessSearching && result.results.isNotEmpty()) loadMore()
+                    if (checked is State.SuccessGlobalSearching && checked.catalog.posters.isEmpty() &&
+                        checked.hasMore && result is State.SuccessGlobalSearching && result.catalog.posters.isNotEmpty() &&
+                        result.providerResults.none { it.state is ProviderResult.State.Loading }) loadMoreGlobal()
+                }
+            }
+        else emit(result)
     }.flowOn(Dispatchers.IO)
 
     var query = ""
-    var advancedFilters = AdvancedSearchFilters()
+    @Volatile var advancedFilters = AdvancedSearchFilters()
         private set
 
     var selectedActorId: String? = null
@@ -887,7 +903,7 @@ class SearchViewModel(database: AppDatabase, availabilityContext: Context? = nul
             }
             if (!typeOk) return@filter false
 
-            if (filters.italian == AdvancedSearchFilters.ItalianFilter.YES) {
+            if (item !is Movie && filters.italian == AdvancedSearchFilters.ItalianFilter.YES) {
                 // LAB186: Italian provider/TMDb translation does not prove dubbed
                 // audio. Reject documented subtitle-only editions and source-
                 // specific foreign tracks observed by the real player.

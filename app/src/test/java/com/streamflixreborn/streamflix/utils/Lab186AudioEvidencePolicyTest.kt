@@ -41,4 +41,19 @@ class Lab186AudioEvidencePolicyTest {
         assertEquals(Lab186AudioEvidencePolicy.Evidence.ITALIAN,
             Lab186AudioEvidencePolicy.classifyAudioLanguages(listOf("ita", "eng")))
     }
+
+    @Test fun strictFilmNoEvidenceNoPoster() {
+        assertFalse(Lab186AudioEvidencePolicy.permitsMovie(true,null))
+        assertFalse(Lab186AudioEvidencePolicy.permitsMovie(true,"#EXTM3U\n#EXT-X-MEDIA:TYPE=SUBTITLES,LANGUAGE=\"it\""))
+        assertFalse(Lab186AudioEvidencePolicy.permitsMovie(true,"#EXTM3U\n#EXT-X-MEDIA:TYPE=AUDIO,LANGUAGE=\"und\""))
+    }
+    @Test fun strictFilmAcceptsItalianDubAlongsideEnglish() {
+        val english = "#EXTM3U\n#EXT-X-MEDIA:TYPE=AUDIO,LANGUAGE=\"en\""
+        assertFalse(Lab186AudioEvidencePolicy.permitsMovie(true,english))
+        assertTrue(Lab186AudioEvidencePolicy.permitsMovie(true,english+"\n#EXT-X-MEDIA:TYPE=AUDIO,LANGUAGE=\"it-IT\""))
+    }
+    @Test fun disabledFilterKeepsUnknownAndForeign() {
+        assertTrue(Lab186AudioEvidencePolicy.permitsMovie(false,null))
+        assertTrue(Lab186AudioEvidencePolicy.permitsMovie(false,"#EXTM3U\n#EXT-X-MEDIA:TYPE=AUDIO,LANGUAGE=\"fr\""))
+    }
 }

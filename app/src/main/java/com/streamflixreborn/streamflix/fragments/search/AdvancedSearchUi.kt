@@ -26,7 +26,7 @@ internal object AdvancedSearchUi {
             contentType.adapter = mobileAdapter(context, listOf("Tutti", "Film", "Serie", "Cartoni"))
             italian.adapter = mobileAdapter(
                 context,
-                listOf("Doppiato in italiano", "Lingua originale"),
+                listOf("Solo audio italiano", "Tutte le lingue"),
             )
             year.adapter = mobileYearAdapter(context, "Anno: tutti")
             year.rootView.findViewById<Spinner>(R.id.et_date_from)?.adapter =
@@ -35,7 +35,7 @@ internal object AdvancedSearchUi {
                 mobileYearAdapter(context, "Al: tutti")
         } else {
             contentType.adapter = compactAdapter(context, listOf("Tutti", "Film", "Serie", "Cartoni"))
-            italian.adapter = compactAdapter(context, listOf("Doppiato in italiano", "Lingua originale"))
+            italian.adapter = compactAdapter(context, listOf("Solo audio italiano", "Tutte le lingue"))
             year.adapter = yearAdapter(context)
             genre.adapter = compactAdapter(
                 context,

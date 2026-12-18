@@ -497,6 +497,7 @@ class SearchTvFragment : Fragment() {
                         try {
                             when (state) {
                                 is State.Searching, is State.GlobalSearching -> {
+                        appAdapter.submitList(emptyList())
                                     pbSearch.visibility = View.VISIBLE
                                     appAdapter.isLoading = false
                                     appAdapter.setOnLoadMoreListener(null)
@@ -641,9 +642,9 @@ class SearchTvFragment : Fragment() {
                 ),
             ) {
                 when (it) {
-                    AdvancedSearchFilters.ItalianFilter.ALL -> "Doppiato in italiano"
-                    AdvancedSearchFilters.ItalianFilter.YES -> "Doppiato in italiano"
-                    AdvancedSearchFilters.ItalianFilter.NO -> "Lingua originale"
+                    AdvancedSearchFilters.ItalianFilter.ALL -> "Solo audio italiano"
+                    AdvancedSearchFilters.ItalianFilter.YES -> "Solo audio italiano"
+                    AdvancedSearchFilters.ItalianFilter.NO -> "Tutte le lingue"
                 }
             }
             val currentYear = Calendar.getInstance().get(Calendar.YEAR).coerceAtLeast(2026)
@@ -1488,7 +1489,7 @@ class SearchTvFragment : Fragment() {
             collapseFiltersAndFocusResults()
         } else {
             stabilizeStandardResultGrid(query, advanced = filters.isActive)
-            if (filters.isActive) vm.searchAdvanced(query, filters) else vm.search(query)
+            vm.searchAdvanced(query, filters)
             collapseFiltersAndFocusResults()
         }
         return true
@@ -1972,7 +1973,7 @@ class SearchTvFragment : Fragment() {
     private fun openQuickAudioMenu() {
         if (!isAdded) return
         val choices = listOf(AdvancedSearchFilters.ItalianFilter.YES, AdvancedSearchFilters.ItalianFilter.NO)
-        val labels = arrayOf("Doppiato in italiano", "Lingua originale")
+        val labels = arrayOf("Solo audio italiano", "Tutte le lingue")
         android.app.AlertDialog.Builder(requireContext())
             .setTitle("Versione audio")
             .setSingleChoiceItems(labels, choices.indexOf(italianSelector?.value).coerceAtLeast(0)) { dialog, index ->
@@ -2067,7 +2068,7 @@ class SearchTvFragment : Fragment() {
         quickAudio?.text = "🔊"
         quickAudio?.contentDescription = "Audio: " +
             (if (italianSelector?.value == AdvancedSearchFilters.ItalianFilter.NO)
-                "Lingua originale" else "Doppiato in italiano")
+                "Tutte le lingue" else "Solo audio italiano")
         quickDate?.text = "↕"
         quickDate?.contentDescription = "Ordina: " + Lab156UnifiedSort.label(selectedSort)
         quickCollection?.text = "🏆"

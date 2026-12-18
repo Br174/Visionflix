@@ -46,7 +46,7 @@ class SearchMobileFragment : Fragment() {
     private val binding get() = _binding!!
 
     private val database by lazy { AppDatabase.getInstance(requireContext()) }
-    private val viewModel by viewModelsFactory { SearchViewModel(database) }
+    private val viewModel by viewModelsFactory { SearchViewModel(database, requireContext().applicationContext) }
     private var appAdapter = AppAdapter()
     private lateinit var voiceHelper: VoiceRecognitionHelper
     private var actorSearchJob: Job? = null
@@ -111,6 +111,7 @@ class SearchMobileFragment : Fragment() {
             viewModel.state.flowWithLifecycle(lifecycle, Lifecycle.State.STARTED).collect { state ->
                 when (state) {
                     is State.Searching, is State.GlobalSearching -> {
+                        appAdapter.submitList(emptyList())
                         binding.isLoading.apply {
                             root.visibility = View.VISIBLE
                             pbIsLoading.visibility = View.VISIBLE
@@ -554,7 +555,7 @@ class SearchMobileFragment : Fragment() {
             }
             viewModel.searchGlobal(query, "it", filters)
         } else {
-            if (filters.isActive) viewModel.searchAdvanced(query, filters) else viewModel.search(query)
+            viewModel.searchAdvanced(query, filters)
         }
         return true
     }
@@ -565,7 +566,7 @@ class SearchMobileFragment : Fragment() {
         } else if (viewModel.advancedFilters.isActive) {
             viewModel.searchAdvanced(viewModel.query, viewModel.advancedFilters)
         } else {
-            viewModel.search(viewModel.query)
+            viewModel.searchAdvanced(viewModel.query, viewModel.advancedFilters)
         }
     }
 

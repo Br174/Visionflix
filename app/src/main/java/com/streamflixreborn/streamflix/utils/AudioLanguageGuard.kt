@@ -16,6 +16,11 @@ object AudioLanguageGuard {
         .followSslRedirects(true)
         .build()
 
+    suspend fun italianDeclared(video: Video): Boolean {
+        val manifest = readManifest(video) ?: return false
+        return Lab186AudioEvidencePolicy.permitsMovie(true, manifest)
+    }
+
     suspend fun requireCompatibleAudio(video: Video, language: String) {
         val lang = language.lowercase().substringBefore('-')
         if (lang.isBlank()) return
@@ -74,7 +79,7 @@ object AudioLanguageGuard {
             val requestBuilder = Request.Builder().url(source)
             video.headers.orEmpty().forEach { (key, value) -> requestBuilder.header(key, value) }
             client.newCall(requestBuilder.build()).execute().use { response ->
-                if (!response.isSuccessful) null else response.body?.string()
+                if (!response.isSuccessful) null else response.peekBody(1024L * 1024L).string()
             }
         }.getOrNull()
     }

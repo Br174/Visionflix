@@ -126,6 +126,7 @@ class PlayerMobileFragment : Fragment() {
     private val viewModel by viewModelsFactory { PlayerViewModel(args.videoType, args.id) }
 
     private lateinit var player: ExoPlayer
+    private val italianMoviePlayback = ItalianMoviePlayback()
     private lateinit var httpDataSource: HttpDataSource.Factory
     private lateinit var dataSourceFactory: DataSource.Factory
     private lateinit var mediaSession: MediaSession
@@ -658,6 +659,10 @@ class PlayerMobileFragment : Fragment() {
         updatePlayerHeader()
 
         binding.pvPlayer.controller.binding.btnExoExternalPlayer.setOnClickListener {
+                if (args.videoType is Video.Type.Movie && ItalianMoviePlayback.enabled(requireContext())) {
+                    android.widget.Toast.makeText(requireContext(), "Per garantire l'audio italiano usa il lettore interno.", android.widget.Toast.LENGTH_LONG).show()
+                    return@setOnClickListener
+                }
             Toast.makeText(
                 requireContext(),
                 getString(R.string.player_external_player_error_video),
@@ -974,6 +979,10 @@ class PlayerMobileFragment : Fragment() {
         )
 
         binding.pvPlayer.controller.binding.btnExoExternalPlayer.setOnClickListener {
+                if (args.videoType is Video.Type.Movie && ItalianMoviePlayback.enabled(requireContext())) {
+                    android.widget.Toast.makeText(requireContext(), "Per garantire l'audio italiano usa il lettore interno.", android.widget.Toast.LENGTH_LONG).show()
+                    return@setOnClickListener
+                }
             isIgnoringPip = true
             
             val videoTitle = when (val type = args.videoType) {
@@ -1190,6 +1199,8 @@ class PlayerMobileFragment : Fragment() {
         } else {
             player.seekTo(currentPosition)
         }
+
+        italianMoviePlayback.prepare(player, requireContext(), args.videoType is Video.Type.Movie)
 
         player.prepare()
         player.play()

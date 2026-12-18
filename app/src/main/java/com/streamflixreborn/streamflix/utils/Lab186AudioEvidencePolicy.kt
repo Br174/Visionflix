@@ -41,6 +41,10 @@ internal object Lab186AudioEvidencePolicy {
                 } ?: "und"
             }.toList()
 
+    fun permitsMovie(strict: Boolean, manifest: String?): Boolean =
+        !strict || (manifest != null && manifest.trimStart().startsWith("#EXTM3U") &&
+            fromHlsMaster(manifest) == Evidence.ITALIAN)
+
     fun fromHlsMaster(manifest: String): Evidence =
         classifyAudioLanguages(audioLanguagesFromHlsMaster(manifest))
 }

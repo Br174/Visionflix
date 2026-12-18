@@ -157,7 +157,10 @@ class PlayerViewModel(
             }
             if (video.source.isEmpty()) throw Exception("No source found")
 
-            AudioLanguageGuard.requireCompatibleAudio(video, provider.language)
+            if (lastVideoType is Video.Type.Movie) {
+                if (ItalianMoviePlayback.enabled(com.streamflixreborn.streamflix.StreamFlixApp.instance))
+                    AudioLanguageGuard.requireCompatibleAudio(video, "it")
+            } else AudioLanguageGuard.requireCompatibleAudio(video, provider.language)
 
             val currentProviderLang = provider.language
             val hasDefaultAlready = video.subtitles.any { it.default }
