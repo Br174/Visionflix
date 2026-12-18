@@ -41,14 +41,23 @@ object AnimeWorldProvider : EndpointManagedProvider {
     override val logo = "https://static.animeworld.ac/assets/images/favicon/android-icon-192x192.png?4"
     override val language = "it"
 
-    private var service = AnimeWorldService.build(baseUrl)
+    @Volatile private var configured = baseUrl.let { it to AnimeWorldService.build(it) }
+    private val service: AnimeWorldService
+        get() {
+            val url = baseUrl
+            val saved = configured
+            if (saved.first == url) return saved.second
+            val fresh = AnimeWorldService.build(url)
+            if (ProviderEndpointRegistry.diagnosticAddress(name) == null) configured = url to fresh
+            return fresh
+        }
 
     override fun onEndpointSelectionChanged() {
-        service = AnimeWorldService.build(baseUrl)
+        configured = baseUrl.let { it to AnimeWorldService.build(it) }
     }
 
     private fun rebuildServiceUnsafe() {
-        service = AnimeWorldService.buildUnsafe(baseUrl)
+        configured = baseUrl.let { it to AnimeWorldService.buildUnsafe(it) }
     }
 
     private suspend fun <T> withSslFallback(block: suspend (AnimeWorldService) -> T): T {

@@ -42,6 +42,7 @@ object ProviderEndpointRegistry {
     private const val REFRESH_TTL_MS = 10 * 60 * 1000L
 
     private val client = OkHttpClient.Builder()
+        .dns(com.streamflixreborn.streamflix.utils.DnsResolver.doh)
         .callTimeout(7, TimeUnit.SECONDS)
         .connectTimeout(5, TimeUnit.SECONDS)
         .readTimeout(6, TimeUnit.SECONDS)
@@ -186,7 +187,10 @@ object ProviderEndpointRegistry {
             if (cached.isNotEmpty() || providers.size > 1) return@withContext cached
         }
 
-        val sourceUrls = SourcePreferences.get(StreamFlixApp.instance, SourcePreferences.SourceType.WEB)
+        val sourceUrls = Lab194WebFeed.prioritize(
+            SourcePreferences.get(StreamFlixApp.instance, SourcePreferences.SourceType.WEB),
+            SourcePreferences.DEFAULT_WEB_SOURCE
+        )
         if (full) manualEndpoint(AdaptiveCinemaProvider.name)?.let { AdaptiveCinemaProvider.recognizesSite(it) }
         val previous = cachedRemoteEntries()
         val beforeUrls = managed.associateWith { effectiveBaseUrl(it.name, it.builtInBaseUrl) }
@@ -220,9 +224,15 @@ object ProviderEndpointRegistry {
                             val address = Lab193EndpointPolicy.firstWorking(listOf(entry.url)) { url ->
                                 if (engine is EuroBase) return@firstWorking url.takeIf { engine.availableAt(it) }
                                 val response = probe(url)
-                                if (!response.first || engine == null) return@firstWorking null
-                                val target = normalizeUrl(response.second ?: url) ?: return@firstWorking null
-                                target.takeIf { hasCatalogue(engine, it) }
+                                if (engine == null) return@firstWorking null
+                                if (!response.first && engine === AdaptiveCinemaProvider) return@firstWorking null
+                                // A native client may succeed even if a generic homepage check fails.
+                                val target = normalizeUrl(response.second?.takeIf { response.first } ?: url) ?: return@firstWorking null
+                                when {
+                                    hasCatalogue(engine, target) -> target
+                                    target != url && engine !== AdaptiveCinemaProvider && hasCatalogue(engine, url) -> url
+                                    else -> null
+                                }
                             }
                             entry.copy(url = address ?: entry.url, healthy = address != null)
                         }
@@ -274,7 +284,7 @@ object ProviderEndpointRegistry {
         return withContext(trial.asContextElement(provider.name to address)) {
             if (provider.baseUrl.trimEnd('/') != address.trimEnd('/')) return@withContext false
             suspend fun test(load: suspend () -> Boolean): Boolean = try {
-                withTimeoutOrNull(3_500L) { load() } == true
+                withTimeoutOrNull(7_000L) { load() } == true
             } catch (cancel: kotlinx.coroutines.CancellationException) {
                 throw cancel
             } catch (_: Exception) { false }
@@ -480,6 +490,25 @@ object ProviderEndpointRegistry {
     }
 
     private fun readRemoteSource(source: String): List<String> {
+        try {
+            return readRawSource(source)
+        } catch (failure: Exception) {
+            if (source != SourcePreferences.DEFAULT_WEB_SOURCE) throw failure
+            val request = Request.Builder().url(source.replace("/raw/", "/"))
+                .header("Cache-Control", "no-cache").build()
+            return client.newCall(request).execute().use { response ->
+                if (!response.isSuccessful || response.request.url.host != "pastebin.com") throw failure
+                val doc = org.jsoup.Jsoup.parse(response.body?.string().orEmpty())
+                val lines = doc.selectFirst("textarea#paste_code, textarea.textarea")?.let {
+                    Lab194WebFeed.lines(it.wholeText())
+                }.orEmpty().ifEmpty { doc.select(".source ol li").map { it.text().trim() } }
+                lines.filter { it.startsWith("https://") && normalizeUrl(it) != null }
+                    .ifEmpty { throw failure }
+            }
+        }
+    }
+
+    private fun readRawSource(source: String): List<String> {
         val fetchSource = normalizeSourceUrl(source)
         val request = Request.Builder()
             .url(fetchSource)

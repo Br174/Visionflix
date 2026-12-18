@@ -145,4 +145,17 @@ class Lab194WebFeedTest {
         assertFalse(Lab200Sources.sample("<html>film</html>".toByteArray()))
         assertTrue(Lab200Sources.sample("#EXTM3U".toByteArray()))
     }
+
+    @Test fun feedDomainsSelectExistingEngines() {
+        mapOf("streamingunity" to "StreamingCommunity", "streamingcommunityz" to "StreamingCommunity",
+            "cb01one" to "CB01", "altadefinizionex" to "Altadefinizione01",
+            "guardaseriex" to "GuardaSerie", "guardoserie" to "GuardaSerie",
+            "animeworld" to "AnimeWorld", "animeunity" to "AnimeUnity",
+            "animesaturn" to "AnimeSaturn", "eurostreamings" to "Eurostreaming Serie",
+            "eurostreaming" to "Eurostreaming Archivio").forEach { (host, expected) ->
+            assertEquals(expected, feed.engine("https://www.$host.example"))
+        }
+        assertEquals("https://guardaseriex.example", feed.successor("GuardaSerie",
+            "https://guardoserie.study", listOf("https://guardaseriex.example")))
+    }
 }

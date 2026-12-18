@@ -8,6 +8,7 @@ internal object Lab194WebFeed {
         "streamingcommunity" to "StreamingCommunity",
         "cb01" to "CB01",
         "altadefinizione" to "Altadefinizione01",
+        "guardoserie" to "GuardaSerie",
         "guardaserie" to "GuardaSerie",
         "guardaplay" to "GuardaFlix",
         "guardaflix" to "GuardaFlix",

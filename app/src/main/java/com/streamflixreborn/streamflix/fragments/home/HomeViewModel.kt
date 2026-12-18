@@ -1,6 +1,9 @@
 package com.streamflixreborn.streamflix.fragments.home
 
 import android.util.Log
+import com.streamflixreborn.streamflix.providers.ProviderEndpointRegistry
+import com.streamflixreborn.streamflix.providers.EndpointManagedProvider
+import com.streamflixreborn.streamflix.providers.AdaptiveCinemaProvider
 import com.streamflixreborn.streamflix.StreamFlixApp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -431,13 +434,37 @@ class HomeViewModel(database: AppDatabase) : ViewModel() {
                     HomeCacheStore.write(appContext, provider, categories)
                 }
             } else {
-                com.streamflixreborn.streamflix.providers.Lab200Library.home(provider) { rows ->
+                val original = provider is EndpointManagedProvider && provider !== AdaptiveCinemaProvider &&
+                    provider.language.startsWith("it", true) && ProviderEndpointRegistry.manualEndpoint(provider.name) == null
+                val initial = provider.baseUrl
+                val refresh = if (original) async {
+                    try { ProviderEndpointRegistry.refreshIfNeeded(listOf(provider)) }
+                    catch (e: kotlinx.coroutines.CancellationException) { throw e }
+                    catch (_: Exception) { Unit }
+                } else null
+                var count = 0
+                suspend fun readHome() {
+                    com.streamflixreborn.streamflix.providers.Lab200Library.home(provider) { rows ->
+                    count = rows.flatMap { it.list }.filter { it is Movie || it is TvShow }.distinct().size
                     if (generation == request.get()) {
                         _state.emit(State.SuccessLoading(rows))
                         val native = rows.filter { it.name != "Esplora il catalogo" }
                         if (native.isNotEmpty()) runCatching { HomeCacheStore.write(appContext,provider,native) }
                     }
                 }
+                }
+                val failure = try { readHome(); null }
+                    catch (e: kotlinx.coroutines.CancellationException) { throw e }
+                    catch (e: Exception) { e }
+                refresh?.await()
+                if (generation != request.get() || UserPreferences.currentProvider !== provider) return@launch
+                if (original && initial == provider.baseUrl && (failure != null || count < 2)) {
+                    try { ProviderEndpointRegistry.refreshIfNeeded(listOf(provider), force = true) }
+                    catch (e: kotlinx.coroutines.CancellationException) { throw e }
+                    catch (_: Exception) { }
+                }
+                if (original && initial != provider.baseUrl && generation == request.get()) readHome()
+                else if (failure != null) throw failure
             }
         } catch (cancel: kotlinx.coroutines.CancellationException) {
             throw cancel

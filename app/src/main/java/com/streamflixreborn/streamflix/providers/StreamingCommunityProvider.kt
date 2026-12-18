@@ -60,6 +60,10 @@ class StreamingCommunityProvider(private val _language: String? = null) : Endpoi
     private var _domain: String? = null
     private var domain: String
         get() {
+            val endpoint = baseUrl
+            if (ProviderEndpointRegistry.diagnosticAddress(name) != null || endpoint != builtInBaseUrl) {
+                java.net.URI(endpoint).host?.let { return it }
+            }
             if (!_domain.isNullOrEmpty())
                 return _domain!!
 
