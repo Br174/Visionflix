@@ -200,14 +200,23 @@ class ProviderViewHolder(
                         true
                     }
                     5 -> {
-                        ProviderEndpointRegistry.clearManualEndpoint(item.provider.name)
-                        ProviderEndpointRegistry.selectOriginal(item.provider.name)
-                        (item.provider as? EndpointManagedProvider)?.onEndpointSelectionChanged()
-                        android.app.AlertDialog.Builder(context)
-                            .setTitle("Indirizzo ripristinato")
-                            .setMessage("Rimosso il link manuale di ${item.provider.name}. Gli aggiornamenti automatici possono essere riutilizzati.")
-                            .setPositiveButton("Chiudi", null)
-                            .show()
+                        val owner = context.toActivity() as? LifecycleOwner
+                        val scope = owner?.lifecycleScope ?: CoroutineScope(Dispatchers.Main)
+                        Toast.makeText(context, "Verifica dell'indirizzo automatico in corso", Toast.LENGTH_SHORT).show()
+                        scope.launch {
+                            val result = try {
+                                ProviderEndpointRegistry.restoreAutomatic(item.provider)
+                            } catch (cancel: kotlinx.coroutines.CancellationException) {
+                                throw cancel
+                            } catch (_: Exception) {
+                                ProviderEndpointRegistry.RefreshResult(item.provider.name, false, "Verifica non completata")
+                            }
+                            android.app.AlertDialog.Builder(context)
+                                .setTitle(if (result.success) "Indirizzo ripristinato" else "Ripristino non completato")
+                                .setMessage(result.message)
+                                .setPositiveButton("Chiudi", null)
+                                .show()
+                        }
                         true
                     }
                     else -> false

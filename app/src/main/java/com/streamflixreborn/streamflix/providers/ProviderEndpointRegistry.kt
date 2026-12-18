@@ -10,6 +10,7 @@ import java.net.URI
 import java.util.Calendar
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.asContextElement
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
@@ -54,12 +55,14 @@ object ProviderEndpointRegistry {
     )
 
     private val client = OkHttpClient.Builder()
+        .callTimeout(7, TimeUnit.SECONDS)
         .connectTimeout(5, TimeUnit.SECONDS)
         .readTimeout(6, TimeUnit.SECONDS)
         .followRedirects(true)
         .followSslRedirects(true)
         .build()
 
+    private val trial = ThreadLocal<Pair<String, String>?>()
     private val refreshMutex = Mutex()
 
     private fun prefs() = StreamFlixApp.instance.getSharedPreferences(
@@ -73,7 +76,8 @@ object ProviderEndpointRegistry {
     fun effectiveBaseUrl(providerName: String, builtInBaseUrl: String): String =
         runCatching {
             val p = prefs()
-            p.getString(key("selected", providerName), null)
+            trial.get()?.takeIf { it.first == providerName }?.second
+                ?: p.getString(key("selected", providerName), null)
                 ?.takeIf { it.isNotBlank() }
                 ?: p.getString(key("manual", providerName), null)
                     ?.takeIf { it.isNotBlank() }
@@ -148,19 +152,22 @@ object ProviderEndpointRegistry {
     suspend fun refreshIfNeeded(
         providers: Collection<Provider>,
         force: Boolean = false,
+    ): List<RemoteEntry> = refreshInternal(providers, force, mutableMapOf())
+
+    private suspend fun refreshInternal(
+        providers: Collection<Provider>, force: Boolean, verified: MutableMap<String, String>,
     ): List<RemoteEntry> = refreshMutex.withLock {
         withContext(Dispatchers.IO) {
         val now = System.currentTimeMillis()
         val lastRefresh = runCatching { prefs().getLong(KEY_REFRESH_AT, 0L) }.getOrDefault(0L)
         if (!force && now - lastRefresh < REFRESH_TTL_MS) {
             val cached = cachedRemoteEntries()
-            if (cached.isNotEmpty()) return@withContext cached
+            if (cached.isNotEmpty() || providers.size > 1) return@withContext cached
         }
 
         val sourceUrls = SourcePreferences.get(StreamFlixApp.instance, SourcePreferences.SourceType.WEB)
-        val rawEntries = sourceUrls.flatMap { source ->
-            runCatching { readRemoteSource(source) }.getOrDefault(emptyList())
-        }
+        val lists = sourceUrls.map { source -> runCatching { readRemoteSource(source) }.getOrNull() }
+        val rawEntries = lists.filterNotNull().flatten()
 
         val providerByName = providers.associateBy { it.name }
         val parsed = rawEntries
@@ -172,9 +179,12 @@ object ProviderEndpointRegistry {
             }
             .distinctBy { it.engineName.lowercase() + "|" + it.url.lowercase() }
 
-        val checked = coroutineScope {
+        val checked = if (lists.isNotEmpty() && lists.all { it == null })
+            cachedRemoteEntries().filter { it.engineName in providerByName }.map { it.copy(healthy = false) }
+        else coroutineScope {
+            val checks = Semaphore(3)
             parsed.map { entry ->
-                async {
+                async { checks.withPermit {
                     val probe = probe(entry.url)
                     // Unknown sites must expose a recognizable public catalogue,
                     // not just an HTTP 200 landing page.
@@ -183,8 +193,12 @@ object ProviderEndpointRegistry {
                             AdaptiveCinemaProvider.recognizesSite(probe.second ?: entry.url)
                         } == true
                     } else probe.first
-                    entry.copy(url = probe.second ?: entry.url, healthy = compatible)
-                }
+                    val address = probe.second?.let(::normalizeUrl) ?: return@withPermit entry.copy(healthy = false)
+                    val good = if (compatible && entry.engineName == Altadefinizione01Provider.name)
+                        Altadefinizione01Provider.hasCatalogueAt(address)
+                    else compatible
+                    entry.copy(url = if (good) address else entry.url, healthy = good)
+                } }
             }.awaitAll()
         }
 
@@ -195,54 +209,77 @@ object ProviderEndpointRegistry {
             }
         } else emptyList()
         persistRemoteEntries(retained + checked)
-        refreshManagedEndpoints(providers, checked)
-        runCatching { prefs().edit().putLong(KEY_REFRESH_AT, now).apply() }
+        if (providers.size > 1 && lists.none { it == null })
+            runCatching { prefs().edit().putLong(KEY_REFRESH_AT, now).apply() }
+        verified.putAll(refreshManagedEndpoints(providers, checked))
         checked.filter { it.enabled }
         }
     }
 
+    private suspend fun hasCatalogue(provider: EndpointManagedProvider, address: String): Boolean {
+        if (provider === Altadefinizione01Provider) return Altadefinizione01Provider.hasCatalogueAt(address)
+        if (provider === AdaptiveCinemaProvider) return AdaptiveCinemaProvider.recognizesSite(address)
+        return withContext(trial.asContextElement(provider.name to address)) {
+            if (provider.baseUrl.trimEnd('/') != address.trimEnd('/')) return@withContext false
+            suspend fun test(load: suspend () -> Boolean): Boolean = try {
+                withTimeoutOrNull(3_500L) { load() } == true
+            } catch (cancel: kotlinx.coroutines.CancellationException) {
+                throw cancel
+            } catch (_: Exception) { false }
+            test { provider.getMovies(1).isNotEmpty() } ||
+                test { provider.getTvShows(1).isNotEmpty() } ||
+                test { provider.search("Roma", 1).any { it is Movie || it is com.streamflixreborn.streamflix.models.TvShow } }
+        }
+    }
+
     private suspend fun refreshManagedEndpoints(
-        providers: Collection<Provider>,
-        remoteEntries: List<RemoteEntry>,
-    ) = coroutineScope {
+        providers: Collection<Provider>, remoteEntries: List<RemoteEntry>,
+    ): Map<String, String> = coroutineScope {
+        val gate = Semaphore(3)
         providers.filterIsInstance<EndpointManagedProvider>().map { provider ->
             async(Dispatchers.IO) {
-                val p = prefs()
-                val autoKey = key("auto", provider.name)
-                val lastGoodKey = key("lastgood", provider.name)
-                val currentAuto = p.getString(autoKey, null)
-                val candidates = buildList {
-                    remoteEntries
-                        .filter { it.engineName == provider.name && it.healthy }
-                        .forEach { add(it.url) }
-                    currentAuto?.takeIf { it.isNotBlank() }?.let(::add)
-                    add(provider.builtInBaseUrl)
-                }.mapNotNull(::normalizeUrl).distinct()
-
-                var chosen: String? = null
-                for (candidate in candidates) {
-                    val probe = probe(candidate)
-                    if (probe.first) {
-                        chosen = probe.second ?: candidate
-                        break
-                    }
-                }
-
-                if (chosen != null) {
-                    p.edit()
-                        .putString(autoKey, chosen)
-                        .putString(lastGoodKey, chosen)
-                        .apply()
-                    provider.onEndpointSelectionChanged()
-                } else {
-                    // A previous URL is NOT automatically healthy after this check.
-                    // Preserve it only as history, never silently route to an unverified 404.
-                    p.edit().remove(autoKey).apply()
-                    provider.onEndpointSelectionChanged()
+                gate.withPermit {
+                    val p = prefs()
+                    val auto = key("auto", provider.name)
+                    val good = key("lastgood", provider.name)
+                    val remote = remoteEntries.filter { it.engineName == provider.name && it.enabled && it.healthy }
+                        .map { it.url }
+                    val urls = Lab193EndpointPolicy.candidates(remote, p.getString(auto, null),
+                        p.getString(good, null), provider.builtInBaseUrl).mapNotNull(::normalizeUrl)
+                    val chosen = Lab193EndpointPolicy.firstWorking(urls) { url ->
+                        if (url in remote && (provider === Altadefinizione01Provider || provider === AdaptiveCinemaProvider))
+                            return@firstWorking url
+                        val address = if (url in remote) url else {
+                            val result = probe(url)
+                            if (!result.first) return@firstWorking null
+                            normalizeUrl(result.second ?: url) ?: return@firstWorking null
+                        }
+                        address.takeIf { hasCatalogue(provider, it) }
+                    } ?: return@withPermit null
+                    if (!p.edit().putString(auto, chosen).putString(good, chosen).commit()) return@withPermit null
+                    provider.name to chosen
                 }
             }
-        }.awaitAll()
-        Unit
+        }.awaitAll().filterNotNull().toMap()
+    }
+
+    suspend fun restoreAutomatic(provider: Provider): RefreshResult = withContext(Dispatchers.IO) {
+        if (provider !is EndpointManagedProvider) return@withContext RefreshResult(
+            provider.name, false, "Questo provider non gestisce indirizzi automatici")
+        val manual = manualEndpoint(provider.name)
+        val selected = selectedOverride(provider.name)
+        val verified = mutableMapOf<String, String>()
+        refreshInternal(listOf(provider), true, verified)
+        val address = verified[provider.name]
+        if (!Lab193EndpointPolicy.canRestore(address, manual, manualEndpoint(provider.name),
+                selected, selectedOverride(provider.name)) || address == null ||
+            prefs().getString(key("auto", provider.name), null) != address)
+            return@withContext RefreshResult(provider.name, false,
+                "Nessun cambio applicato. Catalogo non verificato o selezione modificata.")
+        if (!prefs().edit().remove(key("manual", provider.name)).remove(key("selected", provider.name)).commit())
+            return@withContext RefreshResult(provider.name, false, "Salvataggio non riuscito")
+        provider.onEndpointSelectionChanged()
+        RefreshResult(provider.name, true, "Indirizzo automatico verificato: " + hostOf(address))
     }
 
     data class RefreshResult(
@@ -262,6 +299,13 @@ object ProviderEndpointRegistry {
         val originalSelection = selectedOverride(provider.name)
         try {
         // Check the exact remote source the user requested, not a different engine homepage.
+        if (managed != null && refreshRegistry) refreshIfNeeded(listOf(provider), force = true)
+        val mode = when {
+            !requestedEndpoint.isNullOrBlank() -> "Fonte selezionata"
+            manualEndpoint(provider.name) != null -> "Link manuale protetto. Per cambiarlo usa Ripristina indirizzo automatico"
+            selectedOverride(provider.name) != null -> "Fonte selezionata"
+            else -> "Indirizzo automatico"
+        }
         if (!requestedEndpoint.isNullOrBlank()) {
             if (!probe(requestedEndpoint).first) return@withContext RefreshResult(
                 provider.name, false, "Fonte selezionata non raggiungibile"
@@ -272,7 +316,6 @@ object ProviderEndpointRegistry {
             selectOriginal(provider.name)
             managed?.onEndpointSelectionChanged()
         }
-        if (managed != null && refreshRegistry) refreshIfNeeded(listOf(provider), force = true)
         if (!requestedEndpoint.isNullOrBlank()) {
             selectRemote(provider.name, requestedEndpoint)
             managed?.onEndpointSelectionChanged()
@@ -282,7 +325,7 @@ object ProviderEndpointRegistry {
         }
         val url = provider.baseUrl
         if (!probe(url).first) {
-            return@withContext RefreshResult(provider.name, false, "Indirizzo non raggiungibile; nessun endpoint verificato")
+            return@withContext RefreshResult(provider.name, false, "$mode. Indirizzo non raggiungibile")
         }
         val functional = runCatching {
             // A real search tests the provider engine, not just its HTTP homepage.
@@ -297,9 +340,9 @@ object ProviderEndpointRegistry {
         if (functional && verifyServer) {
             inspectOneFilmServer(provider)
         } else if (functional) {
-            RefreshResult(provider.name, true, "Catalogo OK, server non verificati")
+            RefreshResult(provider.name, true, "$mode · ${hostOf(url)}. Catalogo OK, server non verificati")
         } else {
-            RefreshResult(provider.name, false, "Sito raggiungibile ma ricerca non verificata: nessun risultato o timeout")
+            RefreshResult(provider.name, false, "$mode. Sito raggiungibile, catalogo non verificato")
         }
         } finally {
             if (!requestedEndpoint.isNullOrBlank()) {
@@ -392,7 +435,7 @@ object ProviderEndpointRegistry {
             .build()
 
         client.newCall(request).execute().use { response ->
-            if (!response.isSuccessful) return listOf(source)
+            if (!response.isSuccessful) throw java.io.IOException("Lista provider non disponibile")
             val body = response.body?.string().orEmpty().trim()
             if (body.isBlank()) return emptyList()
 
@@ -494,7 +537,7 @@ object ProviderEndpointRegistry {
                 val blocked = "just a moment" in content || "checking your browser" in content ||
                     "access denied" in content || "captcha" in content
                 val alive = response.code in 200..299 && !blocked
-                val finalUrl = response.request.url.let {
+                val finalUrl = if (response.priorResponse == null) normalized else response.request.url.let {
                     val defaultPort = when (it.scheme.lowercase()) {
                         "http" -> 80
                         "https" -> 443

@@ -49,7 +49,7 @@ object Altadefinizione01Provider : EndpointManagedProvider {
                 val client = clientBuilder.dns(DnsResolver.doh).build()
 
                 return Retrofit.Builder()
-                    .baseUrl(baseUrl)
+                    .baseUrl(baseUrl.trimEnd('/') + "/")
                     .addConverterFactory(JsoupConverterFactory.create())
                     .client(client)
                     .build()
@@ -117,18 +117,33 @@ object Altadefinizione01Provider : EndpointManagedProvider {
         ): okhttp3.ResponseBody
     }
 
+    // Never install the trial address in the user's active service.
+    internal suspend fun hasCatalogueAt(url: String): Boolean {
+        val trial = Altadefinizione01Service.build(url)
+        suspend fun hasCards(load: suspend () -> Document): Boolean = try {
+            kotlinx.coroutines.withTimeoutOrNull(3_500L) {
+                Lab193EndpointPolicy.hasAltadefinizioneCards(load())
+            } == true
+        } catch (cancel: kotlinx.coroutines.CancellationException) {
+            throw cancel
+        } catch (_: Exception) { false }
+        return hasCards { trial.getCinema() } || hasCards { trial.getSerieTv() }
+    }
+
     private var serviceUrl: String? = null
     private var serviceCache: Altadefinizione01Service? = null
+    @get:Synchronized
     private val service: Altadefinizione01Service
         get() {
             val currentUrl = baseUrl
             if (serviceCache == null || serviceUrl != currentUrl) {
-                serviceUrl = currentUrl
                 serviceCache = Altadefinizione01Service.build(currentUrl)
+                serviceUrl = currentUrl
             }
             return serviceCache!!
         }
 
+    @Synchronized
     override fun onEndpointSelectionChanged() {
         serviceUrl = null
         serviceCache = null

@@ -34,88 +34,93 @@ class ProvidersViewModel : ViewModel() {
         _state.emit(State.Loading)
 
         try {
-            val remoteEntries = ProviderEndpointRegistry.refreshIfNeeded(Provider.providers.keys)
-            val isFavoritesFilter = language == "favorites"
-            val favorites = UserPreferences.favoriteProviders
+            fun render(remoteEntries: List<ProviderEndpointRegistry.RemoteEntry>): State.SuccessLoading {
+                val isFavoritesFilter = language == "favorites"
+                val favorites = UserPreferences.favoriteProviders
 
-            val providers = Provider.providers.keys
-                .filter {
-                    if (isFavoritesFilter) {
-                        favorites.contains(it.name)
-                    } else {
-                        language == null || it.language == language
-                    }
-                }
-                .sortedBy { it.name }
-                .toMutableList()
-
-            if (language == null || isFavoritesFilter) {
-                val availableLanguages = Provider.providers.keys.map { it.language }.distinct()
-                availableLanguages.forEach { lang ->
-                    if (lang != "pl") {
-                        val tmdbName = "TMDb (${getLanguageDisplayName(lang)})"
-                        if (!isFavoritesFilter || favorites.contains(tmdbName)) {
-                            providers.add(TmdbProvider(lang))
+                val providers = Provider.providers.keys
+                    .filter {
+                        if (isFavoritesFilter) {
+                            favorites.contains(it.name)
+                        } else {
+                            language == null || it.language == language
                         }
                     }
-                }
-            } else if (language != "pl") {
-                providers.add(TmdbProvider(language))
-            }
+                    .sortedBy { it.name }
+                    .toMutableList()
 
-            val originalModels = providers.map {
-                val name = if (it is TmdbProvider) {
-                    "TMDb (${getLanguageDisplayName(it.language)})"
-                } else {
-                    it.name
+                if (language == null || isFavoritesFilter) {
+                    val availableLanguages = Provider.providers.keys.map { it.language }.distinct()
+                    availableLanguages.forEach { lang ->
+                        if (lang != "pl") {
+                            val tmdbName = "TMDb (${getLanguageDisplayName(lang)})"
+                            if (!isFavoritesFilter || favorites.contains(tmdbName)) {
+                                providers.add(TmdbProvider(lang))
+                            }
+                        }
+                    }
+                } else if (language != "pl") {
+                    providers.add(TmdbProvider(language))
                 }
-                ModelProvider(
-                    name = name,
-                    logo = it.logo,
-                    language = it.language,
-                    provider = it,
-                    isFavorite = favorites.contains(name),
-                    origin = ModelProvider.Origin.ORIGINAL,
-                )
-            }.sortedWith(
-                compareBy<ModelProvider> { it.provider is TmdbProvider }
-                    .thenBy { it.name.lowercase(Locale.ROOT) }
-            )
 
-            val remoteModels = remoteEntries
-                .filter { entry ->
-                    !isFavoritesFilter && (language == null || entry.language == language)
-                }
-                .mapNotNull { entry ->
-                    val engine = Provider.providers.keys.firstOrNull { it.name == entry.engineName }
-                        ?: return@mapNotNull null
+                val originalModels = providers.map {
+                    val name = if (it is TmdbProvider) {
+                        "TMDb (${getLanguageDisplayName(it.language)})"
+                    } else {
+                        it.name
+                    }
                     ModelProvider(
-                        name = if (entry.healthy) entry.displayName else "${entry.displayName} · non disponibile",
-                        logo = entry.logo ?: engine.logo,
-                        language = entry.language,
-                        provider = engine,
-                        origin = ModelProvider.Origin.PASTEBIN,
-                        endpointOverride = entry.url,
-                        endpointHealthy = entry.healthy,
+                        name = name,
+                        logo = it.logo,
+                        language = it.language,
+                        provider = it,
+                        isFavorite = favorites.contains(name),
+                        origin = ModelProvider.Origin.ORIGINAL,
                     )
-                }
-                .sortedBy { it.name.lowercase(Locale.ROOT) }
+                }.sortedWith(
+                    compareBy<ModelProvider> { it.provider is TmdbProvider }
+                        .thenBy { it.name.lowercase(Locale.ROOT) }
+                )
 
-            val items = buildList<AppAdapter.Item> {
-                if (originalModels.isNotEmpty()) {
-                    add(ProviderSectionHeader("Provider originali"))
-                    addAll(originalModels)
+                val remoteModels = remoteEntries
+                    .filter { entry ->
+                        !isFavoritesFilter && (language == null || entry.language == language)
+                    }
+                    .mapNotNull { entry ->
+                        val engine = Provider.providers.keys.firstOrNull { it.name == entry.engineName }
+                            ?: return@mapNotNull null
+                        ModelProvider(
+                            name = if (entry.healthy) entry.displayName else "${entry.displayName} · non disponibile",
+                            logo = entry.logo ?: engine.logo,
+                            language = entry.language,
+                            provider = engine,
+                            origin = ModelProvider.Origin.PASTEBIN,
+                            endpointOverride = entry.url,
+                            endpointHealthy = entry.healthy,
+                        )
+                    }
+                    .sortedBy { it.name.lowercase(Locale.ROOT) }
+
+                val items = buildList<AppAdapter.Item> {
+                    if (originalModels.isNotEmpty()) {
+                        add(ProviderSectionHeader("Provider originali"))
+                        addAll(originalModels)
+                    }
+                    if (remoteModels.isNotEmpty()) {
+                        add(ProviderSectionHeader("Provider Pastebin"))
+                        addAll(remoteModels)
+                    }
                 }
-                if (remoteModels.isNotEmpty()) {
-                    add(ProviderSectionHeader("Provider Pastebin"))
-                    addAll(remoteModels)
-                }
+
+                return State.SuccessLoading(items)
             }
-
-            _state.emit(State.SuccessLoading(items))
+            val cached = ProviderEndpointRegistry.cachedRemoteEntries()
+            _state.emit(render(cached))
+            val fresh = ProviderEndpointRegistry.refreshIfNeeded(Provider.providers.keys)
+            if (fresh != cached) _state.emit(render(fresh))
         } catch (e: Exception) {
             Log.e("ProvidersViewModel", "getProviders: ", e)
-            _state.emit(State.FailedLoading(e))
+            if (_state.value !is State.SuccessLoading) _state.emit(State.FailedLoading(e))
         }
     }
 
