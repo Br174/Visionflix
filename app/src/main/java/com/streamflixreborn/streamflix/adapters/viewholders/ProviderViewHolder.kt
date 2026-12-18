@@ -316,6 +316,9 @@ class ProviderViewHolder(
             return
         }
         val logo = provider.logo.takeIf { it.isNotEmpty() }
+        val root = provider.endpointOverride ?: provider.provider.baseUrl
+        val icon = runCatching { java.net.URI(root).resolve("/favicon.ico").toString() }.getOrNull()
+            ?.takeIf { com.streamflixreborn.streamflix.providers.AdaptiveSourceRules.isPublicHttpUrl(it) }
         val isSvg = logo?.substringBefore("?")?.endsWith(".svg", ignoreCase = true) == true
 
         if (isSvg) {
@@ -328,8 +331,8 @@ class ProviderViewHolder(
         } else {
             imageView.setLayerType(View.LAYER_TYPE_NONE, null)
             Glide.with(context)
-                .load(logo ?: R.drawable.ic_provider_default_logo)
-                .error(R.drawable.ic_provider_default_logo)
+                .load(logo ?: icon ?: R.drawable.ic_provider_default_logo)
+                .error(Glide.with(context).load(icon).fitCenter().error(R.drawable.ic_provider_default_logo))
                 .fitCenter()
                 .transition(DrawableTransitionOptions.withCrossFade())
                 .into(imageView)

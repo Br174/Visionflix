@@ -131,7 +131,13 @@ object WebSourceFallback {
         var lastError: Throwable? = null
         for (server in servers) {
             val video = runCatching {
-                withTimeoutOrNull(15_000L) { provider.getVideo(server) }
+                withTimeoutOrNull(15_000L) {
+                    val candidate = provider.getVideo(server)
+                    if (videoType is Video.Type.Movie &&
+                        com.streamflixreborn.streamflix.fragments.player.ItalianMoviePlayback.enabled(com.streamflixreborn.streamflix.StreamFlixApp.instance))
+                        com.streamflixreborn.streamflix.utils.AudioLanguageGuard.requireCompatibleAudio(candidate,"it")
+                    candidate
+                }
                     ?: throw Exception("Timeout server ${server.name}")
             }.onFailure { lastError = it }.getOrNull()
 
@@ -153,7 +159,7 @@ object WebSourceFallback {
         val entries = ProviderEndpointRegistry.refreshIfNeeded(Provider.providers.keys)
         val result = linkedMapOf<String, Provider>()
 
-        entries.forEach { entry ->
+        entries.filter { it.enabled && it.healthy && (it.engineName != AdaptiveCinemaProvider.name || AdaptiveCinemaProvider.ready(it.url)) }.forEach { entry ->
             val provider = Provider.providers.keys.firstOrNull { it.name == entry.engineName }
                 ?: return@forEach
             if (provider is IptvProvider || provider is TmdbProvider) return@forEach
@@ -162,6 +168,9 @@ object WebSourceFallback {
             result.putIfAbsent(provider.name, provider)
         }
 
+        if (targetLanguage == "it") Provider.providers.keys.filterIsInstance<EndpointManagedProvider>()
+            .filter { it.language == "it" && it !== AdaptiveCinemaProvider && it.name != excludeProviderName }
+            .forEach { result.putIfAbsent(it.name,it) }
         return result.values.toList()
     }
 
@@ -197,11 +206,12 @@ object WebSourceFallback {
                 }
                 val normalized = normalizeTitle(title)
                 val score = when {
+                    normalized.isBlank() || targetNormalized.isBlank() -> 0
+                    targetYear != null && year != null && kotlin.math.abs(year-targetYear)>1 -> 0
                     normalized == targetNormalized && targetYear != null && year == targetYear -> 100
                     normalized == targetNormalized -> 90
                     targetYear != null && year == targetYear &&
                         (normalized.contains(targetNormalized) || targetNormalized.contains(normalized)) -> 75
-                    normalized.contains(targetNormalized) || targetNormalized.contains(normalized) -> 60
                     else -> 0
                 }
                 item to score

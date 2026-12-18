@@ -11,6 +11,7 @@ import com.streamflixreborn.streamflix.providers.AdvancedSearchFilters
 import com.streamflixreborn.streamflix.utils.Lab186AudioEvidencePolicy
 
 internal class ItalianMoviePlayback : Player.Listener {
+    var onUnavailable: (() -> Boolean)? = null
     private var context: Context? = null
     private var active = false
     private var attempted = false
@@ -66,6 +67,7 @@ internal class ItalianMoviePlayback : Player.Listener {
         }
         player.pause()
         player.stop()
+        if (onUnavailable?.invoke() == true) return
         context?.let { Toast.makeText(it,"Audio italiano non confermato. Provi un altro server.",Toast.LENGTH_LONG).show() }
     }
 

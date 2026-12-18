@@ -43,14 +43,19 @@ object AdaptiveCinemaProvider : EndpointManagedProvider {
     private fun publicUrl(raw: String): Boolean = AdaptiveSourceRules.isPublicHttpUrl(raw)
 
 
+    private val verified = java.util.concurrent.ConcurrentHashMap<String,Long>()
+    internal fun ready(url: String) = (verified[url.trimEnd('/')] ?: 0L) > System.currentTimeMillis()
+    internal fun available() = verified.values.any { it > System.currentTimeMillis() }
+    internal fun manualReady() = ProviderEndpointRegistry.manualEndpoint(name)?.let { ready(it) } == true
+
     private suspend fun activeSites(): List<String> {
-        val entries = ProviderEndpointRegistry.refreshIfNeeded(Provider.providers.keys)
         val selected = ProviderEndpointRegistry.diagnosticAddress(name) ?: ProviderEndpointRegistry.selectedOverride(name)
-        if (selected != null) return listOf(selected).filter(::publicUrl)
+        if (selected != null && (ready(selected) || ProviderEndpointRegistry.diagnosticAddress(name) != null)) return listOf(selected).filter(::publicUrl)
         val manual = ProviderEndpointRegistry.manualEndpoint(name)
-        if (manual != null) return listOf(manual).filter(::publicUrl)
+        if (manual != null) return if (ready(manual) || recognizesSite(manual)) listOf(manual) else emptyList()
+        val entries = ProviderEndpointRegistry.refreshIfNeeded(Provider.providers.keys)
         return entries.asSequence()
-            .filter { it.engineName == name && it.healthy }
+            .filter { it.engineName == name && it.healthy && ready(it.url) }
             .map { it.url }
             .filter(::publicUrl)
             .distinct()
@@ -84,9 +89,26 @@ object AdaptiveCinemaProvider : EndpointManagedProvider {
 
     /** A homepage returning HTTP 200 is not enough: require a usable media catalogue. */
     suspend fun recognizesSite(site: String): Boolean {
-        val doc = page(site) ?: return false
-        return cards(doc).isNotEmpty() ||
-            doc.selectFirst("video[src], video source[src]") != null
+        if (Lab200Sources.nonHtml(site)) return false
+        val key = site.trimEnd('/')
+        val good = withTimeoutOrNull(12000L) {
+            val doc = page(site) ?: return@withTimeoutOrNull false
+            val items = cards(doc)
+            if (items.size < 2) return@withTimeoutOrNull false
+            items.take(3).any { movie ->
+                val detail = page(movie.id) ?: return@any false
+                AdaptiveMediaLinks.fromDocument(detail).any check@{ link ->
+                    try {
+                        val video = if (link.kind == AdaptiveMediaLinks.Kind.DIRECT) Video(source=link.url)
+                            else Extractor.extract(link.url,Video.Server(link.url,"Player",link.url))
+                        withContext(Dispatchers.IO) { Lab200Sources.media(video) }
+                    } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+                      catch (_: Exception) { false }
+                }
+            }
+        } == true
+        if (good) verified[key] = System.currentTimeMillis()+660000L else verified.remove(key)
+        return good
     }
 
     private val nextPages = java.util.concurrent.ConcurrentHashMap<String, String>()

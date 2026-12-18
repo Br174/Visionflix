@@ -1,6 +1,14 @@
 package com.streamflixreborn.streamflix.adapters.viewholders
 
 import android.os.Handler
+import androidx.lifecycle.findViewTreeLifecycleOwner
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.Dispatchers
+import com.streamflixreborn.streamflix.providers.Lab195Catalogue
+import com.streamflixreborn.streamflix.providers.Lab200Library
+import com.streamflixreborn.streamflix.utils.ParentalControlUtils
 import android.os.Looper
 import android.view.KeyEvent
 import android.view.View
@@ -56,6 +64,57 @@ class CategoryViewHolder(
             else -> null
         }
 
+    private var archiveScroll: RecyclerView.OnScrollListener? = null
+    private var archiveJob: kotlinx.coroutines.Job? = null
+
+    private fun followArchive(row: RecyclerView, mobile: Boolean) {
+        archiveJob?.cancel()
+        archiveScroll?.let { row.removeOnScrollListener(it) }
+        archiveScroll = null
+        val film = category.name == "Archivio film"
+        if (!film && category.name != "Archivio serie TV") return
+        val owner = category
+        val source = UserPreferences.currentProvider ?: return
+        val cards = owner.list.toMutableList()
+        var page = 1
+        var more = true
+        val listener = object: RecyclerView.OnScrollListener() {
+            override fun onScrolled(rv: RecyclerView, dx: Int, dy: Int) {
+                if (!more || owner !== category || archiveJob?.isActive == true || rv.childCount == 0) return
+                val last = (0 until rv.childCount).maxOf { rv.getChildAdapterPosition(rv.getChildAt(it)) }
+                if (last < cards.size-4) return
+                val scope = rv.findViewTreeLifecycleOwner()?.lifecycleScope ?: return
+                archiveJob = scope.launch {
+                    try {
+                        val batch = withContext(Dispatchers.IO) {
+                            Lab195Catalogue.next<AppAdapter.Item>(page,cards.mapTo(hashSetOf()) { Lab200Library.key(it) },
+                                { Lab200Library.key(it) }, { ParentalControlUtils.filterItems(it) }) { number ->
+                                if (film) source.getMovies(number) else source.getTvShows(number)
+                            }
+                        }
+                        if (owner !== category || source.name != UserPreferences.currentProvider?.name) return@launch
+                        page = batch.page
+                        more = batch.more
+                        batch.additions.forEach { show ->
+                            when(show) {
+                                is Movie -> show.itemType = if (mobile) AppAdapter.Type.MOVIE_MOBILE_ITEM else AppAdapter.Type.MOVIE_TV_ITEM
+                                is TvShow -> show.itemType = if (mobile) AppAdapter.Type.TV_SHOW_MOBILE_ITEM else AppAdapter.Type.TV_SHOW_TV_ITEM
+                            }
+                        }
+                        cards.addAll(batch.additions)
+                        if (batch.additions.isNotEmpty()) rv.post {
+                            if (category === owner) (rv.adapter as? AppAdapter)?.submitList(cards.toList())
+                        }
+                    } catch (cancel: kotlinx.coroutines.CancellationException) { throw cancel }
+                    catch (e: Exception) { android.util.Log.w("HomeArchive","Pagina non disponibile",e) }
+                }
+            }
+        }
+        archiveScroll = listener
+        row.addOnScrollListener(listener)
+        row.post { if (archiveScroll === listener) listener.onScrolled(row,0,0) }
+    }
+
     fun bind(
         category: Category,
         onMovieClick: ((Movie) -> Unit)? = null,
@@ -91,6 +150,7 @@ class CategoryViewHolder(
                 this.onTvShowLongClickListener = onTvShowLongClick
                 submitList(category.list)
             }
+            followArchive(binding.rvCategory,true)
             if (itemDecorationCount == 0) {
                 addItemDecoration(SpacingItemDecoration(category.itemSpacing))
             }
@@ -116,6 +176,7 @@ class CategoryViewHolder(
                 this.onTvShowLongClickListener = onTvShowLongClick
                 submitList(category.list)
             }
+            followArchive(binding.hgvCategory,false)
             setItemSpacing(category.itemSpacing)
 
             isFocusable = true

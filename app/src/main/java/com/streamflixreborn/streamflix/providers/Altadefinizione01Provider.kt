@@ -241,6 +241,8 @@ object Altadefinizione01Provider : EndpointManagedProvider {
                 .select(".widget-title:matches(^Categorie in Altadefinizione$)")
                 .firstOrNull()?.parent()
                 ?.select("#wtab1 .kategori_list li > a[href]") ?: emptyList()
+            val modern = Lab200Library.genreLinks(home,baseUrl)
+            if (modern.isNotEmpty()) return modern
             return genreLinks.mapNotNull { a ->
                 val href = a.attr("href").trim()
                 val text = a.text().trim()
@@ -566,6 +568,9 @@ object Altadefinizione01Provider : EndpointManagedProvider {
 
         val name = ""
 
+        val root = baseUrl.trimEnd('/')
+        val current = Lab195Catalogue.read(doc,root,false) + Lab195Catalogue.read(doc,root,true)
+        if (current.isNotEmpty()) return Genre(id,"",current.mapNotNull { it.asItem() as? com.streamflixreborn.streamflix.models.Show })
         val shows = doc.select("#dle-content .boxgrid.caption")
             .mapNotNull { el -> parseGridItem(el) as? com.streamflixreborn.streamflix.models.Show }
 

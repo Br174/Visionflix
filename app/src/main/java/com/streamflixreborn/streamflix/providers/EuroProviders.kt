@@ -268,6 +268,10 @@ internal abstract class EuroBase(
         require(AdaptiveSourceRules.isPublicHttpUrl(server.src))
         return if (server.id.startsWith("adaptive-")) AdaptiveCinemaProvider.getVideo(server) else Extractor.extract(server.src,server)
     }
-    override suspend fun getGenre(id: String,page: Int) = Genre(id,"")
+    override suspend fun getGenre(id: String,page: Int): Genre {
+        if (id != "euro:archive") return Genre(id,"")
+        val rows = alternate(page).map { TvShow(id=it.url,title=it.title,poster=it.image,providerName=name) }
+        return Genre(id,"Archivio serie TV",rows)
+    }
     override suspend fun getPeople(id: String,page: Int) = People(id,"")
 }

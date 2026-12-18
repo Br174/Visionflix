@@ -23,6 +23,10 @@ class GenreViewHolder(
 
     fun bind(genre: Genre) {
         this.genre = genre
+        val layout = (itemView.parent as? RecyclerView)?.layoutManager
+        if (layout?.canScrollHorizontally() == true) {
+            itemView.layoutParams.width = (166 * context.resources.displayMetrics.density).toInt()
+        }
 
         when (_binding) {
             is ItemGenreGridMobileBinding -> displayGridMobileItem(_binding)
@@ -34,7 +38,7 @@ class GenreViewHolder(
     private fun displayGridMobileItem(binding: ItemGenreGridMobileBinding) {
         binding.root.apply {
             val colors = context.resources.getIntArray(R.array.genres)
-            (background as? GradientDrawable)?.setColor(colors[bindingAdapterPosition % colors.size])
+            (background as? GradientDrawable)?.setColor(colors[bindingAdapterPosition.coerceAtLeast(0) % colors.size])
 
             setOnClickListener {
                 val args = Bundle().apply {
@@ -51,7 +55,7 @@ class GenreViewHolder(
     private fun displayGridTvItem(binding: ItemGenreGridTvBinding) {
         binding.root.apply {
             val colors = context.resources.getIntArray(R.array.genres)
-            (background as? GradientDrawable)?.setColor(colors[bindingAdapterPosition % colors.size])
+            (background as? GradientDrawable)?.setColor(colors[bindingAdapterPosition.coerceAtLeast(0) % colors.size])
 
             setOnClickListener {
                 val args = Bundle().apply {

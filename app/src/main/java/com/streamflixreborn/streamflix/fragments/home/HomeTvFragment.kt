@@ -246,6 +246,7 @@ class HomeTvFragment : Fragment() {
                         category.list.forEach { show ->
                             when (show) {
                                 is Episode -> show.itemType = AppAdapter.Type.EPISODE_TV_ITEM
+                                is com.streamflixreborn.streamflix.models.Genre -> show.itemType = AppAdapter.Type.GENRE_GRID_TV_ITEM
                                 is Movie -> show.itemType = AppAdapter.Type.MOVIE_TV_ITEM
                                 is TvShow -> show.itemType = AppAdapter.Type.TV_SHOW_TV_ITEM
                             }

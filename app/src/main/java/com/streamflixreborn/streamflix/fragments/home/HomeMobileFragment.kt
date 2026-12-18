@@ -198,6 +198,7 @@ class HomeMobileFragment : Fragment() {
                         category.list.onEach { show ->
                             when (show) {
                                 is Episode -> show.itemType = AppAdapter.Type.EPISODE_MOBILE_ITEM
+                                is com.streamflixreborn.streamflix.models.Genre -> show.itemType = AppAdapter.Type.GENRE_GRID_MOBILE_ITEM
                                 is Movie -> show.itemType = AppAdapter.Type.MOVIE_MOBILE_ITEM
                                 is TvShow -> show.itemType = AppAdapter.Type.TV_SHOW_MOBILE_ITEM
                             }

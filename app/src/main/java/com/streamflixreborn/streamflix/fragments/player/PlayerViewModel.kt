@@ -1,6 +1,7 @@
 package com.streamflixreborn.streamflix.fragments.player
 
 import android.net.Uri
+import com.streamflixreborn.streamflix.providers.Lab200Sources
 import android.os.Bundle
 import android.util.Log
 import androidx.lifecycle.ViewModel
@@ -125,7 +126,9 @@ class PlayerViewModel(
                 .getOrDefault(emptyList())
         }
 
-        val servers = (primaryServers + fallbackServers).distinctBy { it.id }
+        val addons = if (provider !is IptvProvider && provider.language.startsWith("it",true) && primaryServers.isEmpty())
+            Lab200Sources.servers(videoType) else emptyList()
+        val servers = (primaryServers + addons + fallbackServers).distinctBy { it.id to it.src }
         if (servers.isEmpty()) {
             _state.emit(
                 State.FailedLoadingServers(
@@ -149,7 +152,7 @@ class PlayerViewModel(
         _state.emit(State.LoadingVideo(server))
         try {
             val provider = UserPreferences.currentProvider ?: throw Exception("Provider non disponibile")
-            val video = if (WebSourceFallback.isFallbackPlaceholder(server)) {
+            val video = if (server.id.startsWith("vv-addon:")) Video(source=server.src) else if (WebSourceFallback.isFallbackPlaceholder(server)) {
                 val type = lastVideoType ?: throw Exception("Contenuto non disponibile per il fallback")
                 WebSourceFallback.resolveFallbackVideo(server, type)
             } else {

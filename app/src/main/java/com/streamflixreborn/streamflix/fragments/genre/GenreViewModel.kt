@@ -1,6 +1,11 @@
 package com.streamflixreborn.streamflix.fragments.genre
 
 import android.util.Log
+import com.streamflixreborn.streamflix.providers.Lab195Catalogue
+import com.streamflixreborn.streamflix.providers.Lab200Library
+import com.streamflixreborn.streamflix.models.Show
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.streamflixreborn.streamflix.database.AppDatabase
@@ -22,6 +27,7 @@ import kotlinx.coroutines.launch
 
 class GenreViewModel(private val id: String, database: AppDatabase) : ViewModel() {
 
+    private val gate = Mutex()
     private val _state = MutableStateFlow<State>(State.Loading)
     
     init {
@@ -43,7 +49,7 @@ class GenreViewModel(private val id: String, database: AppDatabase) : ViewModel(
                     if (movies.isEmpty()) {
                         emit(emptyList())
                     } else {
-                        emitAll(database.movieDao().getByIds(movies.map { it.id }))
+                        emitAll(Lab195Catalogue.rows(movies.map { it.id }) { ids -> database.movieDao().getByIds(ids) })
                     }
                 }
                 else -> emit(emptyList<Movie>())
@@ -57,7 +63,7 @@ class GenreViewModel(private val id: String, database: AppDatabase) : ViewModel(
                     if (tvShows.isEmpty()) {
                         emit(emptyList())
                     } else {
-                        emitAll(database.tvShowDao().getByIds(tvShows.map { it.id }))
+                        emitAll(Lab195Catalogue.rows(tvShows.map { it.id }) { ids -> database.tvShowDao().getByIds(ids) })
                     }
                 }
                 else -> emit(emptyList<TvShow>())
@@ -105,49 +111,31 @@ class GenreViewModel(private val id: String, database: AppDatabase) : ViewModel(
 
 
     fun getGenre(id: String) = viewModelScope.launch(Dispatchers.IO) {
-        _state.emit(State.Loading)
-
-        try {
-            val genre = UserPreferences.currentProvider!!.getGenre(id).let {
-                it.copy(shows = ParentalControlUtils.filterShows(it.shows))
-            }
-
-            page = 1
-
-            _state.emit(State.SuccessLoading(genre, true))
-        } catch (e: Exception) {
-            Log.e("GenreViewModel", "getGenre: ", e)
-            _state.emit(State.FailedLoading(e))
-        }
+        gate.withLock { advance(id,null) }
     }
-
     fun loadMoreGenreShows() = viewModelScope.launch(Dispatchers.IO) {
-        val currentState = _state.value
-        if (currentState is State.SuccessLoading) {
-            _state.emit(State.LoadingMore)
-
-            try {
-                val genre = UserPreferences.currentProvider!!.getGenre(id, page + 1).let {
-                    it.copy(shows = ParentalControlUtils.filterShows(it.shows))
-                }
-
-                page += 1
-
-                _state.emit(
-                    State.SuccessLoading(
-                        genre = Genre(
-                            id = genre.id,
-                            name = genre.name,
-
-                            shows = currentState.genre.shows + genre.shows,
-                        ),
-                        hasMore = genre.shows.isNotEmpty(),
-                    )
-                )
-            } catch (e: Exception) {
-                Log.e("GenreViewModel", "loadMoreGenreShows: ", e)
-                _state.emit(State.FailedLoading(e))
+        if (!gate.tryLock()) return@launch
+        try {
+            val prior = _state.value as? State.SuccessLoading ?: return@launch
+            if (prior.hasMore) advance(id,prior)
+        } finally { gate.unlock() }
+    }
+    private suspend fun advance(id: String, prior: State.SuccessLoading?) {
+        _state.emit(if (prior == null) State.Loading else State.LoadingMore)
+        try {
+            val provider = requireNotNull(UserPreferences.currentProvider)
+            val previous = prior?.genre?.shows.orEmpty()
+            var title = prior?.genre?.name.orEmpty()
+            val batch = Lab195Catalogue.next<Show>(if (prior == null) 0 else page,
+                previous.mapTo(hashSetOf()) { Lab200Library.key(it) },
+                { Lab200Library.key(it) }, { ParentalControlUtils.filterShows(it) }) { index ->
+                val row = Lab200Library.genre(provider,id,index)
+                if (row.name.isNotBlank()) title = row.name
+                row.shows
             }
-        }
+            page = batch.page
+            _state.emit(State.SuccessLoading(Genre(id,title,previous+batch.additions),batch.more))
+        } catch (cancel: kotlinx.coroutines.CancellationException) { throw cancel }
+        catch (e: Exception) { _state.emit(prior ?: State.FailedLoading(e)) }
     }
 }

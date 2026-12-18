@@ -246,6 +246,8 @@ object GuardaSerieProvider : EndpointManagedProvider {
         if (query.isBlank()) {
             if (page > 1) return emptyList()
             val doc = getDocument(baseUrl)
+            val menu = Lab200Library.genreLinks(doc,baseUrl)
+            if (menu.isNotEmpty()) return menu
             return doc.select("li.menu-item:has(> a:matchesOwn(^Genere$)) ul.sub-menu li a[href]")
                 .mapNotNull { a: Element ->
                     val href = a.attr("href").trim()

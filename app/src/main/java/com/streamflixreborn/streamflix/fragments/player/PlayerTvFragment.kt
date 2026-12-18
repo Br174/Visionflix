@@ -151,7 +151,15 @@ class PlayerTvFragment : Fragment() {
     private val viewModel by viewModelsFactory { PlayerViewModel(args.videoType, args.id) }
 
     private lateinit var player: ExoPlayer
-    private val italianMoviePlayback = ItalianMoviePlayback()
+    private val triedServers = mutableSetOf<Video.Server>()
+    private fun nextUntried(failed: Video.Server?): Video.Server? =
+        com.streamflixreborn.streamflix.providers.Lab200Sources.next(servers,failed,triedServers)
+    private val italianMoviePlayback = ItalianMoviePlayback().also { guard ->
+        guard.onUnavailable = {
+            val next = nextUntried(currentServer)
+            if (next != null && isAdded) { viewModel.getVideo(next); true } else false
+        }
+    }
     private lateinit var httpDataSource: HttpDataSource.Factory
     private lateinit var dataSourceFactory: DataSource.Factory
     private lateinit var mediaSession: MediaSession
@@ -302,6 +310,7 @@ class PlayerTvFragment : Fragment() {
                     PlayerViewModel.State.LoadingServers -> {}
                     is PlayerViewModel.State.SuccessLoadingServers -> {
                         servers = state.servers
+                        triedServers.clear()
 
                         val sToServer = servers.firstOrNull {
                             isSerienStreamBypassUrl(it.id)
@@ -376,7 +385,7 @@ class PlayerTvFragment : Fragment() {
                                 )
                                 else getString(R.string.player_retry_later_message)
                             } else {
-                                "No servers found for this content."
+                                "Nessun server disponibile per questo titolo."
                             }
                             Toast.makeText(requireContext(), message, Toast.LENGTH_LONG).show()
                             findNavController().navigateUp()
@@ -411,6 +420,7 @@ class PlayerTvFragment : Fragment() {
                         }
 
                         is PlayerViewModel.State.LoadingVideo -> {
+                        triedServers.add(state.server)
                             player.setMediaItem(
                                 MediaItem.Builder()
                                     .setUri("".toUri())
@@ -430,7 +440,8 @@ class PlayerTvFragment : Fragment() {
                         }
 
                         is PlayerViewModel.State.FailedLoadingVideo -> {
-                            val nextServer = servers.getOrNull(servers.indexOf(state.server) + 1)
+                        triedServers.add(state.server)
+                            val nextServer = nextUntried(state.server)
                             if (nextServer != null) {
                                 viewModel.getVideo(nextServer)
                             } else {
@@ -456,7 +467,7 @@ class PlayerTvFragment : Fragment() {
                                     )
                                     else getString(R.string.player_retry_later_message)
                                 } else {
-                                    "All servers failed to load the video."
+                                    "$providerName · Nessun video disponibile dopo ${triedServers.size} tentativi. Controlla la fonte o riprova più tardi."
                                 }
 
                                 Toast.makeText(
@@ -1066,6 +1077,7 @@ class PlayerTvFragment : Fragment() {
             resumePositionAfterRecovery = null
             currentVideo = video
             currentServer = server
+        triedServers.add(server)
             updatePlayerHeader()
             val extraBuffering = PlayerSettingsView.Settings.ExtraBuffering.isEnabled
             val softwareDecoder = PlayerSettingsView.Settings.SoftwareDecoder.isEnabled
@@ -1317,7 +1329,7 @@ class PlayerTvFragment : Fragment() {
                     player.playWhenReady = false
                     if (lastForeignAudioSourceRejected == source) return
                     lastForeignAudioSourceRejected = source
-                    val nextServer = servers.getOrNull(servers.indexOf(currentServer) + 1)
+                    val nextServer = nextUntried(currentServer)
                     if (nextServer != null) {
                         resumePositionAfterRecovery = player.currentPosition.coerceAtLeast(0L)
                         Log.w("PlayerTvFragment",
@@ -1463,7 +1475,7 @@ class PlayerTvFragment : Fragment() {
                     Log.e("PlayerTvFragment", "onPlayerError: ", error)
 
                     cancelBufferingWatch()
-                    val nextServer = servers.getOrNull(servers.indexOf(currentServer) + 1)
+                    val nextServer = nextUntried(currentServer)
                     if (nextServer != null) {
                         resumePositionAfterRecovery = player.currentPosition.coerceAtLeast(0L)
                         Log.i("PlayerTvFragment", "Playback failed, trying next server: ${nextServer.name}")
@@ -1538,7 +1550,7 @@ class PlayerTvFragment : Fragment() {
                 if (Lab166TvPlaybackRecoveryPolicy.mayResetRecoveryAfterProgress(
                         currentPosition, lastRecoveryPositionMs
                     )) bufferingRecoveryAttempts = 0
-                val nextServer = servers.getOrNull(servers.indexOf(currentServer) + 1)
+                val nextServer = nextUntried(currentServer)
                 val next = Lab166TvPlaybackRecoveryPolicy.actionForBuffering(
                     buffering = true,
                     playWhenReady = player.playWhenReady,

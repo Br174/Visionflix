@@ -115,4 +115,34 @@ class Lab194WebFeedTest {
         assertEquals("ABC",card.title)
         assertEquals("https://eurostreamings.digital/abc.jpg",card.image)
     }
+
+    @Test fun nonCatalogueInputsStayOutOfAdaptive() {
+        for (host in listOf("1337x.to","rargb.to","toastflix.stremio-italia.eu","icv-api.vercel.app","i5hs.k9vo.com"))
+            assertTrue(Lab200Sources.nonHtml("https://"+host))
+        assertFalse(Lab200Sources.nonHtml("https://streamingunity.day"))
+    }
+    @Test fun onlyCompatibleManifestCanSupplyVideo() {
+        assertTrue(Lab200Sources.declares("""{"types":["movie"],"resources":["stream"]}""","movie"))
+        assertFalse(Lab200Sources.declares("""{"types":["movie"],"resources":["catalog"]}""","movie"))
+        assertFalse(Lab200Sources.declares("<html>advert</html>","movie"))
+        assertEquals(listOf("https://media.example/video.m3u8"),Lab200Sources.direct("""{"streams":[{"url":"https://media.example/video.m3u8"},{"url":"https://localhost/a.mp4"},{"url":"https://media.example/page"}]}"""))
+    }
+    @Test fun lastPreferredServerStillTriesEarlierOnes() {
+        assertEquals("a",Lab200Sources.next(listOf("a","b","c"),"c",setOf("c")))
+        assertEquals("b",Lab200Sources.next(listOf("a","b","c"),"a",setOf("a","c")))
+        assertNull(Lab200Sources.next(listOf("a","b"),"a",setOf("a","b")))
+    }
+    @Test fun menuKeepsDistinctGenresAndSupportedArchives() {
+        val category = com.streamflixreborn.streamflix.models.Genre("action","Azione")
+        val menu = Lab200Library.menu(false,true,listOf(category,category))
+        assertEquals(listOf("vv:catalog:series","action"),menu.map { it.id })
+    }
+    @Test fun localGenreLinksDoNotIncludeExternalAds() {
+        val doc = org.jsoup.Jsoup.parse("""<a href="/azione">Azione</a><a href="https://ads.example/azione">Altro</a>""","https://catalog.example/")
+        assertEquals("Azione",Lab200Library.genreLinks(doc,"https://catalog.example").single().name)
+    }
+    @Test fun posterOrHtmlCannotCountAsVideo() {
+        assertFalse(Lab200Sources.sample("<html>film</html>".toByteArray()))
+        assertTrue(Lab200Sources.sample("#EXTM3U".toByteArray()))
+    }
 }

@@ -258,7 +258,7 @@ class SearchViewModel(database: AppDatabase, availabilityContext: Context? = nul
         if (availabilityMaintenance?.isActive == true) return
         val generation = ++maintenanceGeneration
         availabilityMaintenance = viewModelScope.launch(Dispatchers.IO) {
-            val providers = Provider.providers.keys.filter {
+            val providers = Provider.providers.keys.filter { it !== com.streamflixreborn.streamflix.providers.AdaptiveCinemaProvider || com.streamflixreborn.streamflix.providers.AdaptiveCinemaProvider.available() }.filter {
                 it.language == language && it !is IptvProvider && it !is TmdbProvider
             }.associateBy { it.name }
             val keys = providers.map { (name, engine) ->
@@ -1826,7 +1826,7 @@ class SearchViewModel(database: AppDatabase, availabilityContext: Context? = nul
         val generation = ++activeGlobalGeneration
         globalEmptyPages = 0
 
-        val italianProviders = Provider.providers.keys.filter {
+        val italianProviders = Provider.providers.keys.filter { it !== com.streamflixreborn.streamflix.providers.AdaptiveCinemaProvider || com.streamflixreborn.streamflix.providers.AdaptiveCinemaProvider.available() }.filter {
             it.language.equals("it", ignoreCase = true) &&
                 it !is TmdbProvider && it !is IptvProvider
         }

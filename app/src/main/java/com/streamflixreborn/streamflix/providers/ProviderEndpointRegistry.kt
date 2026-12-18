@@ -38,7 +38,7 @@ object ProviderEndpointRegistry {
 
     private const val PREFS_SUFFIX = ".provider_endpoint_registry"
     private const val KEY_REMOTE = "remote_entries"
-    private const val KEY_REFRESH_AT = "refresh_at_lab199"
+    private const val KEY_REFRESH_AT = "refresh_at_lab200"
     private const val REFRESH_TTL_MS = 10 * 60 * 1000L
 
     private val client = OkHttpClient.Builder()
@@ -146,7 +146,7 @@ object ProviderEndpointRegistry {
                         enabled = o.optBoolean("enabled", true),
                         healthy = o.optBoolean("healthy", false),
                     )
-                    if (entry.enabled && (language == null || entry.language == language)) add(entry)
+                    if (entry.enabled && !Lab200Sources.nonHtml(entry.url) && (language == null || entry.language == language)) add(entry)
                 }
             }
         }.getOrDefault(emptyList())
@@ -187,6 +187,7 @@ object ProviderEndpointRegistry {
         }
 
         val sourceUrls = SourcePreferences.get(StreamFlixApp.instance, SourcePreferences.SourceType.WEB)
+        if (full) manualEndpoint(AdaptiveCinemaProvider.name)?.let { AdaptiveCinemaProvider.recognizesSite(it) }
         val previous = cachedRemoteEntries()
         val beforeUrls = managed.associateWith { effectiveBaseUrl(it.name, it.builtInBaseUrl) }
         val previousSelection = providers.associate { it.name to selectedOverride(it.name) }
@@ -197,6 +198,7 @@ object ProviderEndpointRegistry {
             } }.awaitAll()
         }
         val rawEntries = lists.filterNotNull().flatten()
+        if (full && lists.none { it == null }) Lab200Sources.refresh(rawEntries)
 
         val providerByName = providers.associateBy { it.name }
         val parsed = rawEntries
@@ -240,7 +242,7 @@ object ProviderEndpointRegistry {
             old.engineName !in providerByName ||
                 (lists.any { it == null } && checked.none { it.engineName == old.engineName })
         }
-        val updated = (checked + retained).distinctBy { it.engineName to it.url }
+        val updated = (checked + retained).filterNot { Lab200Sources.nonHtml(it.url) }.distinctBy { it.engineName to it.url }
         checked.filter { it.healthy }.groupBy { it.engineName }.forEach { (name, matches) ->
             verified[name] = matches.first().url
         }
@@ -408,6 +410,8 @@ object ProviderEndpointRegistry {
         val normalized = normalizeUrl(url) ?: return RefreshResult(
             provider.name, false, "Inserisci un indirizzo http/https valido"
         )
+        if (provider === AdaptiveCinemaProvider && !provider.recognizesSite(normalized))
+            return RefreshResult(provider.name,false,"Nessun video di prova verificato")
         val checked = refreshOne(provider, refreshRegistry = false, requestedEndpoint = normalized, verifyServer = true)
         if (!checked.success) return checked
         if (!saveManualEndpoint(provider.name, normalized)) return RefreshResult(
@@ -557,7 +561,7 @@ object ProviderEndpointRegistry {
     }
 
     private fun resolveEngine(url: String, explicitEngine: String): String? =
-        Lab194WebFeed.engine(url, explicitEngine)
+        if (Lab200Sources.nonHtml(url)) null else Lab194WebFeed.engine(url, explicitEngine)
 
     private fun probe(url: String): Pair<Boolean, String?> {
         val normalized = normalizeUrl(url) ?: return false to null

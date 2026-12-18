@@ -1,6 +1,7 @@
 package com.streamflixreborn.streamflix.fragments.providers
 
 import android.util.Log
+import com.streamflixreborn.streamflix.providers.AdaptiveCinemaProvider
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.streamflixreborn.streamflix.adapters.AppAdapter
@@ -38,7 +39,7 @@ class ProvidersViewModel : ViewModel() {
                 val isFavoritesFilter = language == "favorites"
                 val favorites = UserPreferences.favoriteProviders
 
-                val providers = Provider.providers.keys
+                val providers = Provider.providers.keys.filter { it !== AdaptiveCinemaProvider || AdaptiveCinemaProvider.manualReady() }
                     .filter {
                         if (isFavoritesFilter) {
                             favorites.contains(it.name)
@@ -82,7 +83,7 @@ class ProvidersViewModel : ViewModel() {
                         .thenBy { it.name.lowercase(Locale.ROOT) }
                 )
 
-                val remoteModels = remoteEntries
+                val remoteModels = remoteEntries.filter { it.engineName != AdaptiveCinemaProvider.name || (it.healthy && AdaptiveCinemaProvider.ready(it.url)) }
                     .filter { entry ->
                         !isFavoritesFilter && (language == null || entry.language == language)
                     }
@@ -117,7 +118,7 @@ class ProvidersViewModel : ViewModel() {
             val cached = ProviderEndpointRegistry.cachedRemoteEntries()
             _state.emit(render(cached))
             val fresh = ProviderEndpointRegistry.refreshIfNeeded(Provider.providers.keys)
-            if (fresh != cached) _state.emit(render(fresh))
+            _state.emit(render(fresh))
         } catch (e: Exception) {
             Log.e("ProvidersViewModel", "getProviders: ", e)
             if (_state.value !is State.SuccessLoading) _state.emit(State.FailedLoading(e))

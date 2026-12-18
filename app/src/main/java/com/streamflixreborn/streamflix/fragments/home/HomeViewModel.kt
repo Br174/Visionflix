@@ -59,6 +59,7 @@ class HomeViewModel(database: AppDatabase) : ViewModel() {
         return orderedExisting + appendedNew
     }
 
+    private val request = java.util.concurrent.atomic.AtomicLong()
     private val _state = MutableStateFlow<State>(State.Loading)
     private val continueWatchingTvShowCache = ConcurrentHashMap<String, TvShow>()
     private val continueWatchingSeasonEpisodesCache = ConcurrentHashMap<String, List<Episode>>()
@@ -194,7 +195,7 @@ class HomeViewModel(database: AppDatabase) : ViewModel() {
                     if (movies.isEmpty()) {
                         emit(emptyList())
                     } else {
-                        emitAll(database.movieDao().getByIds(movies.map { it.id }))
+                        emitAll(com.streamflixreborn.streamflix.providers.Lab195Catalogue.rows(movies.map { it.id }) { ids -> database.movieDao().getByIds(ids) })
                     }
                 }
                 else -> emit(emptyList<Movie>())
@@ -211,7 +212,7 @@ class HomeViewModel(database: AppDatabase) : ViewModel() {
                     if (tvShows.isEmpty()) {
                         emit(emptyList())
                     } else {
-                        emitAll(database.tvShowDao().getByIds(tvShows.map { it.id }))
+                        emitAll(com.streamflixreborn.streamflix.providers.Lab195Catalogue.rows(tvShows.map { it.id }) { ids -> database.tvShowDao().getByIds(ids) })
                     }
                 }
                 else -> emit(emptyList<TvShow>())
@@ -400,6 +401,7 @@ class HomeViewModel(database: AppDatabase) : ViewModel() {
     }
 
     fun getHome() = viewModelScope.launch(Dispatchers.IO) {
+        val generation = request.incrementAndGet()
         val provider = UserPreferences.currentProvider ?: run {
             _state.emit(State.FailedLoading(IllegalStateException("No provider selected")))
             return@launch
@@ -421,10 +423,26 @@ class HomeViewModel(database: AppDatabase) : ViewModel() {
         loadUserDataCache(provider)
 
         try {
-            val categories = provider.getHome()
-            HomeCacheStore.write(appContext, provider, categories)
-            _state.emit(State.SuccessLoading(categories))
+            if (provider is com.streamflixreborn.streamflix.providers.IptvProvider ||
+                provider is com.streamflixreborn.streamflix.providers.TmdbProvider) {
+                val categories = provider.getHome()
+                if (generation == request.get()) {
+                    _state.emit(State.SuccessLoading(categories))
+                    HomeCacheStore.write(appContext, provider, categories)
+                }
+            } else {
+                com.streamflixreborn.streamflix.providers.Lab200Library.home(provider) { rows ->
+                    if (generation == request.get()) {
+                        _state.emit(State.SuccessLoading(rows))
+                        val native = rows.filter { it.name != "Esplora il catalogo" }
+                        if (native.isNotEmpty()) runCatching { HomeCacheStore.write(appContext,provider,native) }
+                    }
+                }
+            }
+        } catch (cancel: kotlinx.coroutines.CancellationException) {
+            throw cancel
         } catch (e: Exception) {
+            if (generation != request.get()) return@launch
             Log.e("HomeViewModel", "getHome: ", e)
             if (cachedCategories.isNullOrEmpty()) {
                 _state.emit(State.FailedLoading(e))
