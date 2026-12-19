@@ -214,11 +214,25 @@ object ProviderEndpointRegistry {
             providerByName["Eurostreaming Serie"] = EuroSeriesProvider
             providerByName["Eurostreaming Archivio"] = EuroArchiveProvider
         }
-        val preferred = lists.firstOrNull().orEmpty().mapNotNull(::parseEntry)
+        val primaryEntries = lists.firstOrNull().orEmpty().mapNotNull(::parseEntry)
             .filter { it.engineName != AdaptiveCinemaProvider.name }
+        val initialTvCandidates = listOf(
+            Triple(Altadefinizione01Provider.name, "altadefinizionex.ink", "https://altadefinizionex.press"),
+            Triple(AnimeUnityProvider.name, "animeunity.so", "https://animeunity.cv"),
+            Triple(GuardaSerieProvider.name, "guardaseriex.lol", "https://guardaseriex.my"),
+            Triple(EuroSeriesProvider.name, "eurostreamings.digital", "https://eurostreamings.cc"),
+        ).mapNotNull { (name, oldHost, newUrl) ->
+            if (!tvFeedPriority(name)) return@mapNotNull null
+            val entries = primaryEntries.filter { it.engineName == name }
+            val previous = entries.singleOrNull()
+                ?.takeIf { hostOf(it.url).removePrefix("www.") == oldHost }
+                ?: return@mapNotNull null
+            previous.copy(url = newUrl, displayName = "$name · ${hostOf(newUrl)}")
+        }
+        // A newer primary-feed entry takes precedence over these one-time migration candidates.
+        val preferred = (initialTvCandidates + primaryEntries)
             .map { it.engineName to it.url }.toSet()
-        val parsed = rawEntries
-            .mapNotNull(::parseEntry)
+        val parsed = (initialTvCandidates + rawEntries.mapNotNull(::parseEntry))
             .mapNotNull { entry ->
                 val engine = providerByName[entry.engineName] ?: return@mapNotNull null
                 if (!engine.language.lowercase().startsWith(entry.language.lowercase())) return@mapNotNull null
