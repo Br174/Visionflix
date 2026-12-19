@@ -40,6 +40,7 @@ object ProviderEndpointRegistry {
     private const val KEY_REMOTE = "remote_entries"
     private const val KEY_REFRESH_AT = "refresh_at_lab200"
     private const val REFRESH_TTL_MS = 10 * 60 * 1000L
+    private const val TV_REFRESH_TTL_MS = 6 * 60 * 60 * 1000L
 
     private val client = OkHttpClient.Builder()
         .dns(com.streamflixreborn.streamflix.utils.DnsResolver.doh)
@@ -51,6 +52,7 @@ object ProviderEndpointRegistry {
         .build()
 
     private val trial = ThreadLocal<Pair<String, String>?>()
+    private val tvFeedPriority get() = BuildConfig.APP_LAYOUT == "tv"
     internal fun diagnosticAddress(name: String): String? = trial.get()?.takeIf { it.first == name }?.second
 
     internal suspend fun <T> forAudioCheck(provider: Provider, endpoint: String?, check: suspend () -> T): T {
@@ -81,6 +83,8 @@ object ProviderEndpointRegistry {
         runCatching {
             val p = prefs()
             trial.get()?.takeIf { it.first == providerName }?.second
+                ?: p.getString(key("tvfeed", providerName), null)
+                    ?.takeIf { tvFeedPriority && it.isNotBlank() }
                 ?: Lab204Guarda.migrate(providerName, p.getString(key("selected", providerName), null))
                 ?.takeIf { it.isNotBlank() }
                 ?: p.getString(key("manual", providerName), null)
@@ -182,7 +186,8 @@ object ProviderEndpointRegistry {
         val managed = providers.filterIsInstance<EndpointManagedProvider>()
         val full = managed.isNotEmpty() && Provider.providers.keys.filterIsInstance<EndpointManagedProvider>()
             .filter { it.language.startsWith("it", true) }.all { it in managed }
-        if (!force && now - lastRefresh in 0L until REFRESH_TTL_MS) {
+        val refreshTtl = if (tvFeedPriority) TV_REFRESH_TTL_MS else REFRESH_TTL_MS
+        if (!force && now - lastRefresh in 0L until refreshTtl) {
             val cached = cachedRemoteEntries()
             if (cached.isNotEmpty() || providers.size > 1) return@withContext cached
         }
@@ -254,6 +259,22 @@ object ProviderEndpointRegistry {
                     val fromFeed = group.zip(result).filter { (original, tested) ->
                         tested.healthy && (name to original.url) in preferred
                     }.map { it.second.url }
+                    if (tvFeedPriority && engine != null && engine !== AdaptiveCinemaProvider) {
+                        val p = prefs()
+                        val hasFeedEntry = group.any { (name to it.url) in preferred }
+                        if (hasFeedEntry) {
+                            val feedKey = key("tvfeed", name)
+                            val previous = p.getString(feedKey, null)
+                            val next = Lab205TvEndpointPriority.next(previous, hasFeedEntry, fromFeed)
+                            if (next != previous) {
+                                val edits = p.edit()
+                                if (next == null) edits.remove(feedKey) else edits.putString(feedKey, next)
+                                edits.apply()
+                            }
+                            // Preserve selected, manual and prior automatic entries as fallbacks.
+                            return@async result
+                        }
+                    }
                     val candidate = Lab204Catalog.preferred(current, fromFeed, healthy)
                     if (current != null && candidate == current) retainedWorking[name] = current
                     if (candidate != null) {
@@ -277,6 +298,7 @@ object ProviderEndpointRegistry {
         verified.putAll(refreshManagedEndpoints(providers.filter { it.name !in verified && it !== EuroStreamingProvider }))
         for (name in verified.keys) {
             val before = previousSelection[name] ?: continue
+            if (tvFeedPriority && preferred.any { it.first == name }) continue
             if (retainedWorking[name] == before) continue
             val replacement = if (name != AdaptiveCinemaProvider.name && checked.any { it.engineName == name && it.healthy }) verified[name] else Lab194WebFeed.successor(name, before,
                 checked.filter { it.engineName == name && it.healthy }.map { it.url })
