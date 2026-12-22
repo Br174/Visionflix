@@ -2,6 +2,7 @@ package com.streamflixreborn.streamflix.utils
 
 import android.animation.ValueAnimator
 import android.graphics.Color
+import com.streamflixreborn.streamflix.R
 import android.graphics.drawable.GradientDrawable
 import android.widget.FrameLayout
 import androidx.recyclerview.widget.RecyclerView
@@ -40,7 +41,7 @@ internal class FocusTrailerPreview(
         fun roundPoster(view: ImageView, topOnly: Boolean = false) {
             view.outlineProvider = object : ViewOutlineProvider() {
                 override fun getOutline(v: View, outline: Outline) {
-                    val radius = 10f*v.resources.displayMetrics.density
+                    val radius = 12f*v.resources.displayMetrics.density
                     outline.setRoundRect(0,0,v.width,v.height + if (topOnly) radius.toInt()+1 else 0,radius)
                 }
             }
@@ -65,6 +66,7 @@ internal class FocusTrailerPreview(
     private var oldClipPadding: Boolean? = null
     private var savedBackground: android.graphics.drawable.Drawable? = null
     private var backgroundSaved = false
+    private var savedForeground: android.graphics.drawable.Drawable? = null
     private val overlayScroll = object : RecyclerView.OnScrollListener() {
         override fun onScrolled(recyclerView: RecyclerView, dx: Int, dy: Int) {
             if ((dx != 0 || dy != 0) && overlayRow === recyclerView) stop(false)
@@ -80,7 +82,7 @@ internal class FocusTrailerPreview(
 
     init {
         root.addOnAttachStateChangeListener(this)
-        roundPoster(poster,topOnly = !featured)
+        if (featured) poster.foreground = FeaturedArtworkFade() else roundPoster(poster,topOnly = true)
     }
 
     fun bind(identity: String, onHome: Boolean, findTrailer: suspend () -> String?) {
@@ -196,11 +198,31 @@ internal class FocusTrailerPreview(
             .filter { it >= 0 }.minOrNull() ?: dp(10)
     }
 
-    private fun focusColor(): Int {
-        val token = android.util.TypedValue()
-        if (!root.context.theme.resolveAttribute(androidx.appcompat.R.attr.colorAccent,token,true)) return Color.WHITE
-        return if (token.resourceId != 0) androidx.core.content.ContextCompat.getColor(root.context,token.resourceId) else token.data
+    private class FeaturedArtworkFade : android.graphics.drawable.Drawable() {
+        private val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
+        private val shade = Color.rgb(20,28,37)
+        override fun draw(canvas: android.graphics.Canvas) {
+            val b = bounds
+            val x = b.width() * 0.10f
+            val y = b.height() * 0.10f
+            if (x <= 0f || y <= 0f) return
+            fun band(l: Float,t: Float,r: Float,bot: Float,x0: Float,y0: Float,x1: Float,y1: Float) {
+                paint.shader = android.graphics.LinearGradient(x0,y0,x1,y1,shade,shade and 0x00FFFFFF,android.graphics.Shader.TileMode.CLAMP)
+                canvas.drawRect(l,t,r,bot,paint)
+            }
+            val l=b.left.toFloat(); val t=b.top.toFloat(); val r=b.right.toFloat(); val bot=b.bottom.toFloat()
+            band(l,t,l+x,bot,l,t,l+x,t)
+            band(r-x,t,r,bot,r,t,r-x,t)
+            band(l,t,r,t+y,l,t,l,t+y)
+            band(l,bot-y,r,bot,l,bot,l,bot-y)
+            paint.shader = null
+        }
+        override fun setAlpha(alpha: Int) { paint.alpha=alpha; invalidateSelf() }
+        override fun setColorFilter(filter: android.graphics.ColorFilter?) { paint.colorFilter=filter; invalidateSelf() }
+        @Deprecated("Deprecated in Android") override fun getOpacity() = android.graphics.PixelFormat.TRANSLUCENT
     }
+
+    private fun focusColor(): Int = androidx.core.content.ContextCompat.getColor(root.context,R.color.vision_card_focused)
 
     private fun makeFrame(): FrameLayout {
         val color = focusColor()
@@ -209,12 +231,12 @@ internal class FocusTrailerPreview(
             isFocusable = false
             isClickable = false
             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-            setPadding(if(featured) 0 else dp(2),if(featured) 0 else dp(2),
-                if(featured) 0 else dp(2),if(featured) 0 else dp(2))
+            val outerInset = if (featured) dp(6) else dp(3)
+            setPadding(outerInset,outerInset,outerInset,outerInset)
             background = GradientDrawable().apply {
-                setColor(Color.BLACK)
-                cornerRadius = if (featured) 0f else dp(10).toFloat()
-                if (!featured) setStroke(dp(2),color)
+                setColor(if (featured) Color.TRANSPARENT else Color.BLACK)
+                cornerRadius = if (featured) 0f else dp(12).toFloat()
+                if (!featured) setStroke(dp(3),color)
             }
             clipChildren = false
             clipToPadding = false
@@ -222,15 +244,15 @@ internal class FocusTrailerPreview(
         }
         // Inner trim is OUTSIDE the YouTube viewport. The player itself is not masked,
         // clipped or covered; its official branding and UI remain intact.
-        val inset = if(featured) 0 else dp(2)
+        val inset = if(featured) 0 else dp(3)
         val inner = FrameLayout(root.context).apply {
             setPadding(inset,inset,inset,inset)
             isFocusable = false
             isClickable = false
             background = GradientDrawable().apply {
                 setColor(Color.BLACK)
-                cornerRadius = if(featured) 0f else dp(8).toFloat()
-                if(!featured) setStroke(dp(1),color)
+                cornerRadius = if(featured) 0f else dp(9).toFloat()
+                if(!featured) setStroke(dp(2),color)
             }
         }
         outer.addView(inner,FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,ViewGroup.LayoutParams.MATCH_PARENT))
@@ -239,6 +261,7 @@ internal class FocusTrailerPreview(
     }
 
     private fun showPosterDuringExpansion() {
+        if (featured) return // Keep faded artwork visible until the official player appears.
         val content = frameContent ?: return
         placeholder = ImageView(root.context).apply {
             val art = poster.drawable
@@ -266,8 +289,10 @@ internal class FocusTrailerPreview(
     private fun hideDetails() {
         if (!backgroundSaved) {
             savedBackground = root.background
+            savedForeground = root.foreground
             backgroundSaved = true
             root.background = null
+            root.foreground = null
         }
         for (i in 0 until root.childCount) {
             val child = root.getChildAt(i)
@@ -368,7 +393,7 @@ internal class FocusTrailerPreview(
         // The official player controls its native aspect ratio; no cropping of controls/branding.
         // Original uses the natural 16:9 player area, expanded uses all available viewport.
         val widthDp = ((frame?.width?.takeIf { it>0 } ?: if (featured) poster.width else root.width)/root.resources.displayMetrics.density).toInt()
-        val heightDp = (((if(featured) maxOf(poster.height,dp(206)) else root.height)-dp(6))/root.resources.displayMetrics.density).toInt()
+        val heightDp = ((if (featured) maxOf(poster.height, dp(206)) - dp(12) else root.height - dp(12)) / root.resources.displayMetrics.density).toInt()
         val originalHeight = (widthDp * 9 / 16).coerceIn(200,heightDp.coerceAtLeast(200))
         val sizing = if (wide) "width:100%;height:100%;" else
             "width:100%;height:100%;max-height:${originalHeight}px;position:absolute;top:50%;transform:translateY(-50%);"
@@ -444,7 +469,11 @@ internal class FocusTrailerPreview(
         faded.clear()
         hidden.forEach { (v,value) -> v.visibility = value }
         hidden.clear()
-        if (backgroundSaved) { root.background = savedBackground; savedBackground = null; backgroundSaved = false }
+        if (backgroundSaved) {
+            root.background = savedBackground
+            root.foreground = savedForeground
+            savedBackground = null; savedForeground = null; backgroundSaved = false
+        }
         oldScrollStrategy?.let { horizontalRow?.focusScrollStrategy = it }
         horizontalRow = null; oldScrollStrategy = null
         if (active?.get() === this) active = null

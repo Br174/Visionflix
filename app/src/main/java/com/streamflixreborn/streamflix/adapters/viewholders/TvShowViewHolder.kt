@@ -319,7 +319,7 @@ class TvShowViewHolder(
         bindRibbons(binding.ivTvShowFavoriteRibbon, binding.ivTvShowWatchedRibbon)
         binding.tvTvShowQuality.apply {
             text = tvShow.quality ?: ""
-            isVisible = !text.isNullOrEmpty()
+            visibility = if (text.isNullOrEmpty()) View.GONE else View.INVISIBLE
         }
         binding.pbTvShowProgress.apply {
             val watchHistory = tvShow.episodeToWatch?.watchHistory
@@ -332,6 +332,11 @@ class TvShowViewHolder(
         }
         binding.tvTvShowLastEpisode.text = episodeBadgeText()
         binding.tvTvShowTitle.text = tvShow.title
+        binding.tvTvShowTitle.visibility = View.INVISIBLE
+        binding.tvTvShowLastEpisode.visibility = View.INVISIBLE
+        val cardType = com.streamflixreborn.streamflix.utils.TrailerPreviewPolicy.cardType("Serie", tvShow.genres.map { it.name }, tvShow.genres.map { it.id }, isIptvProvider())
+        binding.tvCardMetadata.text = com.streamflixreborn.streamflix.utils.TrailerPreviewPolicy.cardLabel(cardType, if (cardType == "TV") null else tvShow.released?.format("yyyy"))
+        binding.root.contentDescription = "${tvShow.title}, ${binding.tvCardMetadata.text}"
     }
 
     private fun displayGridMobileItem(binding: ItemTvShowGridMobileBinding) {
@@ -422,7 +427,7 @@ class TvShowViewHolder(
         bindRibbons(binding.ivTvShowFavoriteRibbon, binding.ivTvShowWatchedRibbon)
         binding.tvTvShowQuality.apply {
             text = tvShow.quality ?: ""
-            isVisible = !text.isNullOrEmpty()
+            visibility = if (text.isNullOrEmpty()) View.GONE else View.INVISIBLE
         }
         binding.pbTvShowProgress.apply {
             val watchHistory = tvShow.episodeToWatch?.watchHistory
@@ -435,6 +440,11 @@ class TvShowViewHolder(
         }
         binding.tvTvShowLastEpisode.text = "SERIE • " + (tvShow.released?.format("yyyy") ?: "Anno n.d.")
         binding.tvTvShowTitle.text = tvShow.title
+        binding.tvTvShowTitle.visibility = View.INVISIBLE
+        binding.tvTvShowLastEpisode.visibility = View.INVISIBLE
+        val cardType = com.streamflixreborn.streamflix.utils.TrailerPreviewPolicy.cardType("Serie", tvShow.genres.map { it.name }, tvShow.genres.map { it.id }, isIptvProvider())
+        binding.tvCardMetadata.text = com.streamflixreborn.streamflix.utils.TrailerPreviewPolicy.cardLabel(cardType, if (cardType == "TV") null else tvShow.released?.format("yyyy"))
+        binding.root.contentDescription = "${tvShow.title}, ${binding.tvCardMetadata.text}"
     }
 
     private fun applyMobileSelection(view: View) {

@@ -505,12 +505,17 @@ class MovieViewHolder(
             text = movie.quality ?: ""
             visibility = when {
                 text.isNullOrEmpty() -> View.GONE
-                else -> View.VISIBLE
+                else -> View.INVISIBLE
             }
         }
         binding.tvMovieReleasedYear.text = movie.released?.format("yyyy")
             ?: context.getString(R.string.movie_item_type)
         binding.tvMovieTitle.text = movie.title
+        binding.tvMovieTitle.visibility = View.INVISIBLE
+        binding.tvMovieReleasedYear.visibility = View.INVISIBLE
+        val cardType = com.streamflixreborn.streamflix.utils.TrailerPreviewPolicy.cardType("Film", movie.genres.map { it.name }, movie.genres.map { it.id })
+        binding.tvCardMetadata.text = com.streamflixreborn.streamflix.utils.TrailerPreviewPolicy.cardLabel(cardType, movie.released?.format("yyyy"))
+        binding.root.contentDescription = "${movie.title}, ${binding.tvCardMetadata.text}"
     }
 
     private fun displayGridMobileItem(binding: ItemMovieGridMobileBinding) {
@@ -643,11 +648,16 @@ class MovieViewHolder(
             text = movie.quality ?: ""
             visibility = when {
                 text.isNullOrEmpty() -> View.GONE
-                else -> View.VISIBLE
+                else -> View.INVISIBLE
             }
         }
         binding.tvMovieReleasedYear.text = "FILM • " + (movie.released?.format("yyyy") ?: "Anno n.d.")
         binding.tvMovieTitle.text = movie.title
+        binding.tvMovieTitle.visibility = View.INVISIBLE
+        binding.tvMovieReleasedYear.visibility = View.INVISIBLE
+        val cardType = com.streamflixreborn.streamflix.utils.TrailerPreviewPolicy.cardType("Film", movie.genres.map { it.name }, movie.genres.map { it.id })
+        binding.tvCardMetadata.text = com.streamflixreborn.streamflix.utils.TrailerPreviewPolicy.cardLabel(cardType, movie.released?.format("yyyy"))
+        binding.root.contentDescription = "${movie.title}, ${binding.tvCardMetadata.text}"
     }
 
     private fun applyMobileSelection(view: View) {

@@ -780,15 +780,19 @@ class SearchTvFragment : Fragment() {
             fun quickIcon(icon: Int, description: String, callback: () -> Unit): TextView =
                 makeActionButton("", primary = false).apply {
                     val glyph = androidx.core.content.ContextCompat.getDrawable(requireContext(), icon)?.mutate()
-                    glyph?.setBounds(0, 0, dp(22), dp(22))
-                    setCompoundDrawables(null, glyph, null, null)
+                    val mutedBlue = androidx.core.content.ContextCompat.getColor(requireContext(), R.color.vision_card_metadata)
+                    glyph?.setTint(if (hasFocus()) Color.rgb(22,43,64) else mutedBlue)
+                    foreground = glyph
+                    foregroundGravity = android.view.Gravity.CENTER
+                    setCompoundDrawables(null, null, null, null)
                     includeFontPadding = false
                     gravity = android.view.Gravity.CENTER
                     var label: android.widget.PopupWindow? = null
                     setOnFocusChangeListener { button, focused ->
                         label?.dismiss()
                         label = null
-                        glyph?.setTint(if (focused) android.graphics.Color.rgb(22,43,64) else android.graphics.Color.WHITE)
+                        glyph?.setTint(if (focused) Color.rgb(22,43,64) else mutedBlue)
+                        button.invalidate()
                         if (focused && button.isShown) {
                             val caption = TextView(requireContext()).apply {
                                 text = button.contentDescription

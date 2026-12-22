@@ -5,6 +5,7 @@
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
     android:background="@drawable/bg_item_tv_show_tv"
+    android:foreground="@drawable/vision_card_focus_outline"
     android:focusable="true"
     android:focusableInTouchMode="true">
 
@@ -114,5 +115,24 @@
         app:layout_constraintStart_toStartOf="parent"
         app:layout_constraintTop_toBottomOf="@id/barrier1"
         tools:text="Title" />
+
+    <!-- Legacy views remain measured (invisible) so the trailer keeps its exact previous dimensions. -->
+    <TextView
+        android:id="@+id/tv_card_metadata"
+        android:layout_width="0dp"
+        android:layout_height="0dp"
+        android:duplicateParentState="true"
+        android:textColor="@color/vision_card_text_tv"
+        android:textSize="12sp"
+        android:gravity="center"
+        android:singleLine="true"
+        android:ellipsize="end"
+        android:paddingStart="4dp"
+        android:paddingEnd="4dp"
+        app:layout_constraintTop_toBottomOf="@id/iv_tv_show_poster"
+        app:layout_constraintBottom_toBottomOf="parent"
+        app:layout_constraintStart_toStartOf="parent"
+        app:layout_constraintEnd_toEndOf="parent"
+        tools:text="Serie · 2026" />
 
 </androidx.constraintlayout.widget.ConstraintLayout>

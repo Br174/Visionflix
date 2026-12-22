@@ -10,6 +10,16 @@ internal object TrailerPreviewPolicy {
     const val NEXT = "VISION_TRAILER_NEXT"
     const val WIDE = "VISION_TRAILER_WIDE"
     const val POSTER_HEIGHT = "VISION_POSTER_HEIGHT"
+    fun cardType(base: String, genres: List<String>, genreIds: List<String>, live: Boolean = false): String {
+        if (live) return "TV"
+        val names = genres.map { it.trim().lowercase(java.util.Locale.ROOT) }
+        return when {
+            names.any { it == "anime" || it == "japanese animation" } -> "Anime"
+            "16" in genreIds || names.any { it in setOf("animazione", "animation", "cartone", "cartoni", "cartoon", "cartoons", "cartoni animati") } -> "Cartone"
+            else -> base
+        }
+    }
+    fun cardLabel(type: String, year: String?): String = if (year.isNullOrBlank()) type else "$type · $year"
     fun delayMillis(value: Int): Long = ((value.coerceIn(1000,8000) + 250) / 500 * 500).toLong()
     fun posterHeight(value: Int): Int = value.coerceIn(200,280)
     fun expandedWidth(cell: Int, gap: Int): Int = 3 * cell + 2 * gap.coerceAtLeast(0)

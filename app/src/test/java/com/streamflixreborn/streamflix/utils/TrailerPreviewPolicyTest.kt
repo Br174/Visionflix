@@ -4,6 +4,16 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class TrailerPreviewPolicyTest {
+  @Test fun compactCardMetadata() {
+    assertEquals("Film · 2026", TrailerPreviewPolicy.cardLabel("Film", "2026"))
+    assertEquals("Serie · 2024", TrailerPreviewPolicy.cardLabel("Serie", "2024"))
+    assertEquals("Film", TrailerPreviewPolicy.cardLabel("Film", null))
+    assertEquals("TV", TrailerPreviewPolicy.cardLabel("TV", null))
+    assertEquals("Anime", TrailerPreviewPolicy.cardType("Serie", listOf("Anime"), emptyList()))
+    assertEquals("Cartone", TrailerPreviewPolicy.cardType("Film", emptyList(), listOf("16")))
+    assertEquals("TV", TrailerPreviewPolicy.cardType("Serie", emptyList(), emptyList(), true))
+    assertEquals("Serie", TrailerPreviewPolicy.cardType("Serie", emptyList(), emptyList()))
+  }
   @Test fun timingAndDimensions() {
     assertEquals(3000L, TrailerPreviewPolicy.delayMillis(3001))
     assertEquals(1000L, TrailerPreviewPolicy.delayMillis(1))
