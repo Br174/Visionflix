@@ -1,5 +1,6 @@
 package com.streamflixreborn.streamflix.fragments.player
 
+import com.streamflixreborn.streamflix.providers.Lab211Web
 import android.app.Dialog
 import android.content.Context
 import android.graphics.Color
@@ -28,21 +29,59 @@ internal class Lab210WebPlayer(context:Context):Dialog(context,android.R.style.T
     }
 
     @android.annotation.SuppressLint("SetJavaScriptEnabled")
-    fun open(url:String) {
+    fun open(url:String,original:String?) {
         require(Lab210Page.allowed(url))
         val bar=LinearLayout(context)
         val close=Button(context).apply {
-            text="Torna all’app"
+            text="Indietro"
             setOnClickListener { dismiss() }
         }
         status.setTextColor(Color.WHITE)
         status.text="  Lettore web · "+android.net.Uri.parse(url).host
-        bar.addView(close)
-        bar.addView(status,LinearLayout.LayoutParams(0,-2,1f))
+        bar.addView(close,LinearLayout.LayoutParams(0,-2,1f))
+        var generation=0
+        var failed=false
+        fun fail(message:String) {
+            failed=true
+            status.text=message
+        }
+        fun check(ticket:Int) {
+            if(disposed || failed || generation!=ticket || custom!=null) return
+            page.evaluateJavascript("""(function(){
+              var b=document.body;
+              if(!b) return 'empty';
+              if(b.querySelector('video, audio')) return 'media';
+              if(b.innerText.trim() || b.querySelector('button, a[href], input, img, iframe')) return 'page';
+              return 'empty';
+            })()""") { result ->
+                if(!disposed && !failed && generation==ticket && custom==null)
+                    status.text=Lab211Web.message(result?.trim('"'))
+            }
+        }
+        if(original!=null) bar.addView(Button(context).apply {
+            text="Scheda"
+            setOnClickListener { page.loadUrl(original); page.requestFocus() }
+        },LinearLayout.LayoutParams(0,-2,1f))
+        bar.addView(Button(context).apply {
+            text="Browser"
+            setOnClickListener {
+                try {
+                    val target=original ?: url
+                    context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW,android.net.Uri.parse(target))
+                        .addCategory(android.content.Intent.CATEGORY_BROWSABLE))
+                    page.onPause()
+                    dismiss()
+                } catch (_:android.content.ActivityNotFoundException) {
+                    fail("Nessun browser disponibile")
+                } catch (_:SecurityException) { fail("Browser non accessibile") }
+            }
+        },LinearLayout.LayoutParams(0,-2,1f))
+        status.setPadding(12,2,12,4)
         val panel=LinearLayout(context).apply {
             orientation=LinearLayout.VERTICAL
             setBackgroundColor(Color.BLACK)
-            addView(bar)
+            addView(bar,LinearLayout.LayoutParams(-1,-2))
+            addView(status,LinearLayout.LayoutParams(-1,-2))
             addView(page,LinearLayout.LayoutParams(-1,0,1f))
         }
         layout.addView(panel)
@@ -52,7 +91,11 @@ internal class Lab210WebPlayer(context:Context):Dialog(context,android.R.style.T
             allowContentAccess=false
             mixedContentMode=WebSettings.MIXED_CONTENT_NEVER_ALLOW
             javaScriptCanOpenWindowsAutomatically=false
-            setSupportMultipleWindows(true)
+            setSupportMultipleWindows(false)
+            useWideViewPort=true
+            loadWithOverviewMode=true
+            builtInZoomControls=true
+            displayZoomControls=false
             mediaPlaybackRequiresUserGesture=true
             domStorageEnabled=true
             javaScriptEnabled=true
@@ -62,21 +105,36 @@ internal class Lab210WebPlayer(context:Context):Dialog(context,android.R.style.T
         page.webViewClient=object:WebViewClient() {
             override fun shouldOverrideUrlLoading(view:WebView,request:WebResourceRequest):Boolean {
                 if(!request.isForMainFrame) return request.url.scheme!="https"
-                return !Lab210Page.allowed(request.url.toString())
+                val blocked=!Lab211Web.allowed(request.url.toString(),original)
+                if(blocked) fail("Link esterno bloccato · prova Browser")
+                return blocked
             }
             @Deprecated("Android legacy")
-            override fun shouldOverrideUrlLoading(view:WebView,url:String)=!Lab210Page.allowed(url)
+            override fun shouldOverrideUrlLoading(view:WebView,url:String)=!Lab211Web.allowed(url,original)
             override fun onPageStarted(view:WebView,url:String,icon:android.graphics.Bitmap?) {
-                if(!Lab210Page.allowed(url)) {
+                generation++
+                failed=false
+                if(!Lab211Web.allowed(url,original)) {
                     view.stopLoading()
-                    status.text="Navigazione esterna disattivata"
-                } else status.text="  Lettore web · "+android.net.Uri.parse(url).host
+                    fail("Navigazione esterna disattivata")
+                } else {
+                    val ticket=generation
+                    status.text="Caricamento · "+android.net.Uri.parse(url).host
+                    page.postDelayed({
+                        if(!disposed && generation==ticket && !failed && page.progress<100) status.text=Lab211Web.message(null)
+                        else check(ticket)
+                    },12000)
+                }
+            }
+            override fun onPageFinished(view:WebView,url:String) {
+                val ticket=generation
+                if(view.url==url && !failed) page.postDelayed({ check(ticket) },1800)
             }
             override fun onReceivedHttpError(view:WebView,request:WebResourceRequest,response:WebResourceResponse) {
-                if(request.isForMainFrame) status.text="  Risposta del sito · HTTP "+response.statusCode
+                if(request.isForMainFrame) fail("Risposta del sito · HTTP "+response.statusCode)
             }
             override fun onReceivedError(view:WebView,request:WebResourceRequest,error:WebResourceError) {
-                if(request.isForMainFrame) status.text="  Impossibile aprire la pagina · "+error.errorCode
+                if(request.isForMainFrame) fail("Errore di rete · "+error.errorCode)
             }
         }
         page.webChromeClient=object:WebChromeClient() {

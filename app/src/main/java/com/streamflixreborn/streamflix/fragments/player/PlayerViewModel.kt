@@ -340,6 +340,11 @@ class PlayerViewModel(
         data class FailedDownloadingSubDLSubtitle(val error: Exception, val subtitle: SubDL.Subtitle) : SubtitleState()
     }
     private var lastVideoType: Video.Type? = null
+    fun originalWebPage():String? =
+        if(canAsk && origin === com.streamflixreborn.streamflix.providers.ToonItaliaProvider)
+            com.streamflixreborn.streamflix.providers.Lab211Web.original(lastId,address)
+        else null
+
     private var lastId: String? = null
     fun reloadServersAfterBypass() {
         val type = lastVideoType ?: return

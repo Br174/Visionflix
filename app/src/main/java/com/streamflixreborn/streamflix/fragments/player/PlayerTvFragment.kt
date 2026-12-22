@@ -173,7 +173,7 @@ class PlayerTvFragment : Fragment() {
                         val playerDialog=Lab210WebPlayer(requireContext())
                         webPlayer=playerDialog
                         playerDialog.setOnDismissListener { webPlayer=null; if(isAdded) this.requestFocus() }
-                        playerDialog.open(url)
+                        playerDialog.open(url,viewModel.originalWebPage())
                     } catch (_:Exception) {
                         webPlayer?.dismiss()
                         webPlayer=null
