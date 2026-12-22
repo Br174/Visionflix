@@ -40,7 +40,7 @@ internal class FocusTrailerPreview(
         fun roundPoster(view: ImageView) {
             view.outlineProvider = object : ViewOutlineProvider() {
                 override fun getOutline(v: View, outline: Outline) {
-                    outline.setRoundRect(0,0,v.width,v.height,8f*v.resources.displayMetrics.density)
+                    outline.setRoundRect(0,0,v.width,v.height,10f*v.resources.displayMetrics.density)
                 }
             }
             view.clipToOutline = true
@@ -52,6 +52,8 @@ internal class FocusTrailerPreview(
     private var job: Job? = null
     private var player: WebView? = null
     private var frame: FrameLayout? = null
+    private var frameContent: FrameLayout? = null
+    private var placeholder: ImageView? = null
     private var overlayRow: RecyclerView? = null
     private var horizontalRow: HorizontalGridView? = null
     private var oldScrollStrategy: Int? = null
@@ -129,6 +131,7 @@ internal class FocusTrailerPreview(
                 horizontalRow = row
                 oldScrollStrategy = row.focusScrollStrategy
                 row.focusScrollStrategy = BaseGridView.FOCUS_SCROLL_ITEM
+                attachCardFrame()
                 widthTo(width,token) {
                     if (eligible(token)) root.post {
                         if (eligible(token)) startPlayer(id,token)
@@ -180,21 +183,71 @@ internal class FocusTrailerPreview(
             .filter { it >= 0 }.minOrNull() ?: dp(10)
     }
 
-    private fun makeFrame(): FrameLayout = FrameLayout(root.context).apply {
-        id = View.generateViewId()
-        isFocusable = false
-        isClickable = false
-        importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-        setPadding(dp(3),dp(3),dp(3),dp(3))
-        background = GradientDrawable().apply {
-            setColor(Color.BLACK)
-            cornerRadius = dp(8).toFloat()
-            setStroke(dp(3),Color.WHITE)
+    private fun focusColor(): Int {
+        val token = android.util.TypedValue()
+        if (!root.context.theme.resolveAttribute(androidx.appcompat.R.attr.colorAccent,token,true)) return Color.WHITE
+        return if (token.resourceId != 0) androidx.core.content.ContextCompat.getColor(root.context,token.resourceId) else token.data
+    }
+
+    private fun makeFrame(): FrameLayout {
+        val color = focusColor()
+        val outer = FrameLayout(root.context).apply {
+            id = View.generateViewId()
+            isFocusable = false
+            isClickable = false
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+            setPadding(if(featured) 0 else dp(2),if(featured) 0 else dp(2),
+                if(featured) 0 else dp(2),if(featured) 0 else dp(2))
+            background = GradientDrawable().apply {
+                setColor(Color.BLACK)
+                cornerRadius = if (featured) 0f else dp(10).toFloat()
+                if (!featured) setStroke(dp(2),color)
+            }
+            clipChildren = false
+            clipToPadding = false
+            elevation = dp(8).toFloat()
         }
-        // Never clip or cover official player controls/branding.
-        clipChildren = false
-        clipToPadding = false
-        elevation = dp(8).toFloat()
+        // Inner trim is OUTSIDE the YouTube viewport. The player itself is not masked,
+        // clipped or covered; its official branding and UI remain intact.
+        val inset = if(featured) 0 else dp(2)
+        val inner = FrameLayout(root.context).apply {
+            setPadding(inset,inset,inset,inset)
+            isFocusable = false
+            isClickable = false
+            background = GradientDrawable().apply {
+                setColor(Color.BLACK)
+                cornerRadius = if(featured) 0f else dp(8).toFloat()
+                if(!featured) setStroke(dp(1),color)
+            }
+        }
+        outer.addView(inner,FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,ViewGroup.LayoutParams.MATCH_PARENT))
+        frameContent = inner
+        return outer
+    }
+
+    private fun showPosterDuringExpansion() {
+        val content = frameContent ?: return
+        placeholder = ImageView(root.context).apply {
+            val art = poster.drawable
+            setImageDrawable(art?.constantState?.newDrawable()?.mutate() ?: art)
+            scaleType = ImageView.ScaleType.FIT_CENTER
+            isFocusable = false
+            roundPoster(this)
+            content.addView(this,FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,ViewGroup.LayoutParams.MATCH_PARENT))
+        }
+    }
+
+    private fun attachCardFrame(): FrameLayout {
+        return frame ?: makeFrame().also { f ->
+            frame = f
+            showPosterDuringExpansion()
+            root.addView(f,ConstraintLayout.LayoutParams(0,if(featured) maxOf(poster.height,dp(206)) else root.height).apply {
+                startToStart = if (featured) poster.id else ConstraintLayout.LayoutParams.PARENT_ID
+                endToEnd = if (featured) poster.id else ConstraintLayout.LayoutParams.PARENT_ID
+                topToTop = if (featured) poster.id else ConstraintLayout.LayoutParams.PARENT_ID
+            })
+            if (!featured) hideDetails()
+        }
     }
 
     private fun hideDetails() {
@@ -214,15 +267,16 @@ internal class FocusTrailerPreview(
     private fun beginGridPreview(row: RecyclerView, gap: Int, token: Int, id: String) {
         val available = row.width - row.paddingLeft - row.paddingRight
         val width = TrailerPreviewPolicy.expandedWidth(root.width,gap)
-        val height = maxOf(poster.height,dp(206)).coerceAtMost(root.height)
+        val height = root.height
         if (width > available || height < dp(206)) { stop(false); return }
         val endX = TrailerPreviewPolicy.previewLeft(root.left,root.width,gap,row.paddingLeft,row.width-row.paddingRight)
-        val y = root.top + poster.top
+        val y = root.top
         if (y < 0 || y + height > row.height) { stop(false); return }
         val startX = root.left
         val startWidth = root.width
         val layer = makeFrame()
         frame = layer
+        showPosterDuringExpansion()
         overlayRow = row
         row.addOnScrollListener(overlayScroll)
         row.overlay.add(layer)
@@ -281,17 +335,12 @@ internal class FocusTrailerPreview(
                     request.isForMainFrame
             }
         }
-        val layer = frame ?: makeFrame().also { f ->
-            frame = f
-            if (!featured) hideDetails()
-            root.addView(f,ConstraintLayout.LayoutParams(0,maxOf(poster.height,dp(206))).apply {
-                startToStart = if (featured) poster.id else ConstraintLayout.LayoutParams.PARENT_ID
-                endToEnd = if (featured) poster.id else ConstraintLayout.LayoutParams.PARENT_ID
-                topToTop = poster.id
-            })
-        }
+        val layer = attachCardFrame()
+        val content = frameContent ?: return
+        placeholder?.let { content.removeView(it) }
+        placeholder = null
         player = view
-        layer.addView(view,FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,ViewGroup.LayoutParams.MATCH_PARENT))
+        content.addView(view,FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,ViewGroup.LayoutParams.MATCH_PARENT))
         if (overlayRow != null) {
             layer.measure(View.MeasureSpec.makeMeasureSpec(layer.width,View.MeasureSpec.EXACTLY),
                 View.MeasureSpec.makeMeasureSpec(layer.height,View.MeasureSpec.EXACTLY))
@@ -300,10 +349,10 @@ internal class FocusTrailerPreview(
         // The official player controls its native aspect ratio; no cropping of controls/branding.
         // Original uses the natural 16:9 player area, expanded uses all available viewport.
         val widthDp = ((frame?.width?.takeIf { it>0 } ?: if (featured) poster.width else root.width)/root.resources.displayMetrics.density).toInt()
-        val heightDp = ((maxOf(poster.height,dp(206))-dp(6))/root.resources.displayMetrics.density).toInt()
+        val heightDp = (((if(featured) maxOf(poster.height,dp(206)) else root.height)-dp(6))/root.resources.displayMetrics.density).toInt()
         val originalHeight = (widthDp * 9 / 16).coerceIn(200,heightDp.coerceAtLeast(200))
         val sizing = if (wide) "width:100%;height:100%;" else
-            "width:100%;height:${originalHeight}px;position:absolute;top:50%;transform:translateY(-50%);"
+            "width:100%;height:100%;max-height:${originalHeight}px;position:absolute;top:50%;transform:translateY(-50%);"
         val html = """
             <!doctype html><html><head><meta name="viewport" content="width=device-width, initial-scale=1">
             <style>html,body{background:#000;margin:0;width:100%;height:100%;overflow:hidden}#p{$sizing}</style></head>
@@ -357,6 +406,8 @@ internal class FocusTrailerPreview(
             (it.parent as? ViewGroup)?.removeView(it)
             it.destroy()
         }
+        placeholder = null
+        frameContent = null
         frame?.let { f ->
             overlayRow?.overlay?.remove(f) ?: root.removeView(f)
             frame = null

@@ -34,3 +34,7 @@ Bruno ha verificato la build 640 (1.7.711) sulla TV: la Home riproduce le antepr
 
 ## Correzione della revisione
 Run 455 fermato dalla compilazione Kotlin: le date di TMDb sono stringhe ISO, non Calendar. Estrazione anno corretta prima di confrontare identità. Regola finale confermata: larghezza di tre celle anche con solo un titolo; per prime due posizioni apertura a destra, centrali dal centro, ultime due a sinistra. Nessun test rimosso; ripetere Scudo360 completo e consegna sul Downloader.
+
+- Dopo il collaudo TV reale della 1.7.713, Bruno ha chiesto di usare tutta l'altezza della scheda (compresi gli spazi di titolo e anno) per il trailer. Correggiamo solo geometria, senza cambiare ritardo, precaricamento o avvio. Il lettore YouTube rimane visibile durante la riproduzione e con la sua grafica obbligatoria; controlli già disattivati.
+
+- Cornici uniformi con l'accento già usato nella Home (colorAccent del tema), 10dp contro 8dp, filetto interno sottile esterno alla superficie YouTube. Durante l'espansione si mantiene la cornice e l'immagine statica, senza riproduzione anticipata. Nessun bordo nel carosello superiore.
