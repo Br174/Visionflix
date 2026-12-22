@@ -31,8 +31,8 @@ internal class TvPosterFocusMemory : FragmentManager.FragmentLifecycleCallbacks(
     }
 
     private fun capture(root: View, focused: View?): Anchor? {
-        if (focused == null) return null
-        var child = focused
+        val focusedView: View = focused ?: return null
+        var child: View = focusedView
         val parts = mutableListOf<Part>()
         while (child !== root) {
             val parent = child.parent as? View ?: return null
@@ -45,7 +45,7 @@ internal class TvPosterFocusMemory : FragmentManager.FragmentLifecycleCallbacks(
             child = parent
         }
         if (parts.isEmpty()) return null
-        return Anchor(parts.asReversed().toList(), focused.id)
+        return Anchor(parts.asReversed().toList(), focusedView.id)
     }
 
     private fun isWithin(root: View, view: View?): Boolean {
