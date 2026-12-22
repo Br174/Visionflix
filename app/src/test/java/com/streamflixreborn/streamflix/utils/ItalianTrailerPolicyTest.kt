@@ -22,6 +22,14 @@ class ItalianTrailerPolicyTest {
         assertNull(ItalianTrailerPolicy.select(null))
     }
 
+    @Test fun italianTitleEvidenceDoesNotConfuseCaptionsWithDub() {
+        val italianName = video("Italian1234", null).copy(name="Trailer ufficiale italiano")
+        val subtitles = video("English1234", "en").copy(name="Trailer sottotitolato in italiano")
+        assertTrue(ItalianTrailerPolicy.isItalian(italianName))
+        assertFalse(ItalianTrailerPolicy.isItalian(subtitles))
+        assertEquals("https://www.youtube.com/watch?v=Italian1234", ItalianTrailerPolicy.select(listOf(subtitles, italianName)))
+    }
+
     @Test fun italianTeaserBeforeForeignTrailer() {
         assertEquals("https://www.youtube.com/watch?v=Italian1234",
             ItalianTrailerPolicy.select(listOf(video("English1234", "en"), video("Italian1234", "it", TMDb3.Video.VideoType.TEASER))))

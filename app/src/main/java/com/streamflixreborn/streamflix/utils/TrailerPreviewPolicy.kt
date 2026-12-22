@@ -6,12 +6,17 @@ internal object TrailerPreviewPolicy {
     const val ENABLED = "VISION_TRAILER_PREVIEW_ENABLED"
     const val AUDIO = "VISION_TRAILER_AUDIO_ENABLED"
     const val DELAY = "VISION_TRAILER_DELAY_MS"
+    const val CAPTIONS = "VISION_TRAILER_CAPTIONS"
     const val NEXT = "VISION_TRAILER_NEXT"
     const val WIDE = "VISION_TRAILER_WIDE"
     const val POSTER_HEIGHT = "VISION_POSTER_HEIGHT"
     fun delayMillis(value: Int): Long = ((value.coerceIn(1000,8000) + 250) / 500 * 500).toLong()
     fun posterHeight(value: Int): Int = value.coerceIn(200,280)
-    fun expandedWidth(cell: Int, gap: Int): Int = 2 * cell + gap.coerceAtLeast(0)
+    fun expandedWidth(cell: Int, gap: Int): Int = 3 * cell + 2 * gap.coerceAtLeast(0)
+    fun previewLeft(left: Int, cell: Int, gap: Int, min: Int, max: Int): Int {
+        val width = expandedWidth(cell,gap)
+        return if (left + width <= max) left else (left + cell - width).coerceIn(min,(max-width).coerceAtLeast(min))
+    }
     fun videoId(url: String?): String? {
         val uri = runCatching { URI(url ?: return null) }.getOrNull() ?: return null
         if (uri.scheme != "https" || uri.userInfo != null || uri.port != -1) return null

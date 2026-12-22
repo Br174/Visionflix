@@ -2,6 +2,10 @@ package com.streamflixreborn.streamflix.utils
 
 import android.animation.ValueAnimator
 import android.graphics.Color
+import android.graphics.drawable.GradientDrawable
+import android.widget.FrameLayout
+import androidx.recyclerview.widget.RecyclerView
+import androidx.leanback.widget.BaseGridView
 import android.graphics.Outline
 import android.graphics.Rect
 import android.view.View
@@ -28,6 +32,8 @@ import java.lang.ref.WeakReference
 internal class FocusTrailerPreview(
     private val root: ConstraintLayout,
     private val poster: ImageView,
+    private val fixedGrid: Boolean = false,
+    private val featured: Boolean = false,
 ) : View.OnAttachStateChangeListener, DefaultLifecycleObserver {
     companion object {
         private var active: WeakReference<FocusTrailerPreview>? = null
@@ -45,6 +51,19 @@ internal class FocusTrailerPreview(
     private var owner: LifecycleOwner? = null
     private var job: Job? = null
     private var player: WebView? = null
+    private var frame: FrameLayout? = null
+    private var overlayRow: RecyclerView? = null
+    private var horizontalRow: HorizontalGridView? = null
+    private var oldScrollStrategy: Int? = null
+    private val hidden = mutableListOf<Pair<View,Int>>()
+    private val faded = mutableListOf<Pair<View,Float>>()
+    private var savedBackground: android.graphics.drawable.Drawable? = null
+    private var backgroundSaved = false
+    private val overlayScroll = object : RecyclerView.OnScrollListener() {
+        override fun onScrolled(recyclerView: RecyclerView, dx: Int, dy: Int) {
+            if ((dx != 0 || dy != 0) && overlayRow === recyclerView) stop(false)
+        }
+    }
     private var animator: ValueAnimator? = null
     private var key: String? = null
     private var lookup: (suspend () -> String?)? = null
@@ -64,7 +83,7 @@ internal class FocusTrailerPreview(
         key = identity
         enabledOnHome = onHome
         lookup = findTrailer
-        if (onHome) {
+        if (onHome && !fixedGrid && !featured) {
             val h = (TrailerPreviewPolicy.posterHeight(prefs.getInt(TrailerPreviewPolicy.POSTER_HEIGHT,220)) *
                 root.resources.displayMetrics.density).toInt()
             if (poster.layoutParams.height != h) {
@@ -73,6 +92,8 @@ internal class FocusTrailerPreview(
         }
         if (changed && root.hasFocus()) onFocus(true)
     }
+
+    val isShowing: Boolean get() = frame != null || player != null || normalWidth > 0
 
     fun onFocus(focused: Boolean) {
         if (!focused) { stop(true); return }
@@ -87,22 +108,32 @@ internal class FocusTrailerPreview(
             delay(TrailerPreviewPolicy.delayMillis(prefs.getInt(TrailerPreviewPolicy.DELAY,3000)))
             if (!eligible(token)) return@launch
             val finder = lookup ?: return@launch
-            val id = try { withTimeoutOrNull(9000) { withContext(Dispatchers.IO) { finder() } } }
+            val id = try { withTimeoutOrNull(12000) { withContext(Dispatchers.IO) { finder() } } }
                      catch (e: CancellationException) { throw e }
                      catch (_: Exception) { null } ?: return@launch
             if (!eligible(token) || !id.matches(Regex("[A-Za-z0-9_-]{11}"))) return@launch
-            val row = root.parent as? HorizontalGridView ?: return@launch
+            val row = root.parent as? RecyclerView ?: return@launch
             val density = root.resources.displayMetrics.density
-            if (poster.height < (200 * density).toInt() || root.width <= 0) return@launch
+            if (root.height < (206 * density).toInt() || root.width <= 0) return@launch
             active?.get()?.takeIf { it !== this@FocusTrailerPreview }?.stop(false)
             active = WeakReference(this@FocusTrailerPreview)
-            normalWidth = root.width
-            initialWidth = root.layoutParams.width
-            val gap = row.horizontalSpacing
-            widthTo(TrailerPreviewPolicy.expandedWidth(normalWidth,gap),token) {
-                if (eligible(token)) root.post {
-                    if (eligible(token)) startPlayer(id,token)
-                    else stop(false)
+            if (featured) { startPlayer(id,token); return@launch }
+            val gap = if (row is BaseGridView) row.horizontalSpacing else gridGap(row)
+            val width = TrailerPreviewPolicy.expandedWidth(root.width,gap)
+            val hasSpaceRight = root.left + width <= row.width - row.paddingRight
+            if (fixedGrid || row !is HorizontalGridView || !hasSpaceRight) {
+                beginGridPreview(row,gap,token,id)
+            } else {
+                normalWidth = root.width
+                initialWidth = root.layoutParams.width
+                horizontalRow = row
+                oldScrollStrategy = row.focusScrollStrategy
+                row.focusScrollStrategy = BaseGridView.FOCUS_SCROLL_ITEM
+                widthTo(width,token) {
+                    if (eligible(token)) root.post {
+                        if (eligible(token)) startPlayer(id,token)
+                        else stop(false)
+                    }
                 }
             }
         }
@@ -141,17 +172,106 @@ internal class FocusTrailerPreview(
             r.width().toLong()*r.height()*2 > view.width.toLong()*view.height
     }
 
+    private fun dp(value: Int): Int = (value * root.resources.displayMetrics.density).toInt()
+    private fun gridGap(row: RecyclerView): Int {
+        val neighbors = (0 until row.childCount).mapNotNull { row.getChildAt(it) }
+            .filter { it !== root && kotlin.math.abs(it.top - root.top) < dp(8) }
+        return neighbors.map { if(it.left > root.left) it.left-root.right else root.left-it.right }
+            .filter { it >= 0 }.minOrNull() ?: dp(10)
+    }
+
+    private fun makeFrame(): FrameLayout = FrameLayout(root.context).apply {
+        id = View.generateViewId()
+        isFocusable = false
+        isClickable = false
+        importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+        setPadding(dp(3),dp(3),dp(3),dp(3))
+        background = GradientDrawable().apply {
+            setColor(Color.BLACK)
+            cornerRadius = dp(8).toFloat()
+            setStroke(dp(3),Color.WHITE)
+        }
+        // Never clip or cover official player controls/branding.
+        clipChildren = false
+        clipToPadding = false
+        elevation = dp(8).toFloat()
+    }
+
+    private fun hideDetails() {
+        if (!backgroundSaved) {
+            savedBackground = root.background
+            backgroundSaved = true
+            root.background = null
+        }
+        for (i in 0 until root.childCount) {
+            val child = root.getChildAt(i)
+            if (child === poster || child === frame) continue
+            hidden.add(child to child.visibility)
+            child.visibility = View.INVISIBLE
+        }
+    }
+
+    private fun beginGridPreview(row: RecyclerView, gap: Int, token: Int, id: String) {
+        val available = row.width - row.paddingLeft - row.paddingRight
+        val width = TrailerPreviewPolicy.expandedWidth(root.width,gap)
+        val height = maxOf(poster.height,dp(206)).coerceAtMost(root.height)
+        if (width > available || height < dp(206)) { stop(false); return }
+        val endX = TrailerPreviewPolicy.previewLeft(root.left,root.width,gap,row.paddingLeft,row.width-row.paddingRight)
+        val y = root.top + poster.top
+        if (y < 0 || y + height > row.height) { stop(false); return }
+        val startX = root.left
+        val startWidth = root.width
+        val layer = makeFrame()
+        frame = layer
+        overlayRow = row
+        row.addOnScrollListener(overlayScroll)
+        row.overlay.add(layer)
+        fun place(x: Int,w: Int) {
+            layer.measure(View.MeasureSpec.makeMeasureSpec(w,View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(height,View.MeasureSpec.EXACTLY))
+            layer.layout(x,y,x+w,y+height)
+        }
+        // Preserve the actual focused item and order; conceal only the cells temporarily occupied.
+        for (i in 0 until row.childCount) {
+            val child = row.getChildAt(i)
+            if (child.bottom > y && child.top < y+height && child.left < endX+width && child.right > endX) {
+                faded.add(child to child.alpha)
+                child.alpha = 0f
+            }
+        }
+        place(startX,startWidth)
+        animator = ValueAnimator.ofFloat(0f,1f).apply {
+            duration = 250
+            interpolator = AccelerateDecelerateInterpolator()
+            addUpdateListener {
+                if (eligible(token) && frame === layer) {
+                    val f = it.animatedValue as Float
+                    place((startX+(endX-startX)*f).toInt(),(startWidth+(width-startWidth)*f).toInt())
+                }
+            }
+            addListener(object : android.animation.AnimatorListenerAdapter() {
+                private var cancelled = false
+                override fun onAnimationCancel(animation: android.animation.Animator) { cancelled = true }
+                override fun onAnimationEnd(animation: android.animation.Animator) {
+                    if (!cancelled && eligible(token)) startPlayer(id,token) else if (!cancelled) stop(false)
+                }
+            })
+            start()
+        }
+    }
+
     private fun startPlayer(id: String, token: Int) {
         if (!eligible(token) || !visibleEnough(root)) { stop(true); return }
         val origin = "https://${root.context.packageName}"
         val audio = prefs.getBoolean(TrailerPreviewPolicy.AUDIO,true)
         val wide = prefs.getBoolean(TrailerPreviewPolicy.WIDE,false)
+        val captions = prefs.getBoolean(TrailerPreviewPolicy.CAPTIONS,false)
         val view = WebView(root.context).apply {
             this.id = View.generateViewId()
             setBackgroundColor(Color.BLACK)
             isFocusable = false
             isFocusableInTouchMode = false
-            elevation = 4f * resources.displayMetrics.density
+            elevation = 0f
             settings.javaScriptEnabled = true
             settings.allowFileAccess = false
             settings.allowContentAccess = false
@@ -161,18 +281,26 @@ internal class FocusTrailerPreview(
                     request.isForMainFrame
             }
         }
-        val params = ConstraintLayout.LayoutParams(0,0).apply {
-            startToStart = ConstraintLayout.LayoutParams.PARENT_ID
-            endToEnd = ConstraintLayout.LayoutParams.PARENT_ID
-            topToTop = poster.id
-            bottomToBottom = poster.id
+        val layer = frame ?: makeFrame().also { f ->
+            frame = f
+            if (!featured) hideDetails()
+            root.addView(f,ConstraintLayout.LayoutParams(0,maxOf(poster.height,dp(206))).apply {
+                startToStart = if (featured) poster.id else ConstraintLayout.LayoutParams.PARENT_ID
+                endToEnd = if (featured) poster.id else ConstraintLayout.LayoutParams.PARENT_ID
+                topToTop = poster.id
+            })
         }
         player = view
-        root.addView(view,params)
+        layer.addView(view,FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,ViewGroup.LayoutParams.MATCH_PARENT))
+        if (overlayRow != null) {
+            layer.measure(View.MeasureSpec.makeMeasureSpec(layer.width,View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(layer.height,View.MeasureSpec.EXACTLY))
+            layer.layout(layer.left,layer.top,layer.right,layer.bottom)
+        }
         // The official player controls its native aspect ratio; no cropping of controls/branding.
         // Original uses the natural 16:9 player area, expanded uses all available viewport.
-        val widthDp = (root.width/root.resources.displayMetrics.density).toInt()
-        val heightDp = (poster.height/root.resources.displayMetrics.density).toInt()
+        val widthDp = ((frame?.width?.takeIf { it>0 } ?: if (featured) poster.width else root.width)/root.resources.displayMetrics.density).toInt()
+        val heightDp = ((maxOf(poster.height,dp(206))-dp(6))/root.resources.displayMetrics.density).toInt()
         val originalHeight = (widthDp * 9 / 16).coerceIn(200,heightDp.coerceAtLeast(200))
         val sizing = if (wide) "width:100%;height:100%;" else
             "width:100%;height:${originalHeight}px;position:absolute;top:50%;transform:translateY(-50%);"
@@ -183,7 +311,7 @@ internal class FocusTrailerPreview(
             window.visionState=-1;
             var p;
             function onYouTubeIframeAPIReady(){p=new YT.Player('p',{width:'100%',height:'100%',videoId:'$id',
-            playerVars:{autoplay:0,controls:1,playsinline:1,rel:0,origin:'$origin'},
+            playerVars:{autoplay:0,controls:0,playsinline:1,rel:0,hl:'it',cc_lang_pref:'it',cc_load_policy:${if(captions) 1 else 0},origin:'$origin'},
             events:{onReady:function(e){e.target.${if(audio) "unMute" else "mute"}();e.target.playVideo();},
             onStateChange:function(e){window.visionState=e.data;},onError:function(){window.visionState=-99;}}});}
             </script></body></html>
@@ -201,12 +329,12 @@ internal class FocusTrailerPreview(
                         if (!eligible(token) || player !== view) return@evaluateJavascript
                         if (result == "1") started = true
                         if (result == "0" || result == "-99" || (!started && elapsed > 20000)) {
-                            val row = root.parent as? HorizontalGridView
+                            val row = root.parent as? RecyclerView
                             val next = row?.getChildAdapterPosition(root)?.plus(1)
-                            val advance = result == "0" && prefs.getBoolean(TrailerPreviewPolicy.NEXT,false)
+                            val advance = !featured && result == "0" && prefs.getBoolean(TrailerPreviewPolicy.NEXT,false)
                             stop(true)
                             if (advance && row != null && next != null && next in 0 until (row.adapter?.itemCount ?: 0)) {
-                                row.setSelectedPosition(next)
+                                if (row is BaseGridView) row.setSelectedPosition(next) else row.scrollToPosition(next)
                                 row.post { row.findViewHolderForAdapterPosition(next)?.itemView?.requestFocus() }
                             }
                         }
@@ -226,9 +354,22 @@ internal class FocusTrailerPreview(
             player = null
             it.onPause()
             it.stopLoading()
-            root.removeView(it)
+            (it.parent as? ViewGroup)?.removeView(it)
             it.destroy()
         }
+        frame?.let { f ->
+            overlayRow?.overlay?.remove(f) ?: root.removeView(f)
+            frame = null
+        }
+        overlayRow?.removeOnScrollListener(overlayScroll)
+        overlayRow = null
+        faded.forEach { (v,value) -> v.alpha = value }
+        faded.clear()
+        hidden.forEach { (v,value) -> v.visibility = value }
+        hidden.clear()
+        if (backgroundSaved) { root.background = savedBackground; savedBackground = null; backgroundSaved = false }
+        oldScrollStrategy?.let { horizontalRow?.focusScrollStrategy = it }
+        horizontalRow = null; oldScrollStrategy = null
         if (active?.get() === this) active = null
         if (normalWidth > 0) {
             val original = initialWidth

@@ -51,6 +51,7 @@ class CategoryViewHolder(
 
     private val context = itemView.context
     private lateinit var category: Category
+    private var featuredPreview: com.streamflixreborn.streamflix.utils.FocusTrailerPreview? = null
 
     val childRecyclerView: RecyclerView?
         get() = when (_binding) {
@@ -293,6 +294,29 @@ class CategoryViewHolder(
             }
         }
 
+        val art = poster ?: when (selected) {
+            is Movie -> selected.poster
+            is TvShow -> selected.poster
+        }
+        com.bumptech.glide.Glide.with(binding.ivSwiperFeatureArt)
+            .load(art).centerCrop().fallback(R.drawable.glide_fallback_cover).into(binding.ivSwiperFeatureArt)
+        val preview = featuredPreview ?: com.streamflixreborn.streamflix.utils.FocusTrailerPreview(
+            binding.root,binding.ivSwiperFeatureArt,featured=true).also { featuredPreview = it }
+        val modelId = when (selected) { is Movie -> selected.id; is TvShow -> selected.id }
+        preview.bind("featured:$modelId:${category.selectedIndex}",true) {
+            com.streamflixreborn.streamflix.utils.TrailerPreviewPolicy.videoId(when (selected) {
+                is Movie -> com.streamflixreborn.streamflix.utils.TmdbUtils.moviePreviewTrailer(selected)
+                is TvShow -> com.streamflixreborn.streamflix.utils.TmdbUtils.tvPreviewTrailer(selected)
+            })
+        }
+        binding.btnSwiperWatchNow.setOnFocusChangeListener { _, focused ->
+            preview.onFocus(focused)
+            (context.toActivity()?.getCurrentFragment() as? HomeTvFragment)?.let {
+                if (focused) it.pinBackground(null) else it.releasePinnedBackground()
+            }
+        }
+        if (binding.btnSwiperWatchNow.hasFocus()) preview.onFocus(true)
+
         binding.tvSwiperTitle.text = when (selected) {
             is Movie -> selected.title
             is TvShow -> selected.title
@@ -363,6 +387,7 @@ class CategoryViewHolder(
 
         binding.btnSwiperWatchNow.apply {
             setOnClickListener {
+                preview.stop(false)
                 checkProviderAndRun(selected) {
                     findNavController().navigate(
                         when (selected) {
@@ -379,11 +404,13 @@ class CategoryViewHolder(
             setOnKeyListener { _, _, event ->
                 if (event.action == KeyEvent.ACTION_DOWN) {
                     when (event.keyCode) {
-                        KeyEvent.KEYCODE_DPAD_RIGHT -> {
+                        KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT -> {
+                            if (event.keyCode == KeyEvent.KEYCODE_DPAD_LEFT && category.selectedIndex == 0) return@setOnKeyListener false
+                            preview.stop(false)
                             when (val fragment = context.toActivity()?.getCurrentFragment()) {
                                 is HomeTvFragment -> fragment.resetSwiperSchedule()
                             }
-                            category.selectedIndex = (category.selectedIndex + 1) % category.list.size
+                            category.selectedIndex = (category.selectedIndex + (if (event.keyCode == KeyEvent.KEYCODE_DPAD_RIGHT) 1 else -1) + category.list.size) % category.list.size
                             when (val fragment = context.toActivity()?.getCurrentFragment()) {
                                 is HomeTvFragment -> when (val it = category.list[category.selectedIndex]) {
                                     is Movie -> fragment.updateBackground(it.banner, true)

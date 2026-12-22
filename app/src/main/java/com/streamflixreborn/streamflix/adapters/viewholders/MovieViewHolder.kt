@@ -401,22 +401,13 @@ class MovieViewHolder(
         val preview = focusPreview ?: com.streamflixreborn.streamflix.utils.FocusTrailerPreview(binding.root, binding.ivMoviePoster).also { focusPreview = it }
         val model = movie
         preview.bind(model.id, onHome) {
-            val year = model.released?.get(java.util.Calendar.YEAR)
-            val found = if (com.streamflixreborn.streamflix.utils.UserPreferences.enableTmdb) {
-                try { com.streamflixreborn.streamflix.utils.TmdbUtils.getMovie(model.title, year, "it") }
-                catch (e: kotlinx.coroutines.CancellationException) { throw e }
-                catch (_: Exception) { null }
-            } else null
-            val matched = found?.takeIf {
-                com.streamflixreborn.streamflix.utils.VisionMetadataPolicy.sameTitle(
-                    model.imdbId, it.imdbId, model.title, it.title, year, it.released?.get(java.util.Calendar.YEAR))
-            }
-            com.streamflixreborn.streamflix.utils.TrailerPreviewPolicy.videoId(matched?.trailer)
-                ?: com.streamflixreborn.streamflix.utils.TrailerPreviewPolicy.videoId(model.trailer)
+            com.streamflixreborn.streamflix.utils.TrailerPreviewPolicy.videoId(
+                com.streamflixreborn.streamflix.utils.TmdbUtils.moviePreviewTrailer(model))
         }
         binding.root.apply {
             isFocusable = true
             setOnClickListener {
+                val fromTrailer = preview.isShowing
                 preview.stop(false)
                 onMovieClick?.let { listener ->
                     listener(movie)
@@ -425,7 +416,7 @@ class MovieViewHolder(
                 checkProviderAndRun {
                     when (context.toActivity()?.getCurrentFragment()) {
                         is HomeTvFragment -> {
-                            if (movie.itemType == AppAdapter.Type.MOVIE_CONTINUE_WATCHING_TV_ITEM) {
+                            if (!fromTrailer && movie.itemType == AppAdapter.Type.MOVIE_CONTINUE_WATCHING_TV_ITEM) {
                                 findNavController().navigate(
                                     R.id.action_global_player,
                                     Bundle().apply {
@@ -586,12 +577,19 @@ class MovieViewHolder(
     }
 
     private fun displayGridTvItem(binding: ItemMovieGridTvBinding) {
+        val preview = focusPreview ?: com.streamflixreborn.streamflix.utils.FocusTrailerPreview(binding.root, binding.ivMoviePoster, fixedGrid = true).also { focusPreview = it }
+        val model = movie
+        preview.bind(model.id, !itemSelected && !(context.toActivity()?.getCurrentFragment() is com.streamflixreborn.streamflix.fragments.favorites.FavoritesTvFragment && onMovieKey != null)) {
+            com.streamflixreborn.streamflix.utils.TrailerPreviewPolicy.videoId(
+                com.streamflixreborn.streamflix.utils.TmdbUtils.moviePreviewTrailer(model))
+        }
         binding.root.apply {
             isFocusable = true
             alpha = 1f
             isActivated = itemSelected
             setOnKeyListener { _, _, event -> onMovieKey?.invoke(movie, event) ?: false }
             setOnClickListener {
+                preview.stop(false)
                 onMovieClick?.let { listener ->
                     listener(movie)
                     return@setOnClickListener
@@ -609,6 +607,7 @@ class MovieViewHolder(
             }
 
             setOnLongClickListener {
+                preview.stop(false)
                 onMovieLongClick?.let { listener ->
                     listener(movie)
                     return@setOnLongClickListener true
@@ -617,12 +616,8 @@ class MovieViewHolder(
                 true
             }
             setOnFocusChangeListener { _, hasFocus ->
-                val animation = when {
-                    hasFocus -> AnimationUtils.loadAnimation(context, R.anim.zoom_in)
-                    else -> AnimationUtils.loadAnimation(context, R.anim.zoom_out)
-                }
-                binding.root.startAnimation(animation)
-                animation.fillAfter = true
+                clearAnimation()
+                preview.onFocus(hasFocus)
             }
         }
         com.streamflixreborn.streamflix.utils.FocusTrailerPreview.roundPoster(binding.ivMoviePoster)

@@ -272,18 +272,8 @@ class TvShowViewHolder(
         val preview = focusPreview ?: com.streamflixreborn.streamflix.utils.FocusTrailerPreview(binding.root, binding.ivTvShowPoster).also { focusPreview = it }
         val model = tvShow
         preview.bind(model.id, onHome && !isIptvProvider()) {
-            val year = model.released?.get(java.util.Calendar.YEAR)
-            val found = if (com.streamflixreborn.streamflix.utils.UserPreferences.enableTmdb) {
-                try { com.streamflixreborn.streamflix.utils.TmdbUtils.getTvShow(model.title, year, "it") }
-                catch (e: kotlinx.coroutines.CancellationException) { throw e }
-                catch (_: Exception) { null }
-            } else null
-            val matched = found?.takeIf {
-                com.streamflixreborn.streamflix.utils.VisionMetadataPolicy.sameTitle(
-                    model.imdbId, it.imdbId, model.title, it.title, year, it.released?.get(java.util.Calendar.YEAR))
-            }
-            com.streamflixreborn.streamflix.utils.TrailerPreviewPolicy.videoId(matched?.trailer)
-                ?: com.streamflixreborn.streamflix.utils.TrailerPreviewPolicy.videoId(model.trailer)
+            com.streamflixreborn.streamflix.utils.TrailerPreviewPolicy.videoId(
+                com.streamflixreborn.streamflix.utils.TmdbUtils.tvPreviewTrailer(model))
         }
         binding.root.apply {
             setOnClickListener {
@@ -389,11 +379,18 @@ class TvShowViewHolder(
     }
 
     private fun displayGridTvItem(binding: ItemTvShowGridBinding) {
+        val preview = focusPreview ?: com.streamflixreborn.streamflix.utils.FocusTrailerPreview(binding.root, binding.ivTvShowPoster, fixedGrid = true).also { focusPreview = it }
+        val model = tvShow
+        preview.bind(model.id, !itemSelected && !(context.toActivity()?.getCurrentFragment() is com.streamflixreborn.streamflix.fragments.favorites.FavoritesTvFragment && onTvShowKey != null) && !isIptvProvider()) {
+            com.streamflixreborn.streamflix.utils.TrailerPreviewPolicy.videoId(
+                com.streamflixreborn.streamflix.utils.TmdbUtils.tvPreviewTrailer(model))
+        }
         binding.root.apply {
             alpha = 1f
             isActivated = itemSelected
             setOnKeyListener { _, _, event -> onTvShowKey?.invoke(tvShow, event) ?: false }
             setOnClickListener {
+                preview.stop(false)
                 onTvShowClick?.let { listener ->
                     listener(tvShow)
                     return@setOnClickListener
@@ -407,6 +404,7 @@ class TvShowViewHolder(
                 }
             }
             setOnLongClickListener {
+                preview.stop(false)
                 onTvShowLongClick?.let { listener ->
                     listener(tvShow)
                     return@setOnLongClickListener true
@@ -415,9 +413,8 @@ class TvShowViewHolder(
                 true
             }
             setOnFocusChangeListener { _, hasFocus ->
-                val animation = if (hasFocus) AnimationUtils.loadAnimation(context, R.anim.zoom_in) else AnimationUtils.loadAnimation(context, R.anim.zoom_out)
-                startAnimation(animation)
-                animation.fillAfter = true
+                clearAnimation()
+                preview.onFocus(hasFocus)
             }
         }
         setPoster(binding.ivTvShowPoster, animate = false)

@@ -374,6 +374,8 @@ object TMDb3 {
     }
 
     object Movies {
+        suspend fun videos(movieId: Int, language: String): List<Video> =
+            service.getMovieVideos(movieId, mapOf(Params.Key.LANGUAGE to language)).results
 
         suspend fun details(
             movieId: Int,
@@ -668,6 +670,8 @@ object TMDb3 {
     }
 
     object TvSeries {
+        suspend fun videos(seriesId: Int, language: String): List<Video> =
+            service.getTvVideos(seriesId, mapOf(Params.Key.LANGUAGE to language)).results
 
         suspend fun details(
             seriesId: Int,
@@ -1017,6 +1021,9 @@ object TMDb3 {
         ): PageResult<Movie>
 
 
+        @GET("movie/{movie_id}/videos")
+        suspend fun getMovieVideos(@Path("movie_id") movieId: Int, @QueryMap params: Map<String,String>): Result<Video>
+
         @GET("movie/{movie_id}")
         suspend fun getMovieDetails(
             @Path("movie_id") movieId: Int,
@@ -1060,6 +1067,9 @@ object TMDb3 {
             @QueryMap params: Map<String, String> = emptyMap(),
         ): PageResult<Tv>
 
+
+        @GET("tv/{series_id}/videos")
+        suspend fun getTvVideos(@Path("series_id") seriesId: Int, @QueryMap params: Map<String,String>): Result<Video>
 
         @GET("tv/{series_id}")
         suspend fun getTvDetails(

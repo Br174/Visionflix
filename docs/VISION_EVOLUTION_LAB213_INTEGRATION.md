@@ -26,3 +26,8 @@ Base LAB212 9fc42d85cf3db1221875d3204045dc5bd0949dbd, satellite R42 3411f03cb12b
 
 ## Consegna LAB TV su Downloader
 Il 22 dicembre Bruno ha chiesto esplicitamente di aggiornare il canale di prova esistente 6920196 alla nuova LAB213. Autorizzazione limitata al ramo esatto LAB213, senza modifica app/provider, MAIN, MADRE, vecchi codici o firma. Pubblicazione subordinata a nuova build firmata, Scudo360, artefatti TV/mobile/ZIP, prerelease immutabile e controllo checksum della URL pubblica. Il collaudo TV reale rimane a carico del dispositivo.
+
+## Collaudo TV reale: correzioni dell’anteprima
+Bruno ha verificato la build 640 (1.7.711) sulla TV: la Home riproduce le anteprime, ma due celle sono troppo strette e la griglia Film non si espande. Correzione: tre celle esatte e ancoraggio a destra, a sinistra per le ultime due posizioni; estensione alle locandine Film/Serie/Preferiti/Cerca, preservando la posizione e l’ordine della griglia. Bordo bianco arrotondato; durante la preview, niente data/titolo e controlli ufficiali del lettore impostati a 0. Audio e sottotitoli configurabili. Scelta trailer da richiesta TMDb italiana dedicata prima delle alternative; non si associano titoli e anni discordanti. OK dalla preview apre la scheda, anche nel gruppo Continua a guardare. Nessuna modifica ai provider, firma, MAIN o MADRE. Nuova verifica reale TV necessaria.
+
+- Carosello in alto: illustrazione indipendente sul lato destro; titolo 34sp fino a due righe, trama a sinistra. Trailer integrato nella stessa area se il pulsante del carosello mantiene il focus. La home sottostante resta con sfondo uniforme e l'ordine dei contenuti non cambia.

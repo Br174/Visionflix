@@ -8,8 +8,11 @@ class TrailerPreviewPolicyTest {
     assertEquals(3000L, TrailerPreviewPolicy.delayMillis(3001))
     assertEquals(1000L, TrailerPreviewPolicy.delayMillis(1))
     assertEquals(8000L, TrailerPreviewPolicy.delayMillis(10000))
-    assertEquals(290, TrailerPreviewPolicy.expandedWidth(135,20))
+    assertEquals(445, TrailerPreviewPolicy.expandedWidth(135,20))
     assertEquals(200, TrailerPreviewPolicy.posterHeight(180))
+    assertEquals(155, TrailerPreviewPolicy.previewLeft(155,135,20,0,910))
+    assertEquals(310, TrailerPreviewPolicy.previewLeft(620,135,20,0,910))
+    assertEquals(465, TrailerPreviewPolicy.previewLeft(775,135,20,0,910))
   }
   @Test fun onlyOfficialVideoIds() {
     assertEquals("abcdefghijk", TrailerPreviewPolicy.videoId("https://www.youtube.com/watch?v=abcdefghijk"))
