@@ -7,7 +7,7 @@ internal data class SavedSearchFilterState(
     val query: String = "",
     val globalSearch: Boolean = true,
     val type: AdvancedSearchFilters.ContentType = AdvancedSearchFilters.ContentType.ALL,
-    val italian: AdvancedSearchFilters.ItalianFilter = AdvancedSearchFilters.ItalianFilter.YES,
+    val italian: AdvancedSearchFilters.ItalianFilter = AdvancedSearchFilters.ItalianFilter.ALL,
     val year: Int? = null,
     val fromYear: Int? = null,
     val toYear: Int? = null,
@@ -38,7 +38,7 @@ internal object SearchFilterPersistence {
             query = p.getString("query", "").orEmpty(),
             globalSearch = p.getBoolean("global", true),
             type = enumValue("type", AdvancedSearchFilters.ContentType.values(), AdvancedSearchFilters.ContentType.ALL),
-            italian = AdvancedSearchFilters.ItalianFilter.YES,
+            italian = enumValue("italian_choice_v2", AdvancedSearchFilters.ItalianFilter.values(), AdvancedSearchFilters.ItalianFilter.ALL),
             year = optionalInt("year"),
             fromYear = optionalInt("from_year"),
             toYear = optionalInt("to_year"),
@@ -62,7 +62,8 @@ internal object SearchFilterPersistence {
         e.putString("query", state.query)
         e.putBoolean("global", state.globalSearch)
         e.putString("type", state.type.name)
-        e.putString("italian", AdvancedSearchFilters.ItalianFilter.YES.name)
+        e.putString("italian_choice_v2", state.italian.name)
+        e.putString("italian", state.italian.name)
         e.putString("genre", state.genre.name)
         e.putString("sort", state.sort.name)
         e.putString("platform", state.platform.name)

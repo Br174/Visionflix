@@ -21,10 +21,11 @@ data class AdvancedSearchFilters(
 ) {
     // TV persists as episodic series; LIVE_TV is separate live-channel category.
     enum class ContentType { ALL, MOVIE, TV, CARTOON, ANIME, LIVE_TV }
-    // LAB184: preserve persisted enum values while the two-entry UI now offers
-    // YES = Italian-dubbed preference (default), NO = original-language option.
-    // This selection never changes the independent production-country filter.
-    enum class ItalianFilter { ALL, YES, NO }
+    // The catalog/audio preference is independent of country of production.
+    enum class ItalianFilter(val label: String) {
+        ALL("Tutti"), YES("Audio italiano verificato"), NO("Lingua originale");
+        val requiresVerifiedItalian: Boolean get() = this == YES
+    }
 
     enum class CollectionFilter(val label: String) {
         ALL("Tutte le collezioni"),

@@ -6,6 +6,12 @@ import org.junit.Test
 
 /** LAB153 remote navigation and poster-source preference, deterministic and offline. */
 class Lab153NavigationTest {
+    @Test fun onePosterHasDirectRightShortcutButEmptyGridDoesNot() {
+        assertTrue(SearchRowShortcut.isRowEnd(0, 6, 1))
+        assertFalse(SearchRowShortcut.isRowEnd(0, 6, 0))
+        assertFalse(SearchRowShortcut.isRowEnd(1, 6, 1))
+    }
+
     @Test fun everySixthPosterCanReachTheRightArrow() {
         for (row in 0 until 20) {
             val last = row * 6 + 5

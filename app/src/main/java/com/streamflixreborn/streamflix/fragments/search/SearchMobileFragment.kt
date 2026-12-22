@@ -360,7 +360,8 @@ class SearchMobileFragment : Fragment() {
                         3 -> com.streamflixreborn.streamflix.providers.AdvancedSearchFilters.ContentType.CARTOON
                         else -> com.streamflixreborn.streamflix.providers.AdvancedSearchFilters.ContentType.ALL
                     },
-                    italian = com.streamflixreborn.streamflix.providers.AdvancedSearchFilters.ItalianFilter.YES,
+                    italian = com.streamflixreborn.streamflix.providers.AdvancedSearchFilters.ItalianFilter.entries
+                        .getOrElse(binding.spItalian.selectedItemPosition) { com.streamflixreborn.streamflix.providers.AdvancedSearchFilters.ItalianFilter.ALL },
                     year = selectedYear(binding.spYear),
                     fromYear = selectedYear(binding.etDateFrom),
                     toYear = selectedYear(binding.etDateTo),
@@ -397,7 +398,7 @@ class SearchMobileFragment : Fragment() {
             },
             false,
         )
-        binding.spItalian.setSelection(0, false)
+        binding.spItalian.setSelection(saved.italian.ordinal, false)
         fun selectYear(spinner: android.widget.Spinner, year: Int?) {
             if (year == null) {
                 spinner.setSelection(0, false)

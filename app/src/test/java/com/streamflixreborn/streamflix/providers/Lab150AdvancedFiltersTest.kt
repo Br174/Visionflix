@@ -10,6 +10,21 @@ class Lab150AdvancedFiltersTest {
         assertTrue(AdvancedSearchFilters().effectiveGenres.isEmpty())
     }
 
+    @Test fun neutralAudioDoesNotForceItalianOrCountry() {
+        val neutral = AdvancedSearchFilters.ItalianFilter.ALL
+        val original = AdvancedSearchFilters.ItalianFilter.NO
+        val verified = AdvancedSearchFilters.ItalianFilter.YES
+        assertEquals(neutral, AdvancedSearchFilters().italian)
+        assertFalse(neutral.requiresVerifiedItalian)
+        assertFalse(original.requiresVerifiedItalian)
+        assertTrue(verified.requiresVerifiedItalian)
+        assertFalse(AdvancedSearchFilters(italian = neutral).isActive)
+        val country = AdvancedSearchFilters.CountryFilter.entries.first { it != AdvancedSearchFilters.CountryFilter.ALL }
+        val selected = AdvancedSearchFilters(italian = neutral, country = country)
+        assertTrue(selected.isActive)
+        assertEquals(country, selected.copy(italian = verified).country)
+    }
+
     @Test fun aSingleLegacyGenreStillWorks() {
         val f = AdvancedSearchFilters(genre = AdvancedSearchFilters.GenreFilter.ACTION)
         assertTrue(f.isActive)

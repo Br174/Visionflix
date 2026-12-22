@@ -139,17 +139,10 @@ class SearchViewModel(database: AppDatabase, availabilityContext: Context? = nul
             else -> state
         }
     }.transformLatest { result ->
-        movieGate.check(result) { checked ->
-                emit(checked)
-                if (result === _state.value || result is State.SuccessSearching &&
-                    (_state.value as? State.SuccessSearching)?.results == result.results) {
-                    if (checked is State.SuccessSearching && checked.results.isEmpty() && checked.hasMore &&
-                        result is State.SuccessSearching && result.results.isNotEmpty()) loadMore()
-                    if (checked is State.SuccessGlobalSearching && checked.catalog.posters.isEmpty() &&
-                        checked.hasMore && result is State.SuccessGlobalSearching && result.catalog.posters.isNotEmpty() &&
-                        result.providerResults.none { it.state is ProviderResult.State.Loading }) loadMoreGlobal()
-                }
-            }
+        // Only explicit verified-audio preference filters catalog visibility.
+        // Neutral and original-language modes preserve metadata even when audio is unknown.
+        if (advancedFilters.italian.requiresVerifiedItalian) movieGate.check(result) { checked -> emit(checked) }
+        else emit(result)
     }.flowOn(Dispatchers.IO)
 
     var query = ""
@@ -1087,8 +1080,7 @@ class SearchViewModel(database: AppDatabase, availabilityContext: Context? = nul
 
     private fun normalizeFilters(filters: AdvancedSearchFilters): AdvancedSearchFilters {
         val hasRange = !filters.dateFrom.isNullOrBlank() || !filters.dateTo.isNullOrBlank()
-        return filters.copy(year = if (hasRange) null else filters.year,
-            italian = AdvancedSearchFilters.ItalianFilter.YES)
+        return filters.copy(year = if (hasRange) null else filters.year)
     }
 
     /**

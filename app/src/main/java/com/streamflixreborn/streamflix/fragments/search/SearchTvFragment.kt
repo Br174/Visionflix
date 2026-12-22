@@ -425,7 +425,7 @@ class SearchTvFragment : Fragment() {
                         child?.itemView?.nextFocusUpId = etSearch.id
                     }
                     // Left/right movement belongs to the current focused poster.
-                    // Only a RIGHT press beyond its row end reveals the shortcut.
+                    // Only a RIGHT press beyond its row end jumps straight to Cerca.
                     child?.itemView?.setOnKeyListener { card, keyCode, event ->
                         if (event.action != KeyEvent.ACTION_DOWN) return@setOnKeyListener false
                         val currentPosition = vgvSearch.getChildAdapterPosition(card)
@@ -433,7 +433,7 @@ class SearchTvFragment : Fragment() {
                             keyCode == KeyEvent.KEYCODE_DPAD_RIGHT &&
                                 SearchRowShortcut.isRowEnd(
                                     currentPosition, currentGridColumns, appAdapter.items.size) ->
-                                revealRowJumpArrow(currentPosition)
+                                jumpDirectlyToSearch(currentPosition)
                             keyCode == KeyEvent.KEYCODE_DPAD_UP &&
                                 currentPosition in 0 until currentGridColumns ->
                                 focusSearchFromTopPosters()
@@ -638,8 +638,8 @@ class SearchTvFragment : Fragment() {
             }
             italianSelector = makeSelector(
                 "Versione audio",
-                listOf(AdvancedSearchFilters.ItalianFilter.YES),
-            ) { "Audio italiano verificato" }
+                AdvancedSearchFilters.ItalianFilter.entries.toList(),
+            ) { it.label }
             val currentYear = Calendar.getInstance().get(Calendar.YEAR).coerceAtLeast(2026)
             val yearValues: List<Int?> = listOf<Int?>(null) + (currentYear downTo 1888).map { it }
             yearSelector = makeSelector("Anno", yearValues) { it?.toString() ?: "Tutti" }
@@ -1448,7 +1448,7 @@ class SearchTvFragment : Fragment() {
 
         return AdvancedSearchFilters(
             type = typeSelector?.value ?: AdvancedSearchFilters.ContentType.ALL,
-            italian = italianSelector?.value ?: AdvancedSearchFilters.ItalianFilter.YES,
+            italian = italianSelector?.value ?: AdvancedSearchFilters.ItalianFilter.ALL,
             genre = genreSelector?.value ?: AdvancedSearchFilters.GenreFilter.ALL,
             genres = Lab173TvCombinedFilterPolicy.effectiveMultiGenres(
                 genreSelector?.value ?: AdvancedSearchFilters.GenreFilter.ALL,
@@ -1543,7 +1543,7 @@ class SearchTvFragment : Fragment() {
                     query = etSearch.text?.toString().orEmpty(),
                     globalSearch = isGlobalSearchChecked,
                     type = typeSelector?.value ?: AdvancedSearchFilters.ContentType.ALL,
-                    italian = italianSelector?.value ?: AdvancedSearchFilters.ItalianFilter.YES,
+                    italian = italianSelector?.value ?: AdvancedSearchFilters.ItalianFilter.ALL,
                     year = yearSelector?.value,
                     fromYear = fromSelector?.value,
                     toYear = toSelector?.value,
@@ -1614,8 +1614,11 @@ class SearchTvFragment : Fragment() {
     private fun initializeScrollableHeader() {
         // DPAD never toggles the dropdown implicitly: only the visible arrow does.
         vgvSearch.setOnKeyListener { _, keyCode, event ->
-            if (event.action == KeyEvent.ACTION_DOWN &&
-                keyCode == KeyEvent.KEYCODE_DPAD_UP &&
+            if (event.action != KeyEvent.ACTION_DOWN) false
+            else if (keyCode == KeyEvent.KEYCODE_DPAD_RIGHT &&
+                SearchRowShortcut.isRowEnd(vgvSearch.selectedPosition, currentGridColumns, appAdapter.items.size)) {
+                jumpDirectlyToSearch(vgvSearch.selectedPosition)
+            } else if (keyCode == KeyEvent.KEYCODE_DPAD_UP &&
                 vgvSearch.selectedPosition in 0 until currentGridColumns.coerceAtLeast(1)) {
                 focusSearchFromTopPosters()
             } else false
@@ -1816,87 +1819,25 @@ class SearchTvFragment : Fragment() {
         }
     }
 
-    private fun revealRowJumpArrow(position: Int): Boolean {
-        if (position !in appAdapter.items.indices) return false
+    private fun jumpDirectlyToSearch(position: Int): Boolean {
+        if (!SearchRowShortcut.isRowEnd(position, currentGridColumns, appAdapter.items.size)) return false
         val row = SearchRowShortcut.rowOf(position, currentGridColumns)
         if (row < 0) return false
-        // The arrow stays hidden until pressing RIGHT from the last card.
-        updateVisibleRowJumpArrows()
-        val arrow = rowJumpArrows[row] ?: return false
         rememberRowJump(row)
-        arrow.visibility = View.VISIBLE
-        arrow.requestFocus()
-        return true
+        return openFiltersFromResults()
     }
 
     private fun updateVisibleRowJumpArrows() {
-        val rail = rowJumpRail ?: return
-        if (rail.height <= 0 || currentGridColumns <= 0) return
-        val activeRows = linkedMapOf<Int, Pair<Int, Int>>()
-        for (childIndex in 0 until vgvSearch.childCount) {
-            val child = vgvSearch.getChildAt(childIndex)
+        // Remove the old focusable arrow overlay and preserve the direct natural route.
+        rowJumpRail?.let { rail -> rowJumpArrows.values.forEach { rail.removeView(it) } }
+        rowJumpArrows.clear()
+        if (!this::etSearch.isInitialized) return
+        for (index in 0 until vgvSearch.childCount) {
+            val child = vgvSearch.getChildAt(index)
             val position = vgvSearch.getChildAdapterPosition(child)
-            if (position !in appAdapter.items.indices) continue
-            val item = appAdapter.items[position]
-            if (item !is Movie && item !is TvShow) continue
-            val row = SearchRowShortcut.rowOf(position, currentGridColumns)
-            val centerY = vgvSearch.top + child.top + child.height / 2 - rail.top
-            // Never overlay the fixed header or display offscreen arrows.
-            if (centerY <= searchHeader.bottom + dp(26) || centerY >= rail.height - dp(20)) continue
-            activeRows[row] = centerY to position
-        }
-        for ((row, arrow) in rowJumpArrows.toMap()) {
-            if (row !in activeRows && !arrow.hasFocus()) {
-                rail.removeView(arrow)
-                rowJumpArrows.remove(row)
-            } else if (row !in activeRows) arrow.visibility = View.INVISIBLE
-        }
-        for ((row, candidate) in activeRows) {
-            val arrow = rowJumpArrows.getOrPut(row) {
-                TextView(requireContext()).apply {
-                    id = View.generateViewId()
-                    text = "⌃"
-                    textSize = 26f
-                    gravity = android.view.Gravity.CENTER
-                    setTextColor(Color.WHITE)
-                    isFocusable = true
-                    isClickable = true
-                    contentDescription = "Vai ai filtri della ricerca"
-                    setBackgroundResource(R.drawable.bg_filter_control_tv)
-                    setOnFocusChangeListener { _, focused ->
-                        setTextColor(if (focused) Color.rgb(22, 43, 64) else Color.WHITE)
-                        if (!focused) visibility = View.INVISIBLE
-                    }
-                    setOnClickListener {
-                        rememberRowJump(row)
-                        // LAB187 one OK opens the panel and focuses Cerca.
-                        openFiltersFromResults()
-                    }
-                    setOnKeyListener { _, keyCode, event ->
-                        if (event.action == KeyEvent.ACTION_DOWN && keyCode == KeyEvent.KEYCODE_DPAD_LEFT) {
-                            restoreRowJumpPosition()
-                        } else false
-                    }
-                    rail.addView(this, FrameLayout.LayoutParams(dp(48), dp(52)))
-                }
-            }
-            arrow.visibility = if (arrow.hasFocus()) View.VISIBLE else View.INVISIBLE
-            val targetTop = (candidate.first - dp(26)).coerceIn(0, rail.height - dp(52))
-            val lp = arrow.layoutParams as FrameLayout.LayoutParams
-            if (lp.topMargin != targetTop) {
-                lp.topMargin = targetTop
-                arrow.layoutParams = lp
-            }
-            // Reuse native D-pad navigation for the rightmost poster in each
-            // row, including the final incomplete row.
-            for (childIndex in 0 until vgvSearch.childCount) {
-                val child = vgvSearch.getChildAt(childIndex)
-                val position = vgvSearch.getChildAdapterPosition(child)
-                if (position < 0 || position / currentGridColumns != row) continue
-                val lastInRow = SearchRowShortcut.isRowEnd(position, currentGridColumns,
-                    appAdapter.items.size)
-                if (lastInRow) child.nextFocusRightId = arrow.id
-            }
+            child.nextFocusRightId = if (
+                SearchRowShortcut.isRowEnd(position, currentGridColumns, appAdapter.items.size)
+            ) etSearch.id else View.NO_ID
         }
     }
 
@@ -2008,8 +1949,8 @@ class SearchTvFragment : Fragment() {
 
     private fun openQuickAudioMenu() {
         if (!isAdded) return
-        val choices = listOf(AdvancedSearchFilters.ItalianFilter.YES)
-        val labels = arrayOf("Audio italiano verificato")
+        val choices = AdvancedSearchFilters.ItalianFilter.entries.toList()
+        val labels = choices.map { it.label }.toTypedArray()
         android.app.AlertDialog.Builder(requireContext())
             .setTitle("Versione audio")
             .setSingleChoiceItems(labels, choices.indexOf(italianSelector?.value).coerceAtLeast(0)) { dialog, index ->
@@ -2079,7 +2020,7 @@ class SearchTvFragment : Fragment() {
         }
         quickGenre?.contentDescription = "Generi: " +
             (if (chosenGenres.isEmpty()) "Tutti" else chosenGenres.joinToString { it.label })
-        quickAudio?.contentDescription = "Audio italiano verificato"
+        quickAudio?.contentDescription = "Lingua: " + (italianSelector?.value ?: AdvancedSearchFilters.ItalianFilter.ALL).label
         quickDate?.contentDescription = "Ordina: " + Lab156UnifiedSort.label(selectedSort)
         quickCollection?.contentDescription = "Collezioni: " + selectedCollection.label
         quickPlatform?.contentDescription = "Piattaforma: " +
