@@ -43,4 +43,9 @@
         <item>#27856A</item>
         <item>#FF0090</item>
     </array>
+    <color name="vision_catalog_background">#141C25</color>
+    <color name="vision_card_surface">#292C30</color>
+    <color name="vision_card_focused">#F5F5F5</color>
+    <color name="vision_card_focused_text">#151719</color>
+    <color name="vision_catalog_nav_background">#1C2733</color>
 </resources>

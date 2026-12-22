@@ -37,10 +37,11 @@ internal class FocusTrailerPreview(
 ) : View.OnAttachStateChangeListener, DefaultLifecycleObserver {
     companion object {
         private var active: WeakReference<FocusTrailerPreview>? = null
-        fun roundPoster(view: ImageView) {
+        fun roundPoster(view: ImageView, topOnly: Boolean = false) {
             view.outlineProvider = object : ViewOutlineProvider() {
                 override fun getOutline(v: View, outline: Outline) {
-                    outline.setRoundRect(0,0,v.width,v.height,10f*v.resources.displayMetrics.density)
+                    val radius = 10f*v.resources.displayMetrics.density
+                    outline.setRoundRect(0,0,v.width,v.height + if (topOnly) radius.toInt()+1 else 0,radius)
                 }
             }
             view.clipToOutline = true
@@ -79,7 +80,7 @@ internal class FocusTrailerPreview(
 
     init {
         root.addOnAttachStateChangeListener(this)
-        roundPoster(poster)
+        roundPoster(poster,topOnly = !featured)
     }
 
     fun bind(identity: String, onHome: Boolean, findTrailer: suspend () -> String?) {

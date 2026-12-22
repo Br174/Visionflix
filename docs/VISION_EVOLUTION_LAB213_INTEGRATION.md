@@ -40,3 +40,7 @@ Run 455 fermato dalla compilazione Kotlin: le date di TMDb sono stringhe ISO, no
 - Cornici uniformi con l'accento già usato nella Home (colorAccent del tema), 10dp contro 8dp, filetto interno sottile esterno alla superficie YouTube. Durante l'espansione si mantiene la cornice e l'immagine statica, senza riproduzione anticipata. Nessun bordo nel carosello superiore.
 
 - Ulteriore rifinitura richiesta da Bruno: nelle griglie verticali e ai bordi delle righe, i vicini non vengono nascosti. I singoli elementi si spostano progressivamente verso l’esterno mentre cresce il riquadro a tre celle; al movimento del telecomando si ripristinano prima le posizioni reali per non alterare il focus. La locandina selezionata è l’unica sostituita dall’anteprima. Animazione leggermente più lenta (380 ms). Nessuna modifica alle sorgenti.
+
+- Schema grafico TV scelto da Bruno: fondale delle schermate di catalogo blu notte #141C25; schede con fascia grigio #292C30; al focus fascia quasi bianca con testo scuro e filetto del colore accent già usato dalla Home. Gli angoli superiori dell'immagine e quelli inferiori della scheda coincidono. Durante l'anteprima resta la cornice accentata e scompaiono i dettagli. Non cambiano tempi, motori, sorgenti, tema scelto dall’utente fuori dai cataloghi o il flusso di riproduzione.
+
+- Barra laterale TV blu notte leggermente più chiara (#1C2733), con gli stessi colori di icone e focus del tema.

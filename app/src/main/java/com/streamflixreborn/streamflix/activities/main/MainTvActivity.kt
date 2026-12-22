@@ -136,7 +136,7 @@ class MainTvActivity : FragmentActivity() {
 
                 // Comportamento originale: pannello opaco; aprendosi allarga la colonna
                 // di navigazione e sposta/riduce il contenuto principale verso destra.
-                setBackgroundColor(palette.tvNavBackground)
+                setBackgroundColor(androidx.core.content.ContextCompat.getColor(this@MainTvActivity, R.color.vision_catalog_nav_background))
                 setOnOpenListener {
                     header.tvNavigationHeaderTitle.visibility = View.VISIBLE
                     header.tvNavigationHeaderSubtitle.visibility = View.VISIBLE
@@ -249,9 +249,9 @@ class MainTvActivity : FragmentActivity() {
         window.navigationBarColor = palette.systemBar
 
         // Ripristina l'aspetto originale del pannello laterale TV.
-        binding.navMain.setBackgroundColor(palette.tvNavBackground)
+        binding.navMain.setBackgroundColor(androidx.core.content.ContextCompat.getColor(this@MainTvActivity, R.color.vision_catalog_nav_background))
         binding.navMain.headerView?.let { headerView ->
-            headerView.setBackgroundColor(palette.tvNavBackground)
+            headerView.setBackgroundColor(androidx.core.content.ContextCompat.getColor(this@MainTvActivity, R.color.vision_catalog_nav_background))
             val header = ContentHeaderMenuMainTvBinding.bind(headerView)
             header.tvNavigationHeaderTitle.setTextColor(palette.tvHeaderPrimary)
             header.tvNavigationHeaderSubtitle.setTextColor(palette.tvHeaderSecondary)

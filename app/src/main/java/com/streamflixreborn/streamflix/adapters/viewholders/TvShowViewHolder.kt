@@ -217,8 +217,8 @@ class TvShowViewHolder(
         } ?: currentSeason
     }
 
-    private fun setPoster(imageView: ImageView, animate: Boolean = true) {
-        com.streamflixreborn.streamflix.utils.FocusTrailerPreview.roundPoster(imageView)
+    private fun setPoster(imageView: ImageView, animate: Boolean = true, topOnly: Boolean = false) {
+        com.streamflixreborn.streamflix.utils.FocusTrailerPreview.roundPoster(imageView, topOnly)
         imageView.scaleType = if (isIptvProvider()) ImageView.ScaleType.FIT_CENTER else ImageView.ScaleType.CENTER_CROP
         imageView.loadTvShowPoster(tvShow) {
             fallback(R.drawable.glide_fallback_cover)
@@ -315,7 +315,7 @@ class TvShowViewHolder(
                 }
             }
         }
-        setPoster(binding.ivTvShowPoster)
+        setPoster(binding.ivTvShowPoster, topOnly = true)
         bindRibbons(binding.ivTvShowFavoriteRibbon, binding.ivTvShowWatchedRibbon)
         binding.tvTvShowQuality.apply {
             text = tvShow.quality ?: ""
@@ -418,7 +418,7 @@ class TvShowViewHolder(
                 preview.onFocus(hasFocus)
             }
         }
-        setPoster(binding.ivTvShowPoster, animate = false)
+        setPoster(binding.ivTvShowPoster, animate = false, topOnly = true)
         bindRibbons(binding.ivTvShowFavoriteRibbon, binding.ivTvShowWatchedRibbon)
         binding.tvTvShowQuality.apply {
             text = tvShow.quality ?: ""

@@ -483,7 +483,7 @@ class MovieViewHolder(
             }
         }
 
-        com.streamflixreborn.streamflix.utils.FocusTrailerPreview.roundPoster(binding.ivMoviePoster)
+        com.streamflixreborn.streamflix.utils.FocusTrailerPreview.roundPoster(binding.ivMoviePoster, topOnly = true)
         binding.ivMoviePoster.loadMoviePoster(movie) {
             fallback(R.drawable.glide_fallback_cover)
             centerCrop()
@@ -621,7 +621,7 @@ class MovieViewHolder(
                 preview.onFocus(hasFocus)
             }
         }
-        com.streamflixreborn.streamflix.utils.FocusTrailerPreview.roundPoster(binding.ivMoviePoster)
+        com.streamflixreborn.streamflix.utils.FocusTrailerPreview.roundPoster(binding.ivMoviePoster, topOnly = true)
         binding.ivMoviePoster.loadMoviePoster(movie) {
             fallback(R.drawable.glide_fallback_cover)
             centerCrop()

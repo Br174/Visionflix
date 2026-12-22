@@ -62,6 +62,8 @@
         tools:progress="80" />
 
     <TextView
+        android:duplicateParentState="true"
+        android:textColor="@color/vision_card_text_tv"
         android:id="@+id/tv_tv_show_quality"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
@@ -75,6 +77,8 @@
         tools:visibility="visible" />
 
     <TextView
+        android:duplicateParentState="true"
+        android:textColor="@color/vision_card_text_tv"
         android:id="@+id/tv_tv_show_last_episode"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
@@ -93,6 +97,7 @@
         app:constraint_referenced_ids="tv_tv_show_quality,tv_tv_show_last_episode" />
 
     <TextView
+        android:duplicateParentState="true"
         android:id="@+id/tv_tv_show_title"
         android:layout_width="0dp"
         android:layout_height="wrap_content"
@@ -102,7 +107,7 @@
         android:layout_marginBottom="8dp"
         android:ellipsize="end"
         android:lines="2"
-        android:textColor="#FFFFFF"
+        android:textColor="@color/vision_card_text_tv"
         android:textStyle="bold"
         app:layout_constraintBottom_toBottomOf="parent"
         app:layout_constraintEnd_toEndOf="parent"
