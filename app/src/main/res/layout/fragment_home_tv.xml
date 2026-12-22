@@ -7,19 +7,25 @@
     android:background="@color/vision_catalog_background"
     tools:context=".fragments.home.HomeTvFragment">
 
+    <androidx.constraintlayout.widget.Guideline
+        android:id="@+id/hero_art_start"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        app:layout_constraintGuide_percent="0.28" />
+
+    <!-- Only the featured still, bounded to the hero and the top of the first row.
+         It is not a changing background for poster focus and never obscures the player. -->
     <ImageView
         android:id="@+id/iv_home_background"
         android:visibility="gone"
         android:layout_width="0dp"
-        android:layout_height="0dp"
-        android:foreground="?attr/home_gradient_drawable"
+        android:layout_height="345dp"
         android:scaleType="centerCrop"
-        app:layout_constraintBottom_toBottomOf="parent"
+        android:importantForAccessibility="no"
+        app:layout_constraintStart_toStartOf="@id/hero_art_start"
         app:layout_constraintEnd_toEndOf="parent"
-        app:layout_constraintHorizontal_bias="0.0"
-        app:layout_constraintStart_toStartOf="parent"
         app:layout_constraintTop_toTopOf="parent"
-        app:layout_constraintVertical_bias="0.0"
         tools:ignore="ContentDescription" />
 
     <androidx.leanback.widget.VerticalGridView
@@ -28,7 +34,7 @@
         android:layout_height="0dp"
         android:clipChildren="false"
         android:clipToPadding="false"
-        android:paddingTop="16dp"
+        android:paddingTop="0dp"
         android:paddingBottom="16dp"
         app:layout_constraintBottom_toBottomOf="parent"
         app:layout_constraintEnd_toEndOf="parent"

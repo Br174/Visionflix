@@ -22,6 +22,10 @@ internal object TrailerPreviewPolicy {
     fun cardLabel(type: String, year: String?): String = if (year.isNullOrBlank()) type else "$type · $year"
     fun delayMillis(value: Int): Long = ((value.coerceIn(1000,8000) + 250) / 500 * 500).toLong()
     fun posterHeight(value: Int): Int = value.coerceIn(200,280)
+    fun featuredArtHeight(heroHeight: Int, overlap: Int): Int =
+        heroHeight.coerceAtLeast(0) + overlap.coerceAtLeast(0)
+    fun featuredVideoHeight(heroHeight: Int, anchorHeight: Int): Int =
+        minOf(heroHeight, anchorHeight).coerceAtLeast(0)
     fun expandedWidth(cell: Int, gap: Int): Int = 3 * cell + 2 * gap.coerceAtLeast(0)
     fun previewLeft(left: Int, cell: Int, gap: Int, min: Int, max: Int): Int {
         val width = expandedWidth(cell,gap)

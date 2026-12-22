@@ -82,7 +82,7 @@ internal class FocusTrailerPreview(
 
     init {
         root.addOnAttachStateChangeListener(this)
-        if (featured) poster.foreground = FeaturedArtworkFade() else roundPoster(poster,topOnly = true)
+        if (!featured) roundPoster(poster,topOnly = true)
     }
 
     fun bind(identity: String, onHome: Boolean, findTrailer: suspend () -> String?) {
@@ -198,23 +198,19 @@ internal class FocusTrailerPreview(
             .filter { it >= 0 }.minOrNull() ?: dp(10)
     }
 
-    private class FeaturedArtworkFade : android.graphics.drawable.Drawable() {
+    internal class FeaturedArtworkFade : android.graphics.drawable.Drawable() {
         private val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
         private val shade = Color.rgb(20,28,37)
         override fun draw(canvas: android.graphics.Canvas) {
             val b = bounds
-            val x = b.width() * 0.10f
-            val y = b.height() * 0.10f
-            if (x <= 0f || y <= 0f) return
+            val x = b.width() * 0.27f
+            if (x <= 0f || b.height() <= 0) return
             fun band(l: Float,t: Float,r: Float,bot: Float,x0: Float,y0: Float,x1: Float,y1: Float) {
                 paint.shader = android.graphics.LinearGradient(x0,y0,x1,y1,shade,shade and 0x00FFFFFF,android.graphics.Shader.TileMode.CLAMP)
                 canvas.drawRect(l,t,r,bot,paint)
             }
             val l=b.left.toFloat(); val t=b.top.toFloat(); val r=b.right.toFloat(); val bot=b.bottom.toFloat()
             band(l,t,l+x,bot,l,t,l+x,t)
-            band(r-x,t,r,bot,r,t,r-x,t)
-            band(l,t,r,t+y,l,t,l,t+y)
-            band(l,bot-y,r,bot,l,bot,l,bot-y)
             paint.shader = null
         }
         override fun setAlpha(alpha: Int) { paint.alpha=alpha; invalidateSelf() }
@@ -231,7 +227,7 @@ internal class FocusTrailerPreview(
             isFocusable = false
             isClickable = false
             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-            val outerInset = if (featured) dp(6) else dp(3)
+            val outerInset = if (featured) 0 else dp(3)
             setPadding(outerInset,outerInset,outerInset,outerInset)
             background = GradientDrawable().apply {
                 setColor(if (featured) Color.TRANSPARENT else Color.BLACK)
@@ -277,7 +273,7 @@ internal class FocusTrailerPreview(
         return frame ?: makeFrame().also { f ->
             frame = f
             showPosterDuringExpansion()
-            root.addView(f,ConstraintLayout.LayoutParams(0,if(featured) maxOf(poster.height,dp(206)) else root.height).apply {
+            root.addView(f,ConstraintLayout.LayoutParams(0,if(featured) TrailerPreviewPolicy.featuredVideoHeight(root.height,poster.height) else root.height).apply {
                 startToStart = if (featured) poster.id else ConstraintLayout.LayoutParams.PARENT_ID
                 endToEnd = if (featured) poster.id else ConstraintLayout.LayoutParams.PARENT_ID
                 topToTop = if (featured) poster.id else ConstraintLayout.LayoutParams.PARENT_ID
@@ -393,7 +389,7 @@ internal class FocusTrailerPreview(
         // The official player controls its native aspect ratio; no cropping of controls/branding.
         // Original uses the natural 16:9 player area, expanded uses all available viewport.
         val widthDp = ((frame?.width?.takeIf { it>0 } ?: if (featured) poster.width else root.width)/root.resources.displayMetrics.density).toInt()
-        val heightDp = ((if (featured) maxOf(poster.height, dp(206)) - dp(12) else root.height - dp(12)) / root.resources.displayMetrics.density).toInt()
+        val heightDp = ((if (featured) TrailerPreviewPolicy.featuredVideoHeight(root.height,poster.height) else root.height - dp(12)) / root.resources.displayMetrics.density).toInt()
         val originalHeight = (widthDp * 9 / 16).coerceIn(200,heightDp.coerceAtLeast(200))
         val sizing = if (wide) "width:100%;height:100%;" else
             "width:100%;height:100%;max-height:${originalHeight}px;position:absolute;top:50%;transform:translateY(-50%);"

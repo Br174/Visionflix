@@ -14,6 +14,11 @@ class TrailerPreviewPolicyTest {
     assertEquals("TV", TrailerPreviewPolicy.cardType("Serie", emptyList(), emptyList(), true))
     assertEquals("Serie", TrailerPreviewPolicy.cardType("Serie", emptyList(), emptyList()))
   }
+  @Test fun cinematicArtworkMayExtendButVideoRemainsWithinHero() {
+    assertEquals(396, TrailerPreviewPolicy.featuredArtHeight(300,96))
+    assertEquals(270, TrailerPreviewPolicy.featuredVideoHeight(300,270))
+    assertEquals(300, TrailerPreviewPolicy.featuredVideoHeight(300,396))
+  }
   @Test fun timingAndDimensions() {
     assertEquals(3000L, TrailerPreviewPolicy.delayMillis(3001))
     assertEquals(1000L, TrailerPreviewPolicy.delayMillis(1))

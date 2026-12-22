@@ -54,6 +54,7 @@ class HomeTvFragment : Fragment() {
 
     private val swiperHandler = Handler(Looper.getMainLooper())
     private var isBackgroundPinned = false
+    private var featuredArtUrl: String? = null
 
     override fun onCreateView(
         inflater: LayoutInflater,
@@ -145,6 +146,8 @@ class HomeTvFragment : Fragment() {
     override fun onDestroyView() {
         super.onDestroyView()
         appAdapter.onSaveInstanceState(binding.vgvHome)
+        Glide.with(binding.ivHomeBackground).clear(binding.ivHomeBackground)
+        featuredArtUrl = null
         _binding = null
     }
 
@@ -167,8 +170,44 @@ class HomeTvFragment : Fragment() {
         syncFeaturedBackground()
     }
 
+    /** Static art behind the hero only, extending a little below the first row's upper edge. */
+    fun showFeaturedArtwork(uri: String?) {
+        val b = _binding ?: return
+        if (featuredArtUrl != uri || b.ivHomeBackground.drawable == null) {
+            featuredArtUrl = uri
+            b.ivHomeBackground.foreground =
+                com.streamflixreborn.streamflix.utils.FocusTrailerPreview.FeaturedArtworkFade()
+            Glide.with(b.ivHomeBackground).load(uri).centerCrop()
+                .fallback(R.drawable.glide_fallback_cover).into(b.ivHomeBackground)
+        }
+        b.vgvHome.post { syncFeaturedArtworkPosition() }
+    }
+
+    private fun syncFeaturedArtworkPosition() {
+        val b = _binding ?: return
+        val index = appAdapter.items.indexOfFirst { it is Category && it.name == Category.FEATURED }
+        val hero = if (index >= 0) b.vgvHome.findViewHolderForAdapterPosition(index)?.itemView else null
+        if (hero == null || hero.bottom <= 0 || !b.vgvHome.isShown) {
+            b.ivHomeBackground.visibility = View.GONE
+            return
+        }
+        val extension = (96 * resources.displayMetrics.density).toInt()
+        val h = com.streamflixreborn.streamflix.utils.TrailerPreviewPolicy.featuredArtHeight(hero.height,extension)
+        if (h <= 0) return
+        if (b.ivHomeBackground.layoutParams.height != h) {
+            b.ivHomeBackground.layoutParams = b.ivHomeBackground.layoutParams.apply { height = h }
+        }
+        b.ivHomeBackground.translationY = hero.top.toFloat()
+        b.ivHomeBackground.visibility = View.VISIBLE
+    }
+
     private fun initializeHome() {
         binding.vgvHome.apply {
+            addOnScrollListener(object : RecyclerView.OnScrollListener() {
+                override fun onScrolled(recyclerView: RecyclerView, dx: Int, dy: Int) {
+                    syncFeaturedArtworkPosition()
+                }
+            })
             adapter = appAdapter.apply {
                 stateRestorationPolicy = RecyclerView.Adapter.StateRestorationPolicy.PREVENT_WHEN_EMPTY
             }
