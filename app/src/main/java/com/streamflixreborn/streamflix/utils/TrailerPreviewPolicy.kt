@@ -44,6 +44,12 @@ internal object TrailerPreviewPolicy {
         siblingLeft > anchorLeft -> (expandedLeft+expandedWidth-anchorLeft-anchorWidth).coerceAtLeast(0)
         else -> 0
     }
+    fun verifiedTmdbId(provider: String?, id: String): Int? =
+        id.toIntOrNull()?.takeIf { it > 0 && provider?.startsWith("TMDb (", ignoreCase = true) == true }
+
+    fun trailerCandidates(ids: List<String>, fallback: String?): List<String> =
+        (ids + listOfNotNull(fallback)).filter { it.matches(Regex("[A-Za-z0-9_-]{11}")) }.distinct().take(3)
+
     fun videoId(url: String?): String? {
         val uri = runCatching { URI(url ?: return null) }.getOrNull() ?: return null
         if (uri.scheme != "https" || uri.userInfo != null || uri.port != -1) return null

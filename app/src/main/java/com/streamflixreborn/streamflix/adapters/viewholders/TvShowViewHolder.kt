@@ -131,6 +131,10 @@ class TvShowViewHolder(
         }
     }
 
+    fun resumeFocusedTrailerPreview() {
+        if (itemView.hasFocus()) focusPreview?.onFocus(true)
+    }
+
     fun setItemSelected(selected: Boolean) {
         itemSelected = selected
         when (_binding) {
@@ -271,9 +275,10 @@ class TvShowViewHolder(
         val onHome = context.toActivity()?.getCurrentFragment() is HomeTvFragment
         val preview = focusPreview ?: com.streamflixreborn.streamflix.utils.FocusTrailerPreview(binding.root, binding.ivTvShowPoster).also { focusPreview = it }
         val model = tvShow
-        preview.bind(model.id, onHome && !isIptvProvider()) {
-            com.streamflixreborn.streamflix.utils.TrailerPreviewPolicy.videoId(
-                com.streamflixreborn.streamflix.utils.TmdbUtils.tvPreviewTrailer(model))
+        preview.bindCandidates(model.id, !isIptvProvider(), resizePoster = onHome,
+            fallback = com.streamflixreborn.streamflix.utils.TrailerPreviewPolicy.videoId(model.trailer)) {
+            com.streamflixreborn.streamflix.utils.TmdbUtils.tvPreviewTrailers(model)
+                .mapNotNull(com.streamflixreborn.streamflix.utils.TrailerPreviewPolicy::videoId)
         }
         binding.root.apply {
             setOnKeyListener { _, _, event -> preview.beforeDirectionalKey(event); false }
@@ -302,7 +307,7 @@ class TvShowViewHolder(
             setOnFocusChangeListener { _, hasFocus ->
                 preview.onFocus(hasFocus)
                 val animation = if (hasFocus) AnimationUtils.loadAnimation(context, R.anim.zoom_in) else AnimationUtils.loadAnimation(context, R.anim.zoom_out)
-                if (!onHome) {
+                if (isIptvProvider() && !onHome) {
                     startAnimation(animation)
                     animation.fillAfter = true
                 } else clearAnimation()
@@ -387,9 +392,10 @@ class TvShowViewHolder(
     private fun displayGridTvItem(binding: ItemTvShowGridBinding) {
         val preview = focusPreview ?: com.streamflixreborn.streamflix.utils.FocusTrailerPreview(binding.root, binding.ivTvShowPoster, fixedGrid = true).also { focusPreview = it }
         val model = tvShow
-        preview.bind(model.id, !itemSelected && !(context.toActivity()?.getCurrentFragment() is com.streamflixreborn.streamflix.fragments.favorites.FavoritesTvFragment && onTvShowKey != null) && !isIptvProvider()) {
-            com.streamflixreborn.streamflix.utils.TrailerPreviewPolicy.videoId(
-                com.streamflixreborn.streamflix.utils.TmdbUtils.tvPreviewTrailer(model))
+        preview.bindCandidates(model.id, !itemSelected && !(context.toActivity()?.getCurrentFragment() is com.streamflixreborn.streamflix.fragments.favorites.FavoritesTvFragment && onTvShowKey != null) && !isIptvProvider(),
+            fallback = com.streamflixreborn.streamflix.utils.TrailerPreviewPolicy.videoId(model.trailer)) {
+            com.streamflixreborn.streamflix.utils.TmdbUtils.tvPreviewTrailers(model)
+                .mapNotNull(com.streamflixreborn.streamflix.utils.TrailerPreviewPolicy::videoId)
         }
         binding.root.apply {
             alpha = 1f

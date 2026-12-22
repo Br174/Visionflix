@@ -57,6 +57,7 @@ internal class FocusTrailerPreview(
     private var frameContent: FrameLayout? = null
     private var placeholder: ImageView? = null
     private var overlayRow: RecyclerView? = null
+    private var attachedGridHost: ConstraintLayout? = null
     private var horizontalRow: HorizontalGridView? = null
     private var oldScrollStrategy: Int? = null
     private val hidden = mutableListOf<Pair<View,Int>>()
@@ -74,7 +75,9 @@ internal class FocusTrailerPreview(
     }
     private var animator: ValueAnimator? = null
     private var key: String? = null
-    private var lookup: (suspend () -> String?)? = null
+    private var lookup: (suspend () -> List<String>)? = null
+    private var fallbackVideoId: String? = null
+    private val pendingVideos = java.util.ArrayDeque<String>()
     private var normalWidth = 0
     private var initialWidth = ViewGroup.LayoutParams.WRAP_CONTENT
     private var generation = 0
@@ -85,13 +88,18 @@ internal class FocusTrailerPreview(
         if (!featured) roundPoster(poster,topOnly = true)
     }
 
-    fun bind(identity: String, onHome: Boolean, findTrailer: suspend () -> String?) {
-        val changed = key != identity || enabledOnHome != onHome
+    fun bind(identity: String, onHome: Boolean, findTrailer: suspend () -> String?) =
+        bindCandidates(identity, onHome, resizePoster = onHome, fallback = null) { listOfNotNull(findTrailer()) }
+
+    fun bindCandidates(identity: String, enabled: Boolean, resizePoster: Boolean = false,
+                       fallback: String? = null, findTrailers: suspend () -> List<String>) {
+        val changed = key != identity || enabledOnHome != enabled
         if (changed) stop(false)
         key = identity
-        enabledOnHome = onHome
-        lookup = findTrailer
-        if (onHome && !fixedGrid && !featured) {
+        enabledOnHome = enabled
+        lookup = findTrailers
+        fallbackVideoId = fallback
+        if (enabled && resizePoster && !fixedGrid && !featured) {
             val h = (TrailerPreviewPolicy.posterHeight(prefs.getInt(TrailerPreviewPolicy.POSTER_HEIGHT,220)) *
                 root.resources.displayMetrics.density).toInt()
             if (poster.layoutParams.height != h) {
@@ -115,7 +123,7 @@ internal class FocusTrailerPreview(
     fun onFocus(focused: Boolean) {
         if (!focused) { stop(true); return }
         if (!enabledOnHome || !prefs.getBoolean(TrailerPreviewPolicy.ENABLED,true)) return
-        if (job?.isActive == true || player != null) return
+        if (job?.isActive == true || player != null || frame != null) return
         val lifecycleOwner = root.findViewTreeLifecycleOwner() ?: return
         owner?.lifecycle?.removeObserver(this)
         owner = lifecycleOwner
@@ -125,10 +133,14 @@ internal class FocusTrailerPreview(
             delay(TrailerPreviewPolicy.delayMillis(prefs.getInt(TrailerPreviewPolicy.DELAY,3000)))
             if (!eligible(token)) return@launch
             val finder = lookup ?: return@launch
-            val id = try { withTimeoutOrNull(12000) { withContext(Dispatchers.IO) { finder() } } }
-                     catch (e: CancellationException) { throw e }
-                     catch (_: Exception) { null } ?: return@launch
-            if (!eligible(token) || !id.matches(Regex("[A-Za-z0-9_-]{11}"))) return@launch
+            val found = try { withTimeoutOrNull(12000) { withContext(Dispatchers.IO) { finder() } } }
+                        catch (e: CancellationException) { throw e }
+                        catch (_: Exception) { null }
+            val candidates = TrailerPreviewPolicy.trailerCandidates(found.orEmpty(), fallbackVideoId)
+            val id = candidates.firstOrNull() ?: return@launch
+            if (!eligible(token)) return@launch
+            pendingVideos.clear()
+            pendingVideos.addAll(candidates.drop(1))
             val row = root.parent as? RecyclerView ?: return@launch
             val density = root.resources.displayMetrics.density
             if (root.height < (206 * density).toInt() || root.width <= 0) return@launch
@@ -313,11 +325,32 @@ internal class FocusTrailerPreview(
         showPosterDuringExpansion()
         overlayRow = row
         row.addOnScrollListener(overlayScroll)
-        row.overlay.add(layer)
+        // Search has a real ConstraintLayout host. Attach the WebView's frame to it
+        // rather than a visual-only RecyclerView overlay, preserving the original card bounds.
+        val host = if (row.id == R.id.vgv_search_safe) row.parent as? ConstraintLayout else null
+        if (host != null && (y < row.paddingTop || y + height > row.height - row.paddingBottom)) {
+            stop(false); return
+        }
+        attachedGridHost = host
+        if (host == null) row.overlay.add(layer)
         fun place(x: Int,w: Int) {
+            val left = if (host != null) row.left + x else x
+            val top = if (host != null) row.top + y else y
+            if (host != null) {
+                val layout = (layer.layoutParams as? ConstraintLayout.LayoutParams)
+                    ?: ConstraintLayout.LayoutParams(w,height).apply {
+                        leftToLeft = ConstraintLayout.LayoutParams.PARENT_ID
+                        topToTop = ConstraintLayout.LayoutParams.PARENT_ID
+                    }
+                layout.width = w
+                layout.height = height
+                layout.leftMargin = left
+                layout.topMargin = top
+                if (layer.parent == null) host.addView(layer,layout)
+            }
             layer.measure(View.MeasureSpec.makeMeasureSpec(w,View.MeasureSpec.EXACTLY),
                 View.MeasureSpec.makeMeasureSpec(height,View.MeasureSpec.EXACTLY))
-            layer.layout(x,y,x+w,y+height)
+            layer.layout(left,top,left+w,top+height)
         }
         // Replace the selected poster only; slide its neighbours away from the growing frame.
         oldClipChildren = row.clipChildren
@@ -417,7 +450,17 @@ internal class FocusTrailerPreview(
                     view.evaluateJavascript("window.visionState") { result ->
                         if (!eligible(token) || player !== view) return@evaluateJavascript
                         if (result == "1") started = true
-                        if (result == "0" || result == "-99" || (!started && elapsed > 20000)) {
+                        val failed = result == "-99" || (!started && elapsed > 20000)
+                        if (failed && pendingVideos.isNotEmpty()) {
+                            val nextVideo = pendingVideos.removeFirst()
+                            player = null
+                            view.onPause()
+                            (view.parent as? ViewGroup)?.removeView(view)
+                            view.destroy()
+                            if (eligible(token)) startPlayer(nextVideo, token) else stop(false)
+                            return@evaluateJavascript
+                        }
+                        if (result == "0" || failed) {
                             val row = root.parent as? RecyclerView
                             val next = row?.getChildAdapterPosition(root)?.plus(1)
                             val advance = !featured && result == "0" && prefs.getBoolean(TrailerPreviewPolicy.NEXT,false)
@@ -447,11 +490,15 @@ internal class FocusTrailerPreview(
             it.destroy()
         }
         placeholder = null
+        pendingVideos.clear()
         frameContent = null
         frame?.let { f ->
-            overlayRow?.overlay?.remove(f) ?: root.removeView(f)
+            val host = attachedGridHost
+            if (host != null) host.removeView(f)
+            else overlayRow?.overlay?.remove(f) ?: root.removeView(f)
             frame = null
         }
+        attachedGridHost = null
         overlayRow?.let { row ->
             row.removeOnScrollListener(overlayScroll)
             oldClipChildren?.let { row.clipChildren = it }

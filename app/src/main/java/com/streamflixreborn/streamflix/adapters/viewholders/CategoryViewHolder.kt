@@ -315,11 +315,15 @@ class CategoryViewHolder(
         val preview = featuredPreview ?: com.streamflixreborn.streamflix.utils.FocusTrailerPreview(
             binding.root,binding.ivSwiperFeatureArt,featured=true).also { featuredPreview = it }
         val modelId = when (selected) { is Movie -> selected.id; is TvShow -> selected.id }
-        preview.bind("featured:$modelId:${category.selectedIndex}",true) {
-            com.streamflixreborn.streamflix.utils.TrailerPreviewPolicy.videoId(when (selected) {
-                is Movie -> com.streamflixreborn.streamflix.utils.TmdbUtils.moviePreviewTrailer(selected)
-                is TvShow -> com.streamflixreborn.streamflix.utils.TmdbUtils.tvPreviewTrailer(selected)
-            })
+        preview.bindCandidates("featured:$modelId:${category.selectedIndex}",true,
+            fallback = com.streamflixreborn.streamflix.utils.TrailerPreviewPolicy.videoId(when (selected) {
+                is Movie -> selected.trailer
+                is TvShow -> selected.trailer
+            })) {
+            when (selected) {
+                is Movie -> com.streamflixreborn.streamflix.utils.TmdbUtils.moviePreviewTrailers(selected)
+                is TvShow -> com.streamflixreborn.streamflix.utils.TmdbUtils.tvPreviewTrailers(selected)
+            }.mapNotNull(com.streamflixreborn.streamflix.utils.TrailerPreviewPolicy::videoId)
         }
         binding.btnSwiperWatchNow.setOnFocusChangeListener { _, focused ->
             preview.onFocus(focused)

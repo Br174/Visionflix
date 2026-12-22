@@ -39,6 +39,14 @@ class TrailerPreviewPolicyTest {
     assertEquals(155, TrailerPreviewPolicy.siblingOffset(465,310,135,155,445))
     assertEquals(-310, TrailerPreviewPolicy.siblingOffset(465,775,135,465,445))
   }
+  @Test fun onlyVerifiedTmdbIdsAndBoundedTrailerFallbacks() {
+    assertEquals(123, TrailerPreviewPolicy.verifiedTmdbId("TMDb (it)", "123")!!)
+    assertNull(TrailerPreviewPolicy.verifiedTmdbId("Other provider", "123"))
+    assertNull(TrailerPreviewPolicy.verifiedTmdbId(null, "123"))
+    assertNull(TrailerPreviewPolicy.verifiedTmdbId("TMDb (it)", "-1"))
+    assertEquals(listOf("abcdefghijk", "12345678901", "ABCDEFGHIJK"),
+        TrailerPreviewPolicy.trailerCandidates(listOf("abcdefghijk","bad","abcdefghijk","12345678901"), "ABCDEFGHIJK"))
+  }
   @Test fun onlyOfficialVideoIds() {
     assertEquals("abcdefghijk", TrailerPreviewPolicy.videoId("https://www.youtube.com/watch?v=abcdefghijk"))
     assertNull(TrailerPreviewPolicy.videoId("https://www.youtube.com.example.org/watch?v=abcdefghijk"))

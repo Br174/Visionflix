@@ -30,6 +30,14 @@ class ItalianTrailerPolicyTest {
         assertEquals("https://www.youtube.com/watch?v=Italian1234", ItalianTrailerPolicy.select(listOf(subtitles, italianName)))
     }
 
+    @Test fun orderedFallbacksKeepItalianFirstAndRemoveDuplicates() {
+        val italian = video("Italian1234", "it")
+        val english = video("English1234", "en")
+        assertEquals(listOf("https://www.youtube.com/watch?v=Italian1234",
+            "https://www.youtube.com/watch?v=English1234"),
+            ItalianTrailerPolicy.ordered(listOf(english, italian, italian)))
+    }
+
     @Test fun italianTeaserBeforeForeignTrailer() {
         assertEquals("https://www.youtube.com/watch?v=Italian1234",
             ItalianTrailerPolicy.select(listOf(video("English1234", "en"), video("Italian1234", "it", TMDb3.Video.VideoType.TEASER))))

@@ -41,6 +41,8 @@ import androidx.navigation.fragment.findNavController
 import androidx.recyclerview.widget.RecyclerView
 import com.streamflixreborn.streamflix.R
 import com.streamflixreborn.streamflix.adapters.AppAdapter
+import com.streamflixreborn.streamflix.adapters.viewholders.MovieViewHolder
+import com.streamflixreborn.streamflix.adapters.viewholders.TvShowViewHolder
 import com.streamflixreborn.streamflix.database.AppDatabase
 import com.streamflixreborn.streamflix.models.Category
 import com.streamflixreborn.streamflix.models.Genre
@@ -78,7 +80,7 @@ class SearchTvFragment : Fragment() {
     private var voiceHelper: VoiceRecognitionHelper? = null
     private var actorSearchJob: Job? = null
     private var directorSearchJob: Job? = null
-    private var isGlobalSearchChecked = (UserPreferences.currentProvider is com.streamflixreborn.streamflix.providers.TmdbProvider && UserPreferences.currentProvider?.language?.startsWith("it",true) == true)
+    private var isGlobalSearchChecked = false
     private var currentGridColumns = 1
     private var suppressActorTextChange = false
     private var suppressDirectorTextChange = false
@@ -135,6 +137,8 @@ class SearchTvFragment : Fragment() {
 
     private val appAdapter by lazy {
         AppAdapter().apply {
+            onMovieKeyListener = { _, event -> handleSearchPosterKey(event) }
+            onTvShowKeyListener = { _, event -> handleSearchPosterKey(event) }
             onMovieClickListener = { movie ->
                 rememberPoster(movie.id, "film")
                 switchProviderIfNeeded(movie.providerName, movie.providerEndpoint)
@@ -424,23 +428,17 @@ class SearchTvFragment : Fragment() {
                     if (position < currentGridColumns) {
                         child?.itemView?.nextFocusUpId = etSearch.id
                     }
-                    // Left/right movement belongs to the current focused poster.
-                    // Only a RIGHT press beyond its row end jumps straight to Cerca.
-                    child?.itemView?.setOnKeyListener { card, keyCode, event ->
-                        if (event.action != KeyEvent.ACTION_DOWN) return@setOnKeyListener false
-                        val currentPosition = vgvSearch.getChildAdapterPosition(card)
-                        when {
-                            keyCode == KeyEvent.KEYCODE_DPAD_RIGHT &&
-                                SearchRowShortcut.isRowEnd(
-                                    currentPosition, currentGridColumns, appAdapter.items.size) ->
-                                jumpDirectlyToSearch(currentPosition)
-                            keyCode == KeyEvent.KEYCODE_DPAD_UP &&
-                                currentPosition in 0 until currentGridColumns ->
-                                focusSearchFromTopPosters()
-                            else -> false
-                        }
-                    }
                     refreshRowJumpArrows()
+                }
+
+                override fun onChildViewHolderSelectedAndPositioned(
+                    parent: RecyclerView, child: RecyclerView.ViewHolder?, position: Int, subposition: Int
+                ) {
+                    if (position !in appAdapter.items.indices) return
+                    when (child) {
+                        is MovieViewHolder -> child.resumeFocusedTrailerPreview()
+                        is TvShowViewHolder -> child.resumeFocusedTrailerPreview()
+                    }
                 }
             })
         }
@@ -1394,7 +1392,7 @@ class SearchTvFragment : Fragment() {
         displayActorSuggestions(emptyList())
         displayDirectorSuggestions(emptyList())
         etSearch.setText("")
-        isGlobalSearchChecked = (UserPreferences.currentProvider is com.streamflixreborn.streamflix.providers.TmdbProvider && UserPreferences.currentProvider?.language?.startsWith("it",true) == true)
+        isGlobalSearchChecked = false
         updateGlobalSwitch()
         SearchFilterPersistence.clear(requireContext())
         if (isGlobalSearchChecked) searchViewModel?.searchGlobal("", "it")
@@ -1576,7 +1574,7 @@ class SearchTvFragment : Fragment() {
         try {
             val saved = SearchFilterPersistence.load(requireContext())
             etSearch.setText(saved.query)
-            isGlobalSearchChecked = (UserPreferences.currentProvider is com.streamflixreborn.streamflix.providers.TmdbProvider && UserPreferences.currentProvider?.language?.startsWith("it",true) == true)
+            isGlobalSearchChecked = false
             updateGlobalSwitch()
             typeSelector?.selectValue(saved.type)
             updateQuickBar()
@@ -1626,6 +1624,19 @@ class SearchTvFragment : Fragment() {
                 vgvSearch.selectedPosition in 0 until currentGridColumns.coerceAtLeast(1)) {
                 focusSearchFromTopPosters()
             } else false
+        }
+    }
+
+    private fun handleSearchPosterKey(event: KeyEvent): Boolean {
+        if (event.action != KeyEvent.ACTION_DOWN) return false
+        val currentPosition = vgvSearch.selectedPosition
+        return when {
+            event.keyCode == KeyEvent.KEYCODE_DPAD_RIGHT &&
+                SearchRowShortcut.isRowEnd(currentPosition, currentGridColumns, appAdapter.items.size) ->
+                jumpDirectlyToSearch(currentPosition)
+            event.keyCode == KeyEvent.KEYCODE_DPAD_UP &&
+                currentPosition in 0 until currentGridColumns -> focusSearchFromTopPosters()
+            else -> false
         }
     }
 
@@ -1759,11 +1770,18 @@ class SearchTvFragment : Fragment() {
     private fun displaySearch(list: List<AppAdapter.Item>, hasMore: Boolean) {
         val vm = searchViewModel ?: return
         ensureGridColumns(if (vm.query.isEmpty() && !vm.advancedFilters.isActive) 5 else 6)
+        val tmdb = UserPreferences.currentProvider as? TmdbProvider
         appAdapter.submitList(list.onEach { item ->
             when (item) {
                 is Genre -> item.itemType = AppAdapter.Type.GENRE_GRID_TV_ITEM
-                is Movie -> item.itemType = AppAdapter.Type.MOVIE_GRID_TV_ITEM
-                is TvShow -> item.itemType = AppAdapter.Type.TV_SHOW_GRID_TV_ITEM
+                is Movie -> {
+                    item.itemType = AppAdapter.Type.MOVIE_GRID_TV_ITEM
+                    if (tmdb != null && item.providerName.isNullOrBlank()) item.providerName = tmdb.name
+                }
+                is TvShow -> {
+                    item.itemType = AppAdapter.Type.TV_SHOW_GRID_TV_ITEM
+                    if (tmdb != null && item.providerName.isNullOrBlank()) item.providerName = tmdb.name
+                }
                 is People -> item.itemType = AppAdapter.Type.PEOPLE_TV_ITEM
             }
         })

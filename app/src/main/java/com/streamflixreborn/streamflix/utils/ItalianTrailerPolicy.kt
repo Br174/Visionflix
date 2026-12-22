@@ -11,7 +11,9 @@ internal object ItalianTrailerPolicy {
             name.contains("trailer ufficiale italiano") || name.contains("doppiato in italiano")
     }
 
-    fun select(videos: List<TMDb3.Video>?): String? {
+    fun select(videos: List<TMDb3.Video>?): String? = ordered(videos).firstOrNull()
+
+    fun ordered(videos: List<TMDb3.Video>?): List<String> {
         val eligible = videos.orEmpty().filter {
             it.site == TMDb3.Video.VideoSite.YOUTUBE &&
                 it.key?.let(videoKey::matches) == true &&
@@ -21,7 +23,7 @@ internal object ItalianTrailerPolicy {
             compareByDescending<TMDb3.Video> { isItalian(it) }
                 .thenByDescending { it.type == TMDb3.Video.VideoType.TRAILER }
                 .thenByDescending { it.publishedAt.orEmpty() }
-        ).firstOrNull()
-        return selected?.key?.let { "https://www.youtube.com/watch?v=$it" }
+        )
+        return selected.mapNotNull { it.key?.let { key -> "https://www.youtube.com/watch?v=$key" } }.distinct()
     }
 }

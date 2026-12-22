@@ -21,57 +21,78 @@ object TmdbUtils {
 
     // Preview only: verify the metadata identity, then request the Italian videos separately.
     // Avoid loading credits/recommendations for every focused poster.
-    private val previewTrailerCache = object : LinkedHashMap<String,String>(64,0.75f,true) {
-        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String,String>?): Boolean = size > 100
+    private val previewTrailerCache = object : LinkedHashMap<String,List<String>>(64,0.75f,true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String,List<String>>?): Boolean = size > 100
     }
 
     private suspend fun bestPreview(
         key: String, candidates: List<TMDb3.Video>?, load: suspend (String) -> List<TMDb3.Video>
-    ): String? {
+    ): List<String> {
         synchronized(previewTrailerCache) { previewTrailerCache[key] }?.let { return it }
         val italian = try { load("it-IT") }
         catch (e: kotlinx.coroutines.CancellationException) { throw e }
         catch (_:Exception) { emptyList() }
         val combined = italian + candidates.orEmpty()
-        val chosenItalian = ItalianTrailerPolicy.select(combined.filter(ItalianTrailerPolicy::isItalian))
-        if (chosenItalian != null) return chosenItalian.also { synchronized(previewTrailerCache){ previewTrailerCache[key]=it } }
-        // Only after the dedicated Italian request: look for other catalogued languages.
-        val english = try { load("en-US") }
-        catch (e: kotlinx.coroutines.CancellationException) { throw e }
-        catch (_:Exception) { emptyList() }
-        return ItalianTrailerPolicy.select(combined+english)?.also { synchronized(previewTrailerCache){ previewTrailerCache[key]=it } }
+        val chosenItalian = ItalianTrailerPolicy.ordered(combined.filter(ItalianTrailerPolicy::isItalian))
+        val chosen = if (chosenItalian.isNotEmpty()) {
+            // Italian videos are first, other already-known videos are fallbacks.
+            ItalianTrailerPolicy.ordered(combined)
+        } else {
+            // Request a different language only when no Italian trailer is available.
+            val english = try { load("en-US") }
+            catch (e: kotlinx.coroutines.CancellationException) { throw e }
+            catch (_:Exception) { emptyList() }
+            ItalianTrailerPolicy.ordered(combined + english)
+        }
+        if (chosen.isNotEmpty()) synchronized(previewTrailerCache) { previewTrailerCache[key] = chosen }
+        return chosen
     }
 
-    suspend fun moviePreviewTrailer(model: Movie): String? {
-        if (!UserPreferences.enableTmdb) return model.trailer
-        try {
-            val year = model.released?.get(java.util.Calendar.YEAR)
-            val candidate = findBestMovieMatch(model.title,year,"it-IT") ?: return model.trailer
-            val details = TMDb3.Movies.details(candidate.id,
-                listOf(TMDb3.Params.AppendToResponse.Movie.EXTERNAL_IDS, TMDb3.Params.AppendToResponse.Movie.VIDEOS),"it-IT")
-            if (!VisionMetadataPolicy.sameTitle(model.imdbId, details.externalIds?.imdbId, model.title, details.title, year,
-                    details.releaseDate?.take(4)?.toIntOrNull())) return model.trailer
-            return bestPreview("movie:${details.id}",details.videos?.results) { language ->
-                TMDb3.Movies.videos(details.id,language)
-            } ?: model.trailer
+    suspend fun moviePreviewTrailer(model: Movie): String? = moviePreviewTrailers(model).firstOrNull()
+    suspend fun tvPreviewTrailer(model: TvShow): String? = tvPreviewTrailers(model).firstOrNull()
+
+    suspend fun moviePreviewTrailers(model: Movie): List<String> {
+        val fallback = listOfNotNull(model.trailer)
+        if (!UserPreferences.enableTmdb) return fallback
+        return try {
+            val exactId = TrailerPreviewPolicy.verifiedTmdbId(model.providerName, model.id)
+            if (exactId != null) {
+                (bestPreview("movie:$exactId", null) { language -> TMDb3.Movies.videos(exactId, language) } + fallback).distinct()
+            } else {
+                val year = model.released?.get(java.util.Calendar.YEAR)
+                val candidate = findBestMovieMatch(model.title,year,"it-IT") ?: return fallback
+                val details = TMDb3.Movies.details(candidate.id,
+                    listOf(TMDb3.Params.AppendToResponse.Movie.EXTERNAL_IDS, TMDb3.Params.AppendToResponse.Movie.VIDEOS),"it-IT")
+                if (!VisionMetadataPolicy.sameTitle(model.imdbId, details.externalIds?.imdbId, model.title, details.title, year,
+                        details.releaseDate?.take(4)?.toIntOrNull())) return fallback
+                (bestPreview("movie:${details.id}",details.videos?.results) { language ->
+                    TMDb3.Movies.videos(details.id,language)
+                } + fallback).distinct()
+            }
         } catch (e: kotlinx.coroutines.CancellationException) { throw e }
-        catch (_: Exception) { return model.trailer }
+        catch (_: Exception) { fallback }
     }
 
-    suspend fun tvPreviewTrailer(model: TvShow): String? {
-        if (!UserPreferences.enableTmdb) return model.trailer
-        try {
-            val year = model.released?.get(java.util.Calendar.YEAR)
-            val candidate = findBestTvMatch(model.title,year,"it-IT") ?: return model.trailer
-            val details = TMDb3.TvSeries.details(candidate.id,
-                listOf(TMDb3.Params.AppendToResponse.Tv.EXTERNAL_IDS, TMDb3.Params.AppendToResponse.Tv.VIDEOS),"it-IT")
-            if (!VisionMetadataPolicy.sameTitle(model.imdbId, details.externalIds?.imdbId, model.title, details.name, year,
-                    details.firstAirDate?.take(4)?.toIntOrNull())) return model.trailer
-            return bestPreview("tv:${details.id}",details.videos?.results) { language ->
-                TMDb3.TvSeries.videos(details.id,language)
-            } ?: model.trailer
+    suspend fun tvPreviewTrailers(model: TvShow): List<String> {
+        val fallback = listOfNotNull(model.trailer)
+        if (!UserPreferences.enableTmdb) return fallback
+        return try {
+            val exactId = TrailerPreviewPolicy.verifiedTmdbId(model.providerName, model.id)
+            if (exactId != null) {
+                (bestPreview("tv:$exactId", null) { language -> TMDb3.TvSeries.videos(exactId, language) } + fallback).distinct()
+            } else {
+                val year = model.released?.get(java.util.Calendar.YEAR)
+                val candidate = findBestTvMatch(model.title,year,"it-IT") ?: return fallback
+                val details = TMDb3.TvSeries.details(candidate.id,
+                    listOf(TMDb3.Params.AppendToResponse.Tv.EXTERNAL_IDS, TMDb3.Params.AppendToResponse.Tv.VIDEOS),"it-IT")
+                if (!VisionMetadataPolicy.sameTitle(model.imdbId, details.externalIds?.imdbId, model.title, details.name, year,
+                        details.firstAirDate?.take(4)?.toIntOrNull())) return fallback
+                (bestPreview("tv:${details.id}",details.videos?.results) { language ->
+                    TMDb3.TvSeries.videos(details.id,language)
+                } + fallback).distinct()
+            }
         } catch (e: kotlinx.coroutines.CancellationException) { throw e }
-        catch (_: Exception) { return model.trailer }
+        catch (_: Exception) { fallback }
     }
 
     suspend fun getMovie(title: String, year: Int? = null, language: String? = null): Movie? {
