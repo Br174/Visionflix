@@ -2,6 +2,7 @@ package com.streamflixreborn.streamflix.fragments.player
 
 import com.streamflixreborn.streamflix.providers.Lab211Web
 import android.app.Dialog
+import com.streamflixreborn.streamflix.providers.Lab212Navigation
 import android.content.Context
 import android.graphics.Color
 import android.view.View
@@ -66,7 +67,7 @@ internal class Lab210WebPlayer(context:Context):Dialog(context,android.R.style.T
             text="Browser"
             setOnClickListener {
                 try {
-                    val target=original ?: url
+                    val target=Lab212Navigation.browser(url)
                     context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW,android.net.Uri.parse(target))
                         .addCategory(android.content.Intent.CATEGORY_BROWSABLE))
                     page.onPause()
@@ -102,21 +103,24 @@ internal class Lab210WebPlayer(context:Context):Dialog(context,android.R.style.T
         }
         CookieManager.getInstance().setAcceptThirdPartyCookies(page,false)
         page.setDownloadListener { _,_,_,_,_ -> status.text="Download non supportato" }
+        fun block(link:String):Boolean {
+            if(Lab212Navigation.allowed(link,url,original)) return false
+            fail(Lab212Navigation.warning(link))
+            return true
+        }
         page.webViewClient=object:WebViewClient() {
             override fun shouldOverrideUrlLoading(view:WebView,request:WebResourceRequest):Boolean {
                 if(!request.isForMainFrame) return request.url.scheme!="https"
-                val blocked=!Lab211Web.allowed(request.url.toString(),original)
-                if(blocked) fail("Link esterno bloccato · prova Browser")
-                return blocked
+                return block(request.url.toString())
             }
             @Deprecated("Android legacy")
-            override fun shouldOverrideUrlLoading(view:WebView,url:String)=!Lab211Web.allowed(url,original)
+            override fun shouldOverrideUrlLoading(view:WebView,url:String)=block(url)
             override fun onPageStarted(view:WebView,url:String,icon:android.graphics.Bitmap?) {
                 generation++
                 failed=false
-                if(!Lab211Web.allowed(url,original)) {
+                if(block(url)) {
                     view.stopLoading()
-                    fail("Navigazione esterna disattivata")
+
                 } else {
                     val ticket=generation
                     status.text="Caricamento · "+android.net.Uri.parse(url).host
