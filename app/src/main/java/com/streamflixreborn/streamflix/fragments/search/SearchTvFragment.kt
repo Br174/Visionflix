@@ -638,17 +638,8 @@ class SearchTvFragment : Fragment() {
             }
             italianSelector = makeSelector(
                 "Versione audio",
-                listOf(
-                    AdvancedSearchFilters.ItalianFilter.YES,
-                    AdvancedSearchFilters.ItalianFilter.NO,
-                ),
-            ) {
-                when (it) {
-                    AdvancedSearchFilters.ItalianFilter.ALL -> "Doppiato in italiano"
-                    AdvancedSearchFilters.ItalianFilter.YES -> "Doppiato in italiano"
-                    AdvancedSearchFilters.ItalianFilter.NO -> "Lingua originale"
-                }
-            }
+                listOf(AdvancedSearchFilters.ItalianFilter.YES),
+            ) { "Audio italiano verificato" }
             val currentYear = Calendar.getInstance().get(Calendar.YEAR).coerceAtLeast(2026)
             val yearValues: List<Int?> = listOf<Int?>(null) + (currentYear downTo 1888).map { it }
             yearSelector = makeSelector("Anno", yearValues) { it?.toString() ?: "Tutti" }
@@ -1975,8 +1966,8 @@ class SearchTvFragment : Fragment() {
 
     private fun openQuickAudioMenu() {
         if (!isAdded) return
-        val choices = listOf(AdvancedSearchFilters.ItalianFilter.YES, AdvancedSearchFilters.ItalianFilter.NO)
-        val labels = arrayOf("Doppiato in italiano", "Lingua originale")
+        val choices = listOf(AdvancedSearchFilters.ItalianFilter.YES)
+        val labels = arrayOf("Audio italiano verificato")
         android.app.AlertDialog.Builder(requireContext())
             .setTitle("Versione audio")
             .setSingleChoiceItems(labels, choices.indexOf(italianSelector?.value).coerceAtLeast(0)) { dialog, index ->
@@ -2069,9 +2060,7 @@ class SearchTvFragment : Fragment() {
         quickGenre?.contentDescription = "Generi: " +
             (if (chosenGenres.isEmpty()) "Tutti" else chosenGenres.joinToString { it.label })
         quickAudio?.text = "🔊"
-        quickAudio?.contentDescription = "Audio: " +
-            (if (italianSelector?.value == AdvancedSearchFilters.ItalianFilter.NO)
-                "Lingua originale" else "Doppiato in italiano")
+        quickAudio?.contentDescription = "Audio italiano verificato"
         quickDate?.text = "↕"
         quickDate?.contentDescription = "Ordina: " + Lab156UnifiedSort.label(selectedSort)
         quickCollection?.text = "🏆"

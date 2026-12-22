@@ -9,3 +9,8 @@ Base LAB212 9fc42d85cf3db1221875d3204045dc5bd0949dbd, satellite R42 3411f03cb12b
 - Iterazione 91e412f75dcd4a6d9773efd6b0fead9de04b6eb4: collaudo 51032746729 PASS, Scudo360 PASS, APK TV e mobile compilati, firma e nome verificati; solo artefatti temporanei, canale Downloader non aggiornato.
 - Gruppo tre: marchio originario Verlezza Vision all'avvio, sfondo nero uniforme, animazione leggera su TV e mobile; interfaccia italiana e traduzioni mancanti; intervallo anni TV allineato al mobile.
 - Bruno ha scelto di tenere separata la verifica delle fonti; nessun trasferimento indiscriminato. Preferenza futura per home catalogo metadati con accesso separato alle fonti autorizzate.
+
+- Iterazione d7fc0e13ac0a4d68d38ccf4abdf9e53ee3dbfcb2: collaudo 51043600138 PASS con Scudo360, APK TV e mobile compilati. Il logo e la lingua restano da verificare fisicamente.
+- Gruppo quattro: opzione audio italiano obbligatoria in ricerca, serie senza prova audio italiana escluse (nessuna nuova interrogazione dei provider), TV live non sottoposta al filtro; schede arricchite solo con metadati corrispondenti TMDb, senza alterare identità, cronologia o fonti di riproduzione. Prove JVM per lingua ed identità metadati.
+- Limite noto: le serie prive di prova audio memorizzata restano fuori dalla ricerca, anche se potrebbero avere doppiaggio italiano. Non promettere cataloghi completi o riproduzione verificata.
+- Fonte/aggiornamento domini e adattatori specifici rimangono esclusi per decisione di questa fase.

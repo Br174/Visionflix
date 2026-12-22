@@ -122,10 +122,12 @@ class MovieViewModel(id: String, private val database: AppDatabase) : ViewModel(
             // provider's own director IDs may not be TMDb person IDs, so use
             // the verified TMDb film match before creating clickable tiles.
             if (UserPreferences.enableTmdb &&
-                movie.directors.none { DirectorCredits.directorPersonId(it.id) != null }) {
+                (movie.directors.none { DirectorCredits.directorPersonId(it.id) != null } ||
+                    movie.poster.isNullOrBlank() || movie.overview.isNullOrBlank() ||
+                    movie.cast.isEmpty() || movie.trailer.isNullOrBlank())) {
                 val year = movie.released?.get(Calendar.YEAR)
                 val tmdbMatch = try {
-                    TmdbUtils.getMovie(movie.title, year, UserPreferences.currentProvider?.language ?: "it")
+                    TmdbUtils.getMovie(movie.title, year, "it")
                 } catch (e:kotlinx.coroutines.CancellationException) { throw e }
                   catch (_:Exception) { null }
                 val verified = if (DirectorCredits.matchesSourceMovie(
@@ -134,8 +136,20 @@ class MovieViewModel(id: String, private val database: AppDatabase) : ViewModel(
                     tmdbMatch?.directors.orEmpty()
                 } else emptyList()
                 val matched = DirectorCredits.reconcileWithSource(movie.directors, verified)
-                if (matched.isNotEmpty()) {
-                    _state.emit(State.SuccessLoading(movie.copy(directors = matched)))
+                if (tmdbMatch != null && com.streamflixreborn.streamflix.utils.VisionMetadataPolicy.sameTitle(
+                        movie.imdbId, tmdbMatch.imdbId, movie.title, tmdbMatch.title, year,
+                        tmdbMatch.released?.get(Calendar.YEAR))) {
+                    val enriched = movie.copy(
+                        overview = movie.overview?.takeIf { it.isNotBlank() } ?: tmdbMatch.overview,
+                        poster = movie.poster?.takeIf { it.isNotBlank() } ?: tmdbMatch.poster,
+                        banner = movie.banner?.takeIf { it.isNotBlank() } ?: tmdbMatch.banner,
+                        trailer = movie.trailer?.takeIf { it.isNotBlank() } ?: tmdbMatch.trailer,
+                        cast = movie.cast.ifEmpty { tmdbMatch.cast },
+                        directors = matched.ifEmpty { movie.directors },
+                    ).merge(movie)
+                    _state.emit(State.SuccessLoading(enriched))
+                } else if (matched.isNotEmpty()) {
+                    _state.emit(State.SuccessLoading(movie.copy(directors = matched).merge(movie)))
                 }
             }
         } catch (e: Exception) {

@@ -38,11 +38,7 @@ internal object SearchFilterPersistence {
             query = p.getString("query", "").orEmpty(),
             globalSearch = p.getBoolean("global", true),
             type = enumValue("type", AdvancedSearchFilters.ContentType.values(), AdvancedSearchFilters.ContentType.ALL),
-            italian = enumValue("italian", AdvancedSearchFilters.ItalianFilter.values(),
-                AdvancedSearchFilters.ItalianFilter.YES).let {
-                if (it == AdvancedSearchFilters.ItalianFilter.ALL)
-                    AdvancedSearchFilters.ItalianFilter.YES else it
-            },
+            italian = AdvancedSearchFilters.ItalianFilter.YES,
             year = optionalInt("year"),
             fromYear = optionalInt("from_year"),
             toYear = optionalInt("to_year"),
@@ -66,7 +62,7 @@ internal object SearchFilterPersistence {
         e.putString("query", state.query)
         e.putBoolean("global", state.globalSearch)
         e.putString("type", state.type.name)
-        e.putString("italian", state.italian.name)
+        e.putString("italian", AdvancedSearchFilters.ItalianFilter.YES.name)
         e.putString("genre", state.genre.name)
         e.putString("sort", state.sort.name)
         e.putString("platform", state.platform.name)

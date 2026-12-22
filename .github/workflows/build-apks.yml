@@ -1207,10 +1207,26 @@ jobs:
           ui=(root/'AdvancedSearchUi.kt').read_text()
           save=(root/'SearchFilterPersistence.kt').read_text()
           vm=(root/'SearchViewModel.kt').read_text()
-          assert 'Doppiato in italiano' in tv
-          assert 'Lingua originale' in tv
-          assert 'listOf("Doppiato in italiano", "Lingua originale")' in ui
-          assert 'ItalianFilter.YES else it' in save
+          import os
+          if os.environ.get('GITHUB_REF_NAME') == 'lab/vision-evolution-lab213-20261222':
+              assert 'Audio italiano verificato' in tv
+              assert 'Lingua originale' not in tv
+              assert 'listOf("Audio italiano verificato")' in ui
+              assert 'italian = AdvancedSearchFilters.ItalianFilter.YES' in save
+              gate=(root/'ItalianMovieGate.kt').read_text()
+              assert 'StrictItalianSearchPolicy.permitsOnDemand' in gate
+              assert 'is IptvProvider' in gate
+              from xml.etree import ElementTree as ET
+              proofs = list(Path('app/build/test-results/testDebugUnitTest').glob('*StrictItalianSearchPolicyTest.xml'))
+              assert proofs, 'StrictItalianSearchPolicy JUnit missing'
+              report = ET.parse(proofs[0]).getroot()
+              assert int(report.attrib.get('tests',0)) >= 3
+              assert int(report.attrib.get('failures',0)) == int(report.attrib.get('errors',0)) == 0
+          else:
+              assert 'Doppiato in italiano' in tv
+              assert 'Lingua originale' in tv
+              assert 'listOf("Doppiato in italiano", "Lingua originale")' in ui
+              assert 'ItalianFilter.YES else it' in save
           assert 'with_original_language"] = "it"' not in vm
           print('SCUDO360_LANGUAGE_SOURCE_COMPATIBLE')
           PY

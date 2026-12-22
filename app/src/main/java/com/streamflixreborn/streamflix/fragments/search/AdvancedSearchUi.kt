@@ -26,7 +26,7 @@ internal object AdvancedSearchUi {
             contentType.adapter = mobileAdapter(context, listOf("Tutti", "Film", "Serie", "Cartoni"))
             italian.adapter = mobileAdapter(
                 context,
-                listOf("Doppiato in italiano", "Lingua originale"),
+                listOf("Audio italiano verificato"),
             )
             year.adapter = mobileYearAdapter(context, "Anno: tutti")
             year.rootView.findViewById<Spinner>(R.id.et_date_from)?.adapter =
@@ -35,7 +35,7 @@ internal object AdvancedSearchUi {
                 mobileYearAdapter(context, "Al: tutti")
         } else {
             contentType.adapter = compactAdapter(context, listOf("Tutti", "Film", "Serie", "Cartoni"))
-            italian.adapter = compactAdapter(context, listOf("Doppiato in italiano", "Lingua originale"))
+            italian.adapter = compactAdapter(context, listOf("Audio italiano verificato"))
             year.adapter = yearAdapter(context)
             genre.adapter = compactAdapter(
                 context,
@@ -78,10 +78,7 @@ internal object AdvancedSearchUi {
                 3 -> AdvancedSearchFilters.ContentType.CARTOON
                 else -> AdvancedSearchFilters.ContentType.ALL
             },
-            italian = when (italian.selectedItemPosition) {
-                1 -> AdvancedSearchFilters.ItalianFilter.NO
-                else -> AdvancedSearchFilters.ItalianFilter.YES
-            },
+            italian = AdvancedSearchFilters.ItalianFilter.YES,
             genre = genre?.let {
                 AdvancedSearchFilters.GenreFilter.values()
                     .getOrElse(it.selectedItemPosition) { AdvancedSearchFilters.GenreFilter.ALL }

@@ -1,0 +1,18 @@
+package com.streamflixreborn.streamflix.fragments.search
+
+import com.streamflixreborn.streamflix.utils.Lab186AudioEvidencePolicy.Evidence
+import org.junit.Assert.*
+import org.junit.Test
+
+class StrictItalianSearchPolicyTest {
+    @Test fun permitsVerifiedItalian() {
+        assertTrue(StrictItalianSearchPolicy.permitsOnDemand(Evidence.ITALIAN, false))
+    }
+    @Test fun rejectsUnknownAndForeign() {
+        assertFalse(StrictItalianSearchPolicy.permitsOnDemand(Evidence.UNKNOWN, false))
+        assertFalse(StrictItalianSearchPolicy.permitsOnDemand(Evidence.FOREIGN, false))
+    }
+    @Test fun subtitleOnlyIsNotDubbed() {
+        assertFalse(StrictItalianSearchPolicy.permitsOnDemand(Evidence.ITALIAN, true))
+    }
+}

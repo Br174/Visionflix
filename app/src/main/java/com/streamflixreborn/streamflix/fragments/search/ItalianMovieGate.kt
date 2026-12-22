@@ -2,6 +2,10 @@ package com.streamflixreborn.streamflix.fragments.search
 
 import com.streamflixreborn.streamflix.adapters.AppAdapter
 import com.streamflixreborn.streamflix.models.Movie
+import com.streamflixreborn.streamflix.models.TvShow
+import android.content.Context
+import com.streamflixreborn.streamflix.utils.Lab186AudioEvidencePolicy
+import com.streamflixreborn.streamflix.utils.Lab186AudioEvidenceStore
 import com.streamflixreborn.streamflix.models.Video
 import com.streamflixreborn.streamflix.providers.*
 import com.streamflixreborn.streamflix.utils.AudioLanguageGuard
@@ -11,7 +15,7 @@ import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 
 /** Only the UI-facing flow gets filtered. Keep provider pagination and its cursors intact. */
-internal class ItalianMovieGate {
+internal class ItalianMovieGate(private val context: Context?) {
     private data class Key(val name: String, val id: String, val endpoint: String)
     private data class Answer(val allowed: Boolean, val expires: Long)
     private val cache = java.util.concurrent.ConcurrentHashMap<Key,Answer>()
@@ -24,8 +28,21 @@ internal class ItalianMovieGate {
         movie.providerEndpoint?.takeIf { it.isNotBlank() } ?: (provider as? EndpointManagedProvider)?.baseUrl.orEmpty())
 
     private fun allowed(item: AppAdapter.Item): Boolean {
+        if (item is TvShow) {
+            val name = item.providerName?.takeIf { it.isNotBlank() } ?: UserPreferences.currentProvider?.name
+            val provider = name?.let { Provider.findByName(it) }
+            if (provider is IptvProvider) return true
+            val mirror = item.providerEndpoint?.takeIf { it.isNotBlank() }
+                ?: name?.let { ProviderEndpointRegistry.selectedOverride(it) }.orEmpty()
+            val evidence = context?.let {
+                Lab186AudioEvidenceStore.get(it, name, item.id, mirror)
+            } ?: Lab186AudioEvidencePolicy.Evidence.UNKNOWN
+            return StrictItalianSearchPolicy.permitsOnDemand(
+                evidence, Lab186AudioEvidencePolicy.explicitlySubtitleOnly(item.title, item.quality))
+        }
         if (item !is Movie) return true
         val provider = source(item) ?: return false
+        if (provider is IptvProvider) return true
         val answer = cache[key(item,provider)] ?: return false
         return answer.allowed && answer.expires > System.currentTimeMillis()
     }

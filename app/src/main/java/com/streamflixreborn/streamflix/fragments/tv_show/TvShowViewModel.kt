@@ -268,17 +268,33 @@ class TvShowViewModel(
             // Enrich every ordinary series detail, regardless of entry tab.
             // Only validated director crew can become a clickable tile.
             if (tmdbSeriesId == null && UserPreferences.enableTmdb &&
-                orderedTvShow.directors.none { DirectorCredits.directorPersonId(it.id) != null }) {
+                (orderedTvShow.directors.none { DirectorCredits.directorPersonId(it.id) != null } ||
+                    orderedTvShow.poster.isNullOrBlank() || orderedTvShow.overview.isNullOrBlank() ||
+                    orderedTvShow.cast.isEmpty() || orderedTvShow.trailer.isNullOrBlank())) {
                 val year = orderedTvShow.released?.get(Calendar.YEAR)
-                val metadata = TmdbUtils.getTvShow(
-                    orderedTvShow.title, year, UserPreferences.currentProvider?.language ?: "it")
+                val metadata = try {
+                    TmdbUtils.getTvShow(orderedTvShow.title, year, "it")
+                } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+                  catch (_: Exception) { null }
                 if (metadata != null && DirectorCredits.matchesSourceMovie(
                         orderedTvShow.imdbId, metadata.imdbId, year,
                         metadata.released?.get(Calendar.YEAR))) {
                     val directors = DirectorCredits.reconcileWithSource(
                         orderedTvShow.directors, metadata.directors)
-                    if (directors.isNotEmpty()) {
-                        _state.emit(State.SuccessLoading(orderedTvShow.copy(directors = directors)))
+                    if (com.streamflixreborn.streamflix.utils.VisionMetadataPolicy.sameTitle(
+                            orderedTvShow.imdbId, metadata.imdbId, orderedTvShow.title, metadata.title,
+                            year, metadata.released?.get(Calendar.YEAR))) {
+                        val enriched = orderedTvShow.copy(
+                            overview = orderedTvShow.overview?.takeIf { it.isNotBlank() } ?: metadata.overview,
+                            poster = orderedTvShow.poster?.takeIf { it.isNotBlank() } ?: metadata.poster,
+                            banner = orderedTvShow.banner?.takeIf { it.isNotBlank() } ?: metadata.banner,
+                            trailer = orderedTvShow.trailer?.takeIf { it.isNotBlank() } ?: metadata.trailer,
+                            cast = orderedTvShow.cast.ifEmpty { metadata.cast },
+                            directors = directors.ifEmpty { orderedTvShow.directors },
+                        ).merge(orderedTvShow)
+                        _state.emit(State.SuccessLoading(enriched))
+                    } else if (directors.isNotEmpty()) {
+                        _state.emit(State.SuccessLoading(orderedTvShow.copy(directors = directors).merge(orderedTvShow)))
                     }
                 }
             }

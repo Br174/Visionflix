@@ -89,7 +89,7 @@ class SearchViewModel(database: AppDatabase, availabilityContext: Context? = nul
     private val _directorSuggestions = MutableStateFlow<List<People>>(emptyList())
     val directorSuggestions: Flow<List<People>> = _directorSuggestions
 
-    private val movieGate = ItalianMovieGate()
+    private val movieGate = ItalianMovieGate(availabilityContext?.applicationContext)
 
     @OptIn(ExperimentalCoroutinesApi::class)
     val state: Flow<State> = combine(
@@ -139,8 +139,7 @@ class SearchViewModel(database: AppDatabase, availabilityContext: Context? = nul
             else -> state
         }
     }.transformLatest { result ->
-        if (advancedFilters.italian == AdvancedSearchFilters.ItalianFilter.YES)
-            movieGate.check(result) { checked ->
+        movieGate.check(result) { checked ->
                 emit(checked)
                 if (result === _state.value || result is State.SuccessSearching &&
                     (_state.value as? State.SuccessSearching)?.results == result.results) {
@@ -151,7 +150,6 @@ class SearchViewModel(database: AppDatabase, availabilityContext: Context? = nul
                         result.providerResults.none { it.state is ProviderResult.State.Loading }) loadMoreGlobal()
                 }
             }
-        else emit(result)
     }.flowOn(Dispatchers.IO)
 
     var query = ""
@@ -1089,7 +1087,8 @@ class SearchViewModel(database: AppDatabase, availabilityContext: Context? = nul
 
     private fun normalizeFilters(filters: AdvancedSearchFilters): AdvancedSearchFilters {
         val hasRange = !filters.dateFrom.isNullOrBlank() || !filters.dateTo.isNullOrBlank()
-        return if (hasRange) filters.copy(year = null) else filters
+        return filters.copy(year = if (hasRange) null else filters.year,
+            italian = AdvancedSearchFilters.ItalianFilter.YES)
     }
 
     /**
