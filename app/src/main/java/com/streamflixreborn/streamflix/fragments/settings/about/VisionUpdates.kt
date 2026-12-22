@@ -15,7 +15,7 @@ import java.util.concurrent.Executors
  * The reference is informational, not an assertion that upstream changes are approved.
  */
 internal object VisionUpdates {
-    private const val REFERENCE_PREFIX = "c3651085"
+    private const val REVIEWED_REFERENCE_SHA = "efcbfe5a6a1f9c3bbd87df21fd89553be37e2896"
     private const val CHECK_INTERVAL_MS = 6L * 60L * 60L * 1000L
     private val worker = Executors.newSingleThreadExecutor()
     private val main = Handler(Looper.getMainLooper())
@@ -26,7 +26,7 @@ internal object VisionUpdates {
         val cache = app.getSharedPreferences("vision_update_metadata", Context.MODE_PRIVATE)
         val cached = cache.getString("last_seen", null)?.takeIf { shaPattern.matches(it) }
         fun display(sha: String) {
-            val label = if (sha.startsWith(REFERENCE_PREFIX)) R.string.vision_updates_same else R.string.vision_updates_changed
+            val label = if (sha == REVIEWED_REFERENCE_SHA) R.string.vision_updates_same else R.string.vision_updates_changed
             pref.summary = app.getString(label, sha.take(8))
         }
         if (cached != null) display(cached) else pref.setSummary(R.string.vision_updates_unknown)

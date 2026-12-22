@@ -102,7 +102,10 @@ class MainTvActivity : FragmentActivity() {
 
         if (savedInstanceState == null) {
             UserPreferences.currentProvider?.let {
-                navController.navigate(R.id.home)
+                navController.navigate(R.id.home, null, navOptions {
+                    launchSingleTop = true
+                    popUpTo(R.id.providers) { inclusive = true }
+                })
             }
         }
 

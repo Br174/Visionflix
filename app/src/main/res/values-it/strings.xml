@@ -27,7 +27,7 @@
     <string name="providers_favorites">Preferiti</string>
     <string name="providers_choose_title">Scegli un provider</string>
 
-    <string name="main_menu_change_provider">Cambia provider</string>
+    <string name="main_menu_change_provider">Fonti</string>
     <string name="main_menu_search">Cerca</string>
     <string name="main_menu_home">Home</string>
     <string name="main_menu_movies">Film</string>
@@ -592,4 +592,11 @@
     <string name="settings_provider_animeonlineninja_preferred_server_lat">LAT</string>
     <string name="settings_provider_animeonlineninja_preferred_server_sub">Sottotitoli</string>
     <string name="settings_app_language_polish">Polacco</string>
+    <string name="vision_guide_title">Guida TV</string>
+    <string name="vision_guide_summary">Apri un file locale XMLTV con la programmazione dei canali</string>
+    <string name="vision_guide_open">Apri la guida salvata</string>
+    <string name="vision_guide_import">Importa un file XMLTV</string>
+    <string name="vision_guide_picker_missing">Il selettore dei file non è disponibile su questo dispositivo.</string>
+    <string name="vision_guide_error">Impossibile leggere la guida. Scegli un file XMLTV valido.</string>
+    <string name="vision_guide_empty">Nessun programma in corso o futuro nel file selezionato.</string>
 </resources>

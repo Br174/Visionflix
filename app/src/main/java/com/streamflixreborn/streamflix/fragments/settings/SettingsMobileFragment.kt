@@ -76,6 +76,14 @@ class SettingsMobileFragment : PreferenceFragmentCompat() {
     private lateinit var backupRestoreManager: BackupRestoreManager
     private var backupLoadingDialog: AlertDialog? = null
 
+    private val visionGuideLauncher = registerForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri: Uri? ->
+        if (uri != null && isAdded) {
+            com.streamflixreborn.streamflix.fragments.settings.VisionGuideUi.open(this, uri, remember = true)
+        }
+    }
+
     private val exportBackupLauncher = registerForActivityResult(
         ActivityResultContracts.CreateDocument("application/json")
     ) { uri: Uri? ->
@@ -230,6 +238,15 @@ class SettingsMobileFragment : PreferenceFragmentCompat() {
     }
 
     private fun displaySettings() {
+        findPreference<Preference>("p_vision_guide")?.setOnPreferenceClickListener {
+            com.streamflixreborn.streamflix.fragments.settings.VisionGuideUi.choose(this) {
+                try { visionGuideLauncher.launch(arrayOf("application/xml", "text/xml", "application/octet-stream")) }
+                catch (_: android.content.ActivityNotFoundException) {
+                    Toast.makeText(requireContext(), R.string.vision_guide_picker_missing, Toast.LENGTH_LONG).show()
+                }
+            }
+            true
+        }
         updateOverviewLabels()
         updateProviderVisibilityState()
         SupabaseSettingsController.bind(this, lifecycleScope) { key ->

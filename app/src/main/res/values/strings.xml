@@ -27,7 +27,7 @@
     <string name="providers_favorites">Favorites</string>
     <string name="providers_choose_title">Choose a provider</string>
 
-    <string name="main_menu_change_provider">Change provider</string>
+    <string name="main_menu_change_provider">Sources</string>
     <string name="main_menu_search">Search</string>
     <string name="main_menu_home">Home</string>
     <string name="main_menu_movies">Movies</string>
@@ -599,4 +599,11 @@
     <string name="vision_updates_same">Reference unchanged (%1$s). Select to check.</string>
     <string name="vision_updates_error">Could not check. Select to retry.</string>
     <string name="vision_updates_cached">Last observed reference: %1$s. Select to check.</string>
+    <string name="vision_guide_title">TV guide</string>
+    <string name="vision_guide_summary">Open a local XMLTV programme schedule</string>
+    <string name="vision_guide_open">Open saved guide</string>
+    <string name="vision_guide_import">Import an XMLTV file</string>
+    <string name="vision_guide_picker_missing">The file picker is unavailable on this device.</string>
+    <string name="vision_guide_error">Could not read the guide. Select a valid XMLTV file.</string>
+    <string name="vision_guide_empty">No current or upcoming programme in this document.</string>
 </resources>
