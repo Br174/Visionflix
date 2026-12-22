@@ -6,6 +6,8 @@ import java.net.URI
 
 internal object ToonItaliaCatalog {
     const val root="https://toonitalia.xyz"
+    const val alternate="https://toonitalia.space"
+    fun index(doc:Document) = doc.title().contains("toonitalia",true) && cards(doc).isNotEmpty()
     fun valid(link:String):Boolean = runCatching {
         val u=URI(link)
         u.scheme=="https" && u.host.lowercase().removePrefix("www.") in setOf("toonitalia.xyz","toonitalia.space") &&
@@ -22,7 +24,7 @@ internal object ToonItaliaCatalog {
             img.absUrl(it).takeIf(AdaptiveSourceRules::isPublicHttpUrl)
         }
     }
-    fun cards(doc:Document):List<Card> = doc.select("article h2 a[href],.entry-title a[href],h2 a[href],h3 a[rel=bookmark]").mapNotNull { a ->
+    fun cards(doc:Document):List<Card> = doc.select("article h2 a[href],.entry-title a[href],h2 a[href],h3 a[rel=bookmark],article a[rel=bookmark],article h1 a[href],.wp-block-post-title a[href]").mapNotNull { a ->
         val id=a.absUrl("href").substringBefore('#')
         val title=a.text().trim()
         if(!valid(id) || URI(id).path.trim('/').isBlank() || title.isBlank() || skip.containsMatchIn(title)) return@mapNotNull null
@@ -32,10 +34,11 @@ internal object ToonItaliaCatalog {
     fun rows(doc:Document):List<Row> {
         val result=mutableListOf<Row>()
         var current=0
-        for(tr in doc.select("tr")) {
+        for(tr in doc.select("tr, .entry-content p:has(a[href]), .entry-content li:has(a[href])")) {
+            if(tr.tagName()!="tr" && tr.closest("table")!=null) continue
             val text=tr.text()
             season.find(text)?.let { current=it.groupValues[1].toInt() }
-            val first=tr.selectFirst("td,th")?.text().orEmpty()
+            val first=tr.selectFirst("td,th")?.text() ?: text
             val match=code.find(first) ?: code.find(text)
             val s=match?.groupValues?.get(1)?.toInt() ?: current
             val n=match?.groupValues?.get(2)?.toInt() ?: episode.find(first)?.groupValues?.get(1)?.toIntOrNull()
@@ -50,7 +53,7 @@ internal object ToonItaliaCatalog {
                 link.takeIf { Lab201Playback.direct(it) || Lab201Playback.bridge(it)!=null ||
                     host in setOf("maxstream","mixdrop","supervideo","streamtape") }
             }.distinct()
-            if(links.isNotEmpty()) result.add(Row(s,n,links))
+            if(links.isNotEmpty() || (s>0 && n>0)) result.add(Row(s,n,links))
         }
         return result
     }

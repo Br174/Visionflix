@@ -85,7 +85,7 @@ object ProviderEndpointRegistry {
             val p = prefs()
             trial.get()?.takeIf { it.first == providerName }?.second
                 ?: p.getString(key("tvfeed", providerName), null)
-                    ?.takeIf { tvFeedPriority(providerName) && it.isNotBlank() }
+                    ?.takeIf { tvFeedPriority(providerName) && manualEndpoint(providerName)==null && it.isNotBlank() }
                 ?: Lab204Guarda.migrate(providerName, p.getString(key("selected", providerName), null))
                 ?.takeIf { it.isNotBlank() }
                 ?: p.getString(key("manual", providerName), null)
@@ -189,7 +189,10 @@ object ProviderEndpointRegistry {
             .filter { it.language.startsWith("it", true) }.all { it in managed }
         if (!force && now - lastRefresh in 0L until REFRESH_TTL_MS) {
             val cached = cachedRemoteEntries()
-            if (cached.isNotEmpty() || providers.size > 1) return@withContext cached
+            if (full && cached.isNotEmpty()) return@withContext cached
+            if (managed.isNotEmpty() && managed.all { item ->
+                    cached.any { it.healthy && it.engineName==item.name && it.url.trimEnd('/')==item.baseUrl.trimEnd('/') }
+                }) return@withContext cached
         }
 
         val sourceUrls = Lab194WebFeed.prioritize(
@@ -250,7 +253,7 @@ object ProviderEndpointRegistry {
                             val engine = providerByName[entry.engineName] as? EndpointManagedProvider
                             val address = Lab193EndpointPolicy.firstWorking(listOf(entry.url)) { url ->
                                 if (engine is EuroBase) return@firstWorking url.takeIf { engine.availableAt(it) }
-                                val response = probe(url)
+                                val response = probe(url, quick = true)
                                 if (engine == null) return@firstWorking null
                                 if (!response.first && engine === AdaptiveCinemaProvider) return@firstWorking null
                                 // A native client may succeed even if a generic homepage check fails.
@@ -273,7 +276,7 @@ object ProviderEndpointRegistry {
                     val fromFeed = group.zip(result).filter { (original, tested) ->
                         tested.healthy && (name to original.url) in preferred
                     }.map { it.second.url }
-                    if (tvFeedPriority(name) && engine != null) {
+                    if (tvFeedPriority(name) && engine != null && manualEndpoint(name)==null) {
                         val p = prefs()
                         val hasFeedEntry = group.any { (name to it.url) in preferred }
                         if (hasFeedEntry) {
@@ -333,6 +336,7 @@ object ProviderEndpointRegistry {
     }
 
     private suspend fun hasCatalogue(provider: EndpointManagedProvider, address: String): Boolean {
+        if (provider === ToonItaliaProvider) return ToonItaliaProvider.indexAt(address)!=null
         if (provider is EuroBase) return provider.availableAt(address)
         if (provider === Altadefinizione01Provider) return Altadefinizione01Provider.hasCatalogueAt(address)
         if (provider === AdaptiveCinemaProvider) return AdaptiveCinemaProvider.recognizesSite(address)
@@ -359,6 +363,20 @@ object ProviderEndpointRegistry {
                     val p = prefs()
                     val auto = key("auto", provider.name)
                     val good = key("lastgood", provider.name)
+                    if(provider === ToonItaliaProvider) {
+                        if(manualEndpoint(provider.name)!=null) return@withPermit null
+                        for(root in listOf(ToonItaliaCatalog.root,ToonItaliaCatalog.alternate)) {
+                            val found=try { ToonItaliaProvider.indexAt(root) }
+                                catch(e:kotlinx.coroutines.CancellationException) { throw e }
+                                catch(e:Exception) {
+                                    if(Lab204Catalog.is451(e)) return@withPermit null
+                                    null
+                                } ?: continue
+                            p.edit().putString(auto,found).putString(good,found).apply()
+                            return@withPermit provider.name to found
+                        }
+                        return@withPermit null
+                    }
                     val urls = Lab193EndpointPolicy.candidates(emptyList(), p.getString(auto, null),
                         p.getString(good, null), provider.builtInBaseUrl).mapNotNull(::normalizeUrl)
                     val chosen = Lab193EndpointPolicy.firstWorking(urls) { url ->
@@ -643,7 +661,8 @@ object ProviderEndpointRegistry {
     private fun resolveEngine(url: String, explicitEngine: String): String? =
         if (Lab200Sources.nonHtml(url)) null else Lab194WebFeed.engine(url, explicitEngine)
 
-    private fun probe(url: String): Pair<Boolean, String?> {
+    private val shortProbe by lazy { client.newBuilder().callTimeout(2, TimeUnit.SECONDS).build() }
+    private fun probe(url: String, quick: Boolean = false): Pair<Boolean, String?> {
         val normalized = normalizeUrl(url) ?: return false to null
         return runCatching {
             val request = Request.Builder()
@@ -651,7 +670,7 @@ object ProviderEndpointRegistry {
                 .header("User-Agent", "Mozilla/5.0 (Android) VerlezzaVision/1.0")
                 .get()
                 .build()
-            client.newCall(request).execute().use { response ->
+            (if(quick) shortProbe else client).newCall(request).execute().use { response ->
                 val content = if (response.code in 200..299) {
                     runCatching { response.peekBody(1024).string().lowercase() }.getOrDefault("")
                 } else ""

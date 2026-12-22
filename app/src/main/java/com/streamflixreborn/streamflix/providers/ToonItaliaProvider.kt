@@ -48,9 +48,16 @@ object ToonItaliaProvider:EndpointManagedProvider {
             error("ToonItalia · Troppi reindirizzamenti")
         }
     }
+    suspend fun indexAt(address:String):String? {
+        if(!ToonItaliaCatalog.valid(address)) return null
+        val doc=document(address.trimEnd('/')+"/")
+        if(!ToonItaliaCatalog.index(doc)) return null
+        val location=URI(doc.location())
+        return "https://"+location.host
+    }
     private fun show(doc:Document,card:ToonItaliaCatalog.Card):Show? {
         val rows=ToonItaliaCatalog.rows(doc)
-        if(rows.isEmpty()) return null
+        if(rows.isEmpty() && doc.selectFirst("article h1,.entry-title,h1") == null) return null
         val title=doc.selectFirst("h1.entry-title,article h1,h1")?.text()?.takeIf { it.isNotBlank() } ?: card.title
         if(Regex("(?i)sub[ .-]*ita").containsMatchIn(title)) return null
         val poster=card.image ?: doc.selectFirst("meta[property=og:image]")?.absUrl("content")?.takeIf { it.isNotBlank() }
@@ -80,7 +87,7 @@ object ToonItaliaProvider:EndpointManagedProvider {
     }
     override suspend fun getHome():List<Category> {
         val all=listing(1)
-        if(all.isEmpty()) error("ToonItalia · Nessuna scheda con lettore riconosciuto su "+baseUrl)
+        if(all.isEmpty()) error("ToonItalia · Nessuna scheda riconosciuta su "+baseUrl)
         return listOf(Category("Ultime uscite",all),Category("Serie",all.filterIsInstance<TvShow>()),
             Category("Film",all.filterIsInstance<Movie>())).filter { it.list.isNotEmpty() }
     }
@@ -119,7 +126,7 @@ object ToonItaliaProvider:EndpointManagedProvider {
     override suspend fun getServers(id:String,videoType:Video.Type):List<Video.Server> {
         val ep=videoType as? Video.Type.Episode
         val rows=ToonItaliaCatalog.rows(document(id.substringBefore('#')))
-        return ToonItaliaCatalog.select(rows,ep?.season?.number ?: 0,ep?.number ?: 0).map(Lab201Playback::server)
+        return ToonItaliaCatalog.select(rows,ep?.season?.number ?: 0,ep?.number ?: 0).map(Lab201Playback::server).ifEmpty { throw java.io.IOException("ToonItalia · Scheda letta, nessun link streaming riconosciuto per questa selezione") }
     }
     override suspend fun getVideo(server:Video.Server)=Lab201Playback.video(server)
 }

@@ -44,6 +44,11 @@ internal object Lab200Library {
     }
 
     suspend fun home(provider: Provider, publish: suspend (List<Category>)->Unit) = coroutineScope {
+        if(provider === ToonItaliaProvider) {
+            val rows=provider.getHome()
+            publish(listOf(Category("Esplora il catalogo",menu(true,true,emptyList())))+rows)
+            return@coroutineScope
+        }
         val restricted = java.util.concurrent.atomic.AtomicBoolean(false)
         val sections = linkedMapOf<Int,List<Category>>()
         val updates = kotlinx.coroutines.channels.Channel<Pair<Int,List<Category>>>(4)

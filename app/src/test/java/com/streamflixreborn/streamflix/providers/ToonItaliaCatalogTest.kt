@@ -34,4 +34,19 @@ class ToonItaliaCatalogTest {
         <td><a download href="https://example.org/p.mp4">File</a></td></tr></table>""",root)
         assertEquals(listOf("https://uprot.net/msf/film"),ToonItaliaCatalog.select(ToonItaliaCatalog.rows(doc),0,0))
     }
+
+    @Test fun noFalsePositiveForUnavailableSite() {
+        val page=Jsoup.parse("""<title>ToonItalia</title><article><h2><a href="/abc/">Cartone</a></h2></article>""",ToonItaliaCatalog.alternate)
+        assertTrue(ToonItaliaCatalog.index(page))
+        page.title("Domain for sale")
+        assertFalse(ToonItaliaCatalog.index(page))
+    }
+    @Test fun nonTableEpisodesAndUnavailableEpisode() {
+        val page=Jsoup.parse("""<div class="entry-content"><p>Serie 02x01 <a href="https://uprot.net/msf/a">MaxStream</a></p>
+        <p>Serie 02x02 <a href="https://uprot.net/msf/b">Scarica</a></p></div>""",root)
+        val rows=ToonItaliaCatalog.rows(page)
+        assertEquals(2,rows.size)
+        assertTrue(ToonItaliaCatalog.select(rows,2,2).isEmpty())
+        assertEquals(1,ToonItaliaCatalog.select(rows,2,1).size)
+    }
 }
