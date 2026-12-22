@@ -154,19 +154,11 @@ class HomeTvFragment : Fragment() {
         if (swiperHasFocus == null && isBackgroundPinned) return
         if (swiperHasFocus == null && !swiperHasLastFocus) return
 
-        Glide.with(requireContext())
-            .load(uri)
-            .transition(DrawableTransitionOptions.withCrossFade())
-            .into(binding.ivHomeBackground)
         swiperHasLastFocus = swiperHasFocus ?: swiperHasLastFocus
     }
 
     fun pinBackground(uri: String?) {
         isBackgroundPinned = true
-        Glide.with(requireContext())
-            .load(uri)
-            .transition(DrawableTransitionOptions.withCrossFade())
-            .into(binding.ivHomeBackground)
     }
 
     fun releasePinnedBackground() {

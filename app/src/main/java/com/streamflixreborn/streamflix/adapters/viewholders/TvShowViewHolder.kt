@@ -76,6 +76,7 @@ class TvShowViewHolder(
     _binding.root
 ) {
 
+    private var focusPreview: com.streamflixreborn.streamflix.utils.FocusTrailerPreview? = null
     private val context = itemView.context
     private val database: AppDatabase
         get() = AppDatabase.getInstance(context)
@@ -217,6 +218,7 @@ class TvShowViewHolder(
     }
 
     private fun setPoster(imageView: ImageView, animate: Boolean = true) {
+        com.streamflixreborn.streamflix.utils.FocusTrailerPreview.roundPoster(imageView)
         imageView.scaleType = if (isIptvProvider()) ImageView.ScaleType.FIT_CENTER else ImageView.ScaleType.CENTER_CROP
         imageView.loadTvShowPoster(tvShow) {
             fallback(R.drawable.glide_fallback_cover)
@@ -266,8 +268,26 @@ class TvShowViewHolder(
     }
 
     private fun displayTvItem(binding: ItemTvShowTvBinding) {
+        val onHome = context.toActivity()?.getCurrentFragment() is HomeTvFragment
+        val preview = focusPreview ?: com.streamflixreborn.streamflix.utils.FocusTrailerPreview(binding.root, binding.ivTvShowPoster).also { focusPreview = it }
+        val model = tvShow
+        preview.bind(model.id, onHome && !isIptvProvider()) {
+            val year = model.released?.get(java.util.Calendar.YEAR)
+            val found = if (com.streamflixreborn.streamflix.utils.UserPreferences.enableTmdb) {
+                try { com.streamflixreborn.streamflix.utils.TmdbUtils.getTvShow(model.title, year, "it") }
+                catch (e: kotlinx.coroutines.CancellationException) { throw e }
+                catch (_: Exception) { null }
+            } else null
+            val matched = found?.takeIf {
+                com.streamflixreborn.streamflix.utils.VisionMetadataPolicy.sameTitle(
+                    model.imdbId, it.imdbId, model.title, it.title, year, it.released?.get(java.util.Calendar.YEAR))
+            }
+            com.streamflixreborn.streamflix.utils.TrailerPreviewPolicy.videoId(matched?.trailer)
+                ?: com.streamflixreborn.streamflix.utils.TrailerPreviewPolicy.videoId(model.trailer)
+        }
         binding.root.apply {
             setOnClickListener {
+                preview.stop(false)
                 onTvShowClick?.let { listener ->
                     listener(tvShow)
                     return@setOnClickListener
@@ -289,9 +309,12 @@ class TvShowViewHolder(
                 true
             }
             setOnFocusChangeListener { _, hasFocus ->
+                preview.onFocus(hasFocus)
                 val animation = if (hasFocus) AnimationUtils.loadAnimation(context, R.anim.zoom_in) else AnimationUtils.loadAnimation(context, R.anim.zoom_out)
-                startAnimation(animation)
-                animation.fillAfter = true
+                if (!onHome) {
+                    startAnimation(animation)
+                    animation.fillAfter = true
+                } else clearAnimation()
                 (context.toActivity()?.getCurrentFragment() as? HomeTvFragment)?.let { fragment ->
                     if (hasFocus) {
                         fragment.pinBackground(tvShow.banner)

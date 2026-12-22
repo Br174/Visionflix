@@ -33,6 +33,9 @@ internal object AdvancedSearchUi {
                 mobileYearAdapter(context, "Dal: tutti")
             year.rootView.findViewById<Spinner>(R.id.et_date_to)?.adapter =
                 mobileYearAdapter(context, "Al: tutti")
+            useDecadePicker(year, "Anno")
+            year.rootView.findViewById<Spinner>(R.id.et_date_from)?.let { useDecadePicker(it, "Dal") }
+            year.rootView.findViewById<Spinner>(R.id.et_date_to)?.let { useDecadePicker(it, "Al") }
         } else {
             contentType.adapter = compactAdapter(context, listOf("Tutti", "Film", "Serie", "Cartoni"))
             italian.adapter = compactAdapter(context, listOf("Audio italiano verificato"))
@@ -150,6 +153,22 @@ internal object AdvancedSearchUi {
 
     private fun mobileYearAdapter(context: Context, firstItem: String): ArrayAdapter<String> =
         mobileAdapter(context, listOf(firstItem) + years.map { it.toString() })
+
+    private fun useDecadePicker(spinner: Spinner, title: String) {
+        fun open() = YearDecadePicker.show(spinner.context,title, selectedYear(spinner)) { year ->
+            spinner.setSelection(years.indexOf(year).takeIf { it >= 0 }?.plus(1) ?: 0)
+        }
+        spinner.setOnTouchListener { _, event ->
+            if (event.action == android.view.MotionEvent.ACTION_UP) open()
+            true
+        }
+        spinner.setOnKeyListener { _, code, event ->
+            if (event.action == android.view.KeyEvent.ACTION_UP &&
+                code in listOf(android.view.KeyEvent.KEYCODE_ENTER, android.view.KeyEvent.KEYCODE_DPAD_CENTER)) {
+                open(); true
+            } else false
+        }
+    }
 
     private fun selectedYear(spinner: Spinner): Int? = spinner.selectedItemPosition
         .takeIf { it > 0 }

@@ -599,4 +599,16 @@
     <string name="vision_guide_picker_missing">Il selettore dei file non è disponibile su questo dispositivo.</string>
     <string name="vision_guide_error">Impossibile leggere la guida. Scegli un file XMLTV valido.</string>
     <string name="vision_guide_empty">Nessun programma in corso o futuro nel file selezionato.</string>
+    <string name="vision_preview_title">Anteprime e locandine</string>
+    <string name="vision_preview_enabled">Trailer automatici nelle locandine</string>
+    <string name="vision_preview_enabled_summary">Avvia il trailer dopo una pausa sulla locandina nella home TV.</string>
+    <string name="vision_preview_audio">Audio delle anteprime</string>
+    <string name="vision_preview_delay">Ritardo di apertura (ms)</string>
+    <string name="vision_preview_delay_summary">3000 ms = 3 secondi. Regolabile da 1000 a 8000 ms.</string>
+    <string name="vision_preview_next">Passa al trailer successivo</string>
+    <string name="vision_preview_next_summary">Disattivato: al termine torna alla locandina. Attivato: seleziona la locandina successiva.</string>
+    <string name="vision_preview_wide">Formato espanso</string>
+    <string name="vision_preview_wide_summary">Espande il lettore nel riquadro; il video YouTube conserva le proporzioni previste dal lettore.</string>
+    <string name="vision_poster_height">Dimensione locandine TV</string>
+    <string name="vision_poster_height_summary">Regola la dimensione delle locandine nella home e nella ricerca TV.</string>
 </resources>

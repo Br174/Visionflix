@@ -1,0 +1,20 @@
+package com.streamflixreborn.streamflix.utils
+
+import org.junit.Assert.*
+import org.junit.Test
+
+class TrailerPreviewPolicyTest {
+  @Test fun timingAndDimensions() {
+    assertEquals(3000L, TrailerPreviewPolicy.delayMillis(3001))
+    assertEquals(1000L, TrailerPreviewPolicy.delayMillis(1))
+    assertEquals(8000L, TrailerPreviewPolicy.delayMillis(10000))
+    assertEquals(290, TrailerPreviewPolicy.expandedWidth(135,20))
+    assertEquals(200, TrailerPreviewPolicy.posterHeight(180))
+  }
+  @Test fun onlyOfficialVideoIds() {
+    assertEquals("abcdefghijk", TrailerPreviewPolicy.videoId("https://www.youtube.com/watch?v=abcdefghijk"))
+    assertNull(TrailerPreviewPolicy.videoId("https://www.youtube.com.example.org/watch?v=abcdefghijk"))
+    assertNull(TrailerPreviewPolicy.videoId("https://www.youtube.com@elsewhere.org/watch?v=abcdefghijk"))
+    assertNull(TrailerPreviewPolicy.videoId("http://youtu.be/abcdefghijk"))
+  }
+}

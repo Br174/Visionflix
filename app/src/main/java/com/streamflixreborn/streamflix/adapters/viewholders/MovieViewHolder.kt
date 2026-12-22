@@ -103,6 +103,7 @@ class MovieViewHolder(
     _binding.root
 ) {
 
+    private var focusPreview: com.streamflixreborn.streamflix.utils.FocusTrailerPreview? = null
     private val context = itemView.context
     private val database: AppDatabase
         get() = AppDatabase.getInstance(context)
@@ -361,6 +362,7 @@ class MovieViewHolder(
             }
         }
 
+        com.streamflixreborn.streamflix.utils.FocusTrailerPreview.roundPoster(binding.ivMoviePoster)
         binding.ivMoviePoster.loadMoviePoster(movie) {
             centerCrop()
             transition(DrawableTransitionOptions.withCrossFade())
@@ -395,9 +397,27 @@ class MovieViewHolder(
     }
 
     private fun displayTvItem(binding: ItemMovieTvBinding) {
+        val onHome = context.toActivity()?.getCurrentFragment() is HomeTvFragment
+        val preview = focusPreview ?: com.streamflixreborn.streamflix.utils.FocusTrailerPreview(binding.root, binding.ivMoviePoster).also { focusPreview = it }
+        val model = movie
+        preview.bind(model.id, onHome) {
+            val year = model.released?.get(java.util.Calendar.YEAR)
+            val found = if (com.streamflixreborn.streamflix.utils.UserPreferences.enableTmdb) {
+                try { com.streamflixreborn.streamflix.utils.TmdbUtils.getMovie(model.title, year, "it") }
+                catch (e: kotlinx.coroutines.CancellationException) { throw e }
+                catch (_: Exception) { null }
+            } else null
+            val matched = found?.takeIf {
+                com.streamflixreborn.streamflix.utils.VisionMetadataPolicy.sameTitle(
+                    model.imdbId, it.imdbId, model.title, it.title, year, it.released?.get(java.util.Calendar.YEAR))
+            }
+            com.streamflixreborn.streamflix.utils.TrailerPreviewPolicy.videoId(matched?.trailer)
+                ?: com.streamflixreborn.streamflix.utils.TrailerPreviewPolicy.videoId(model.trailer)
+        }
         binding.root.apply {
             isFocusable = true
             setOnClickListener {
+                preview.stop(false)
                 onMovieClick?.let { listener ->
                     listener(movie)
                     return@setOnClickListener
@@ -449,12 +469,15 @@ class MovieViewHolder(
                 true
             }
             setOnFocusChangeListener { _, hasFocus ->
+                preview.onFocus(hasFocus)
                 val animation = when {
                     hasFocus -> AnimationUtils.loadAnimation(context, R.anim.zoom_in)
                     else -> AnimationUtils.loadAnimation(context, R.anim.zoom_out)
                 }
-                binding.root.startAnimation(animation)
-                animation.fillAfter = true
+                if (!onHome) {
+                    startAnimation(animation)
+                    animation.fillAfter = true
+                } else clearAnimation()
 
                 when (val fragment = context.toActivity()?.getCurrentFragment()) {
                     is HomeTvFragment -> {
@@ -468,6 +491,7 @@ class MovieViewHolder(
             }
         }
 
+        com.streamflixreborn.streamflix.utils.FocusTrailerPreview.roundPoster(binding.ivMoviePoster)
         binding.ivMoviePoster.loadMoviePoster(movie) {
             fallback(R.drawable.glide_fallback_cover)
             centerCrop()
@@ -528,6 +552,7 @@ class MovieViewHolder(
             }
         }
 
+        com.streamflixreborn.streamflix.utils.FocusTrailerPreview.roundPoster(binding.ivMoviePoster)
         binding.ivMoviePoster.loadMoviePoster(movie) {
             centerCrop()
             dontAnimate()
@@ -600,6 +625,7 @@ class MovieViewHolder(
                 animation.fillAfter = true
             }
         }
+        com.streamflixreborn.streamflix.utils.FocusTrailerPreview.roundPoster(binding.ivMoviePoster)
         binding.ivMoviePoster.loadMoviePoster(movie) {
             fallback(R.drawable.glide_fallback_cover)
             centerCrop()

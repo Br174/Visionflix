@@ -402,8 +402,8 @@ class SearchTvFragment : Fragment() {
             // Restore the native wall columns BEFORE the first adapter/layout frame.
             // LAB153 initialized at 1 column, occasionally expanding a single
             // poster to almost the full TV width when navigating back.
-            setNumColumns(6)
-            currentGridColumns = 6
+            currentGridColumns = preferredColumns(6)
+            setNumColumns(currentGridColumns)
             adapter = appAdapter.apply {
                 stateRestorationPolicy = RecyclerView.Adapter.StateRestorationPolicy.PREVENT_WHEN_EMPTY
             }
@@ -777,8 +777,39 @@ class SearchTvFragment : Fragment() {
             searchBar?.let {
                 lip.addView(it, LinearLayout.LayoutParams(0, dp(42), 1f).apply { marginEnd = dp(3) })
             }
-            fun quickIcon(icon: String, description: String, callback: () -> Unit): TextView =
-                makeActionButton(icon, primary = false).apply {
+            fun quickIcon(icon: Int, description: String, callback: () -> Unit): TextView =
+                makeActionButton("", primary = false).apply {
+                    val glyph = androidx.core.content.ContextCompat.getDrawable(requireContext(), icon)?.mutate()
+                    glyph?.setBounds(0, 0, dp(22), dp(22))
+                    setCompoundDrawables(null, glyph, null, null)
+                    includeFontPadding = false
+                    gravity = android.view.Gravity.CENTER
+                    var label: android.widget.PopupWindow? = null
+                    setOnFocusChangeListener { button, focused ->
+                        label?.dismiss()
+                        label = null
+                        glyph?.setTint(if (focused) android.graphics.Color.rgb(22,43,64) else android.graphics.Color.WHITE)
+                        if (focused && button.isShown) {
+                            val caption = TextView(requireContext()).apply {
+                                text = button.contentDescription
+                                setTextColor(Color.WHITE)
+                                textSize = 12f
+                                setPadding(dp(10),dp(5),dp(10),dp(5))
+                                background = android.graphics.drawable.GradientDrawable().apply {
+                                    setColor(Color.rgb(28,38,51)); cornerRadius = dp(6).toFloat()
+                                }
+                            }
+                            label = android.widget.PopupWindow(caption,
+                                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, false).apply {
+                                isTouchable = false
+                                showAsDropDown(button, 0, dp(4))
+                            }
+                        }
+                    }
+                    addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
+                        override fun onViewAttachedToWindow(v: View) = Unit
+                        override fun onViewDetachedFromWindow(v: View) { label?.dismiss(); label = null }
+                    })
                     textSize = 21f
                     setSingleLine(true)
                     contentDescription = description
@@ -791,14 +822,14 @@ class SearchTvFragment : Fragment() {
             // LAB190: eight compact icon-only quick filters on ONE TV row.
             // Labels and selected values are available through contentDescription
             // and in their proper accessible, DPAD-operated selection dialogs.
-            quickAll = quickIcon("🎞", "Tipo di contenuto") { openUnifiedTypeMenu() }
-            quickCountry = quickIcon("🌐", "Paese di produzione") { openQuickCountryMenu() }
-            quickGenre = quickIcon("🎭", "Genere") { showMultiGenrePicker() }
-            quickAudio = quickIcon("🔊", "Versione audio") { openQuickAudioMenu() }
-            quickDate = quickIcon("↕", "Ordina i risultati") { openUnifiedSortMenu() }
-            quickCollection = quickIcon("🏆", "Collezioni") { openCollectionMenu() }
-            quickPlatform = quickIcon("▣", "Piattaforma") { openQuickPlatformMenu() }
-            quickYear = quickIcon("📅", "Anno") { openQuickYearMenu() }
+            quickAll = quickIcon(R.drawable.ic_vision_filter_content, "Tipo di contenuto") { openUnifiedTypeMenu() }
+            quickCountry = quickIcon(R.drawable.ic_vision_filter_country, "Paese di produzione") { openQuickCountryMenu() }
+            quickGenre = quickIcon(R.drawable.ic_vision_filter_genre, "Genere") { showMultiGenrePicker() }
+            quickAudio = quickIcon(R.drawable.ic_vision_filter_audio, "Versione audio") { openQuickAudioMenu() }
+            quickDate = quickIcon(R.drawable.ic_vision_filter_sort, "Ordina i risultati") { openUnifiedSortMenu() }
+            quickCollection = quickIcon(R.drawable.ic_vision_filter_collection, "Collezioni") { openCollectionMenu() }
+            quickPlatform = quickIcon(R.drawable.ic_vision_filter_platform, "Piattaforma") { openQuickPlatformMenu() }
+            quickYear = quickIcon(R.drawable.ic_vision_filter_year, "Anno") { openQuickYearMenu() }
             dropdownArrow = TextView(requireContext()).apply {
                 id = View.generateViewId()
                 textSize = 30f
@@ -1700,8 +1731,15 @@ class SearchTvFragment : Fragment() {
         return dropdownArrow?.requestFocus() ?: llGlobalSearch.requestFocus()
     }
 
+    private fun preferredColumns(defaultColumns: Int): Int {
+        val prefs = androidx.preference.PreferenceManager.getDefaultSharedPreferences(requireContext())
+        val size = com.streamflixreborn.streamflix.utils.TrailerPreviewPolicy.posterHeight(
+            prefs.getInt(com.streamflixreborn.streamflix.utils.TrailerPreviewPolicy.POSTER_HEIGHT, 220))
+        return kotlin.math.round(defaultColumns * 220f / size).toInt().coerceIn(4,8)
+    }
+
     private fun ensureGridColumns(requested: Int) {
-        val columns = requested.coerceIn(5, 6)
+        val columns = preferredColumns(requested)
         if (columns == currentGridColumns) return
         currentGridColumns = columns
         vgvSearch.setNumColumns(columns)
@@ -1885,7 +1923,7 @@ class SearchTvFragment : Fragment() {
         }
         val position = SearchRowShortcut.clampToAvailable(
             if (byIdentity >= 0) byIdentity else requested, appAdapter.items.size)
-        vgvSearch.setNumColumns(currentGridColumns.coerceAtLeast(5))
+        vgvSearch.setNumColumns(currentGridColumns.coerceIn(4,8))
         // Never restore a stale row while the user is already on a poster.
         if (!Lab157FocusPolicy.canRestoreSelection(
                 vgvSearch.hasFocus(), position, appAdapter.items.size)) return false
@@ -1997,20 +2035,12 @@ class SearchTvFragment : Fragment() {
 
     private fun openQuickYearMenu() {
         if (!isAdded) return
-        val years: List<Int?> = listOf(null) +
-            (Calendar.getInstance().get(Calendar.YEAR).coerceAtLeast(2026) downTo 1888).map { it }
-        val labels = years.map { it?.toString() ?: "Tutti gli anni" }.toTypedArray()
-        android.app.AlertDialog.Builder(requireContext())
-            .setTitle("Anno singolo")
-            .setSingleChoiceItems(labels,
-                years.indexOf(yearSelector?.value).coerceAtLeast(0)) { dialog, index ->
-                yearSelector?.selectValue(years[index])
-                // An individual year replaces an active range, not the other filters.
-                if (years[index] != null) { fromSelector?.reset(); toSelector?.reset() }
-                dialog.dismiss()
-                quickYear?.post { updateQuickBar() }
-                submitSearch()
-            }.setNegativeButton("Annulla", null).show()
+        YearDecadePicker.show(requireContext(), "Anno singolo", yearSelector?.value) { year ->
+            yearSelector?.selectValue(year)
+            if (year != null) { fromSelector?.reset(); toSelector?.reset() }
+            updateQuickBar()
+            submitSearch()
+        }
     }
 
     private fun openCollectionMenu() {
@@ -2029,14 +2059,6 @@ class SearchTvFragment : Fragment() {
 
     private fun updateQuickBar() {
         val selectedType = typeSelector?.value
-        quickAll?.text = when (selectedType) {
-            AdvancedSearchFilters.ContentType.MOVIE -> "🎞"
-            AdvancedSearchFilters.ContentType.TV -> "📺"
-            AdvancedSearchFilters.ContentType.CARTOON -> "🖍"
-            AdvancedSearchFilters.ContentType.ANIME -> "🌸"
-            AdvancedSearchFilters.ContentType.LIVE_TV -> "📡"
-            else -> "▦"
-        }
         quickAll?.contentDescription = "Tipo: " + (when (selectedType) {
             AdvancedSearchFilters.ContentType.MOVIE -> "Film"
             AdvancedSearchFilters.ContentType.TV -> "Serie"
@@ -2046,29 +2068,18 @@ class SearchTvFragment : Fragment() {
             else -> "Tutti"
         })
         val chosenCountry = countrySelector?.value ?: AdvancedSearchFilters.CountryFilter.ALL
-        quickCountry?.text = chosenCountry.isoCode?.let { countryCode ->
-            countryCode.uppercase(java.util.Locale.ROOT).map { c ->
-                String(Character.toChars(0x1F1E6 + c.code - 'A'.code))
-            }.joinToString("")
-        } ?: "🌐"
         quickCountry?.contentDescription = "Paese: " + chosenCountry.label
         val chosenGenres = selectedGenres.ifEmpty {
             genreSelector?.value?.takeIf { it != AdvancedSearchFilters.GenreFilter.ALL }
                 ?.let { setOf(it) } ?: emptySet()
         }
-        quickGenre?.text = if (chosenGenres.size > 1) "🎭" else "🎭"
         quickGenre?.contentDescription = "Generi: " +
             (if (chosenGenres.isEmpty()) "Tutti" else chosenGenres.joinToString { it.label })
-        quickAudio?.text = "🔊"
         quickAudio?.contentDescription = "Audio italiano verificato"
-        quickDate?.text = "↕"
         quickDate?.contentDescription = "Ordina: " + Lab156UnifiedSort.label(selectedSort)
-        quickCollection?.text = "🏆"
         quickCollection?.contentDescription = "Collezioni: " + selectedCollection.label
-        quickPlatform?.text = "▣"
         quickPlatform?.contentDescription = "Piattaforma: " +
             (platformSelector?.value?.label ?: "Tutte")
-        quickYear?.text = "📅"
         quickYear?.contentDescription = "Anno: " +
             (yearSelector?.value?.toString() ?: "Tutti")
         // All selectors are shared with existing search. No duplicated filter UI.
@@ -2099,7 +2110,7 @@ class SearchTvFragment : Fragment() {
             }
         }.takeIf { it >= 0 } ?: returnPosterPosition
         if (index !in appAdapter.items.indices) return
-        vgvSearch.setNumColumns(currentGridColumns.coerceAtLeast(5))
+        vgvSearch.setNumColumns(currentGridColumns.coerceIn(4,8))
         vgvSearch.setSelectedPosition(index)
         vgvSearch.post {
             if (!isAdded) return@post
@@ -2382,7 +2393,11 @@ class SearchTvFragment : Fragment() {
         private fun openDropdown() {
             if (!isAdded) return
             try {
-                spinner.performClick()
+                if (title in listOf("Anno", "Dal", "Al") && values.all { it == null || it is Int }) {
+                    YearDecadePicker.show(requireContext(), title, value as? Int) { chosen ->
+                        spinner.setSelection(values.indexOfFirst { it == chosen }.coerceAtLeast(0), false)
+                    }
+                } else spinner.performClick()
             } catch (error: Throwable) {
                 Log.e(TAG, "Filter dropdown '$title' failed", error)
                 showSafeToast("Impossibile aprire il filtro $title")
