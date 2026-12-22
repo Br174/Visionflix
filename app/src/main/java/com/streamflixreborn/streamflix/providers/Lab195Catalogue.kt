@@ -18,7 +18,7 @@ internal object Lab195Catalogue {
     fun read(doc: Document, root: String, series: Boolean): List<Card> =
         doc.select(CARDS).mapNotNull { a ->
             val kind = a.attr("data-kind").lowercase()
-            if (series && kind == "movie" || !series && kind !in setOf("movie","film")) return@mapNotNull null
+            if (series == (kind in setOf("movie","film"))) return@mapNotNull null
             val title = a.attr("data-title").trim()
             val link = a.attr("href").trim()
             if (title.isBlank() || link.isBlank()) return@mapNotNull null

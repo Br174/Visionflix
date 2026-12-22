@@ -793,6 +793,8 @@ class MovieViewHolder(
         binding.tvMovieOverview.text = movie.overview
 
         binding.btnMovieWatchNow.apply {
+            visibility = View.VISIBLE
+            isEnabled = true
             setOnClickListener {
                 // Este botón ya navega al reproductor, no a otra página de detalles.
                 // Generalmente non necesita el cambio de proveedor, pero lo añadimos por seguridad.
@@ -924,6 +926,8 @@ class MovieViewHolder(
         binding.tvMovieOverview.text = movie.overview
 
         binding.btnMovieWatchNow.apply {
+            visibility = View.VISIBLE
+            isEnabled = true
             setOnClickListener {
                 checkProviderAndRun {
                     findNavController().navigate(MovieTvFragmentDirections.actionMovieToPlayer(

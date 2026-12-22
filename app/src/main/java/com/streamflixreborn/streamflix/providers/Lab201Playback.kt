@@ -24,7 +24,7 @@ internal object Lab201Playback {
     }
 
     fun direct(link: String): Boolean = AdaptiveSourceRules.isPublicHttpUrl(link) &&
-        URI(link).path.orEmpty().lowercase().let { it.endsWith(".mp4") || it.endsWith(".m3u8") }
+        URI(link).path.orEmpty().lowercase().let { it.endsWith(".mp4") || it.endsWith(".m3u8") || it.endsWith(".mpd") }
 
     fun server(link: String) = Video.Server(id=link, name=URI(link).host.removePrefix("www."), src=link)
 
@@ -117,7 +117,11 @@ internal object Lab201Playback {
                 if (URI(link).scheme=="https" && URI(redirect).scheme!="https") return@use emptyList()
                 return@use listOf(server(redirect))
             }
-            if (!r.isSuccessful || r.header("Content-Type").orEmpty().contains("video/",true)) return@use emptyList()
+            if (!r.isSuccessful) throw java.io.IOException("HTTP "+r.code)
+            if(r.header("Content-Disposition").orEmpty().contains("attachment",true)) return@use emptyList()
+            val detected=Lab209Compatibility.mime(link,r.header("Content-Type"))
+            if(detected in setOf("video/mp4","application/x-mpegURL","application/dash+xml"))
+                return@use listOf(server(link).apply { video=Video(source=link,type=detected) })
             val doc = org.jsoup.Jsoup.parse(r.peekBody(650000L).string(),link)
             relayLinks(doc,link)
         }
@@ -153,8 +157,9 @@ internal object Lab201Playback {
             if (!seen.add(current)) continue
             val options = try { declaredPlayer(current) }
                 catch (e: kotlinx.coroutines.CancellationException) { throw e }
-                catch (e: Exception) { failure = e; continue }
+                catch (e: Exception) { if(e.message?.startsWith("HTTP ")==true) throw e; failure = e; continue }
             for (next in options.take(4)) {
+                next.video?.let { return it }
                 if (next.src in seen) continue
                 if (direct(next.src)) return Video(source=next.src)
                 try { return com.streamflixreborn.streamflix.extractors.Extractor.extract(next.src,next) }
@@ -165,6 +170,7 @@ internal object Lab201Playback {
                     pending.add(next.src)
             }
         }
+        if(bridge(link)!=null && target==null && failure==null) throw IllegalStateException("RELAY_NO_MEDIA")
         throw failure ?: IllegalStateException("Collegamento al lettore non disponibile")
     }
 

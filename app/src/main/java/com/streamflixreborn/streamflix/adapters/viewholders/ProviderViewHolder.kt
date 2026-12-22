@@ -275,20 +275,20 @@ class ProviderViewHolder(
         }
         val dialog = android.app.AlertDialog.Builder(context)
             .setTitle("Link manuale · ${engine.name}")
-            .setMessage("Verlezza Vision verificherà il catalogo prima di salvare. Il link precedente resta attivo se la prova fallisce.")
+            .setMessage("Il link sarà applicato subito, anche se il sito non risponde. Resterà attivo fino alla modifica o al ripristino automatico.")
             .setView(field)
             .setNegativeButton("Annulla", null)
-            .setPositiveButton("Verifica e salva", null)
+            .setPositiveButton("Applica subito", null)
             .create()
         dialog.setOnShowListener {
             dialog.getButton(android.app.AlertDialog.BUTTON_POSITIVE).setOnClickListener {
                 val raw = field.text?.toString().orEmpty().trim()
-                if (!raw.startsWith("https://") && !raw.startsWith("http://")) {
-                    field.error = "Inserisci un URL http/https valido"
+                if(com.streamflixreborn.streamflix.providers.Lab209Compatibility.manual(raw)==null) {
+                    field.error = "Inserisci il dominio o un indirizzo web pubblico senza parametri"
                     return@setOnClickListener
                 }
                 dialog.dismiss()
-                Toast.makeText(context, "Verifica effettiva di ${engine.name} in corso", Toast.LENGTH_SHORT).show()
+                Toast.makeText(context, "Salvataggio in corso", Toast.LENGTH_SHORT).show()
                 val owner = context.toActivity() as? LifecycleOwner
                 val scope = owner?.lifecycleScope ?: CoroutineScope(Dispatchers.Main)
                 scope.launch {
@@ -305,7 +305,9 @@ class ProviderViewHolder(
         dialog.show()
     }
 
+    private var logoJob:kotlinx.coroutines.Job?=null
     private fun loadProviderLogo(imageView: ImageView) {
+        logoJob?.cancel()
         // Keep the only Adaptive Cinema visual override independent of remote logos.
         if (provider.provider === AdaptiveCinemaProvider) {
             imageView.setLayerType(View.LAYER_TYPE_NONE, null)
@@ -316,9 +318,29 @@ class ProviderViewHolder(
             return
         }
         val logo = provider.logo.takeIf { it.isNotEmpty() }
-        val root = provider.endpointOverride ?: provider.provider.baseUrl
+        val root = ProviderEndpointRegistry.manualEndpoint(provider.provider.name) ?: provider.endpointOverride ?: provider.provider.baseUrl
         val icon = runCatching { java.net.URI(root).resolve("/favicon.ico").toString() }.getOrNull()
             ?.takeIf { com.streamflixreborn.streamflix.providers.AdaptiveSourceRules.isPublicHttpUrl(it) }
+        val owner=context.toActivity() as? LifecycleOwner
+        if(owner!=null && provider.provider is EndpointManagedProvider) {
+            val existing=provider.provider.logo
+            logoJob=owner.lifecycleScope.launch {
+                val choices=com.streamflixreborn.streamflix.providers.Lab209Logos.find(root)
+                if(choices.isEmpty() || owner.lifecycle.currentState==androidx.lifecycle.Lifecycle.State.DESTROYED) return@launch
+                val glide=Glide.with(imageView)
+                val png=choices.filterNot { it.substringBefore('?').endsWith(".svg",true) }
+                var fallback=glide.load(logo ?: existing).fitCenter().error(glide.load(icon).error(R.drawable.ic_provider_default_logo))
+                for(url in png.asReversed()) fallback=glide.load(url).fitCenter().error(fallback)
+                val svg=choices.firstOrNull()?.takeIf { it.substringBefore('?').endsWith(".svg",true) }
+                if(svg==null) {
+                    imageView.setLayerType(View.LAYER_TYPE_NONE,null)
+                    fallback.into(imageView)
+                } else {
+                    imageView.setLayerType(View.LAYER_TYPE_SOFTWARE,null)
+                    glide.`as`(PictureDrawable::class.java).load(svg).fitCenter().error(R.drawable.ic_provider_default_logo).into(imageView)
+                }
+            }
+        }
         val isSvg = logo?.substringBefore("?")?.endsWith(".svg", ignoreCase = true) == true
 
         if (isSvg) {

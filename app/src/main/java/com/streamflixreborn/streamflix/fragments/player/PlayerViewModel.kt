@@ -189,13 +189,14 @@ class PlayerViewModel(
         try {
             val provider = origin ?: throw Exception("Provider non disponibile")
             require(aggregate || Lab202Scope.external(server) == externalOnly)
-            val video = if ((externalOnly || aggregate) && WebSourceFallback.isFallbackPlaceholder(server)) {
+            val resolvedVideo = if ((externalOnly || aggregate) && WebSourceFallback.isFallbackPlaceholder(server)) {
                 val type = lastVideoType ?: throw Exception("Contenuto non disponibile per il fallback")
                 WebSourceFallback.resolveFallbackVideo(server, type, matches)
             } else {
                 ProviderEndpointRegistry.forAudioCheck(provider,address) { provider.getVideo(server) }
             }
-            if (video.source.isEmpty()) throw Exception("No source found")
+            val video = resolvedVideo.copy(type=com.streamflixreborn.streamflix.providers.Lab209Compatibility.mime(resolvedVideo.source,resolvedVideo.type))
+            if (video.source.isBlank()) throw Exception("Il lettore non ha restituito un indirizzo video")
 
             if (lastVideoType is Video.Type.Movie) {
                 if (ItalianMoviePlayback.enabled(com.streamflixreborn.streamflix.StreamFlixApp.instance))

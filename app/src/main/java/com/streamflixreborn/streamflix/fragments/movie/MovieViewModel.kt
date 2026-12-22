@@ -124,9 +124,10 @@ class MovieViewModel(id: String, private val database: AppDatabase) : ViewModel(
             if (UserPreferences.enableTmdb &&
                 movie.directors.none { DirectorCredits.directorPersonId(it.id) != null }) {
                 val year = movie.released?.get(Calendar.YEAR)
-                val tmdbMatch = TmdbUtils.getMovie(
-                    movie.title, year, UserPreferences.currentProvider?.language ?: "it"
-                )
+                val tmdbMatch = try {
+                    TmdbUtils.getMovie(movie.title, year, UserPreferences.currentProvider?.language ?: "it")
+                } catch (e:kotlinx.coroutines.CancellationException) { throw e }
+                  catch (_:Exception) { null }
                 val verified = if (DirectorCredits.matchesSourceMovie(
                         movie.imdbId, tmdbMatch?.imdbId, year,
                         tmdbMatch?.released?.get(Calendar.YEAR))) {

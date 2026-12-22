@@ -192,7 +192,11 @@ object Altadefinizione01Provider : EndpointManagedProvider {
         val img = el.selectFirst("a > img")
         val imgUrlRaw = img?.attr("data-src") ?: ""
         val poster = normalizeUrl(imgUrlRaw)
-        val isTv = el.selectFirst(".se_num") != null || el.selectFirst(".ml-cat a[href*='/serie-tv/']") != null
+        val isTv = when (el.attr("data-kind").lowercase()) {
+            "movie","film" -> false
+            "series","tv","serie" -> true
+            else -> el.selectFirst(".se_num")?.text()?.isNotBlank()==true || el.selectFirst(".ml-cat a[href*='/serie-tv/']") != null
+        }
 
         return if (isTv) {
             TvShow(
@@ -308,21 +312,26 @@ object Altadefinizione01Provider : EndpointManagedProvider {
     override suspend fun getMovie(id: String): Movie {
         val pageAddress = Lab201Playback.page(baseUrl,id,name)
         val doc = Lab204Alta.enrich(service.getPage(pageAddress),pageAddress)
-        val title = (doc.selectFirst("#single .data h1")?.text()?.trim()
+        val rawTitle = (doc.selectFirst("#single .data h1")?.text()?.trim()
             ?: doc.selectFirst("meta[property=og:title]")?.attr("content")?.trim()
             ?: doc.selectFirst("h1,h2,title")?.text()?.trim()
             ?: "")
             .replace("Streaming HD - Altadefinizione01", "")
             .trim()
 
-        val tmdbMovie = TmdbUtils.getMovie(title, language = language)
+        val title = Lab209Compatibility.altaTitle(doc,rawTitle)
+        val tmdbMovie = try {
+            kotlinx.coroutines.withTimeoutOrNull(4500L) { TmdbUtils.getMovie(title, language = language) }
+        } catch (e:kotlinx.coroutines.CancellationException) { throw e }
+          catch (_:Exception) { null }
 
-        val poster = tmdbMovie?.poster ?: normalizeUrl(doc.selectFirst(".fix img")?.attr("data-src") ?: "")
+        val poster = tmdbMovie?.poster ?: Lab209Compatibility.poster(doc)
 
         return Movie(
+            providerName=name,
             id = id,
             title = title,
-            overview = tmdbMovie?.overview ?: doc.selectFirst(".sbox .entry-content p")?.ownText()?.trim(),
+            overview = tmdbMovie?.overview ?: Lab209Compatibility.overview(doc),
             released = tmdbMovie?.released?.let { "${it.get(java.util.Calendar.YEAR)}-${it.get(java.util.Calendar.MONTH) + 1}-${it.get(java.util.Calendar.DAY_OF_MONTH)}" }?: doc.select("p.meta_dd:has(b.icon-clock)").text().replace(Regex("[^0-9]"), "").takeIf { it.isNotBlank() },
             runtime = tmdbMovie?.runtime ?: doc.select("p.meta_dd:has(b.icon-time)").text().replace(Regex("[^0-9]"), "").toIntOrNull(),
             trailer = tmdbMovie?.trailer ?: doc.selectFirst(".btn_trailer a[href]")?.attr("href")?.takeIf { it.contains("youtube", true) },
@@ -332,19 +341,16 @@ object Altadefinizione01Provider : EndpointManagedProvider {
             banner = tmdbMovie?.banner,
             imdbId = tmdbMovie?.imdbId,
             genres = tmdbMovie?.genres ?: doc.select("p.meta_dd b[title=Genere]").firstOrNull()?.parent()?.select("a")?.map { Genre(it.attr("href"), it.text().trim()) } ?: emptyList(),
-            cast = doc.select("p.meta_dd.limpiar:has(b.icon-male) a[href]").map { el ->
-                val href = el.attr("href").trim()
-                val name = el.text().trim()
-                val tmdbPerson = tmdbMovie?.cast?.find { it.name.equals(name, ignoreCase = true) }
-                People(id = href, name = name, image = tmdbPerson?.image)
-            }
+            cast = Lab209Compatibility.actors(doc).map { (href,actor) ->
+                People(id=href,name=actor,image=tmdbMovie?.cast?.find { it.name.equals(actor,true) }?.image)
+            }.ifEmpty { tmdbMovie?.cast.orEmpty() }
         )
     }
 
     override suspend fun getTvShow(id: String): TvShow {
         val pageAddress = Lab201Playback.page(baseUrl,id,name)
         val doc = Lab204Alta.enrich(service.getPage(pageAddress),pageAddress)
-        val title = (doc.selectFirst("#single .data h1")?.text()?.trim()
+        val rawTitle = (doc.selectFirst("#single .data h1")?.text()?.trim()
             ?: doc.selectFirst("meta[property=og:title]")?.attr("content")?.trim()
             ?: doc.selectFirst("h1,h2,title")?.text()?.trim()
             ?: "")
@@ -352,9 +358,13 @@ object Altadefinizione01Provider : EndpointManagedProvider {
             .replace(" - Serie TV", "")
             .trim()
 
-        val tmdbTvShow = TmdbUtils.getTvShow(title, language = language)
+        val title = Lab209Compatibility.altaTitle(doc,rawTitle)
+        val tmdbTvShow = try {
+            kotlinx.coroutines.withTimeoutOrNull(4500L) { TmdbUtils.getTvShow(title, language = language) }
+        } catch (e:kotlinx.coroutines.CancellationException) { throw e }
+          catch (_:Exception) { null }
 
-        val poster = tmdbTvShow?.poster ?: normalizeUrl(doc.selectFirst(".fix img")?.attr("data-src") ?: "")
+        val poster = tmdbTvShow?.poster ?: Lab209Compatibility.poster(doc)
 
         val seasons = mutableListOf<Season>()
         doc.select("#tt_holder .tt_season ul li a[data-toggle=tab]").forEach { a ->
@@ -458,7 +468,7 @@ object Altadefinizione01Provider : EndpointManagedProvider {
         return TvShow(
             id = id,
             title = title,
-            overview = tmdbTvShow?.overview ?: doc.selectFirst(".sbox .entry-content p")?.ownText()?.trim(),
+            overview = tmdbTvShow?.overview ?: Lab209Compatibility.overview(doc),
             released = tmdbTvShow?.released?.let { "${it.get(java.util.Calendar.YEAR)}-${it.get(java.util.Calendar.MONTH) + 1}-${it.get(java.util.Calendar.DAY_OF_MONTH)}" },
             runtime = tmdbTvShow?.runtime,
             trailer = tmdbTvShow?.trailer ?: doc.selectFirst(".btn_trailer a[href]")?.attr("href")?.takeIf { it.contains("youtube", true) },
@@ -468,12 +478,9 @@ object Altadefinizione01Provider : EndpointManagedProvider {
             imdbId = tmdbTvShow?.imdbId,
             seasons = seasons.ifEmpty { Lab202Series.episodes(doc).keys.sorted().map { Season(id="$id#season-$it",number=it) } },
             genres = tmdbTvShow?.genres ?: doc.select("p.meta_dd:has(b.icon-medal) a[href]").map { Genre(it.attr("href"), it.text().trim()) } ?: emptyList(),
-            cast = doc.select("p.meta_dd.limpiar:has(b.icon-male) a[href]").map { el ->
-                val href = el.attr("href").trim()
-                val name = el.text().trim()
-                val tmdbPerson = tmdbTvShow?.cast?.find { it.name.equals(name, ignoreCase = true) }
-                People(id = href, name = name, image = tmdbPerson?.image)
-            }
+            cast = Lab209Compatibility.actors(doc).map { (href,actor) ->
+                People(id=href,name=actor,image=tmdbTvShow?.cast?.find { it.name.equals(actor,true) }?.image)
+            }.ifEmpty { tmdbTvShow?.cast.orEmpty() }
         )
     }
 

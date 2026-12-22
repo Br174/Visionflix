@@ -142,7 +142,9 @@ object ToonItaliaProvider:EndpointManagedProvider {
     override suspend fun getPeople(id:String,page:Int)=People(id=id,name=id,image=null)
     override suspend fun getServers(id:String,videoType:Video.Type):List<Video.Server> {
         val ep=videoType as? Video.Type.Episode
-        val rows=ToonItaliaCatalog.rows(document(id.substringBefore('#')))
+        val page=id.substringBefore('#')
+        cache.remove(page)
+        val rows=ToonItaliaCatalog.rows(document(page))
         return ToonItaliaCatalog.select(rows,ep?.season?.number ?: 0,ep?.number ?: 0).map(Lab201Playback::server).ifEmpty { throw java.io.IOException("ToonItalia · Scheda letta, nessun link streaming riconosciuto per questa selezione") }
     }
     override suspend fun getVideo(server:Video.Server)=Lab201Playback.video(server)

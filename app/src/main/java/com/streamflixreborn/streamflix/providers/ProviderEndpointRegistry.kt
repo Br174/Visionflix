@@ -84,12 +84,11 @@ object ProviderEndpointRegistry {
         runCatching {
             val p = prefs()
             trial.get()?.takeIf { it.first == providerName }?.second
+                ?: manualEndpoint(providerName)?.takeIf { it.isNotBlank() }
                 ?: p.getString(key("tvfeed", providerName), null)
                     ?.takeIf { tvFeedPriority(providerName) && manualEndpoint(providerName)==null && it.isNotBlank() }
                 ?: Lab204Guarda.migrate(providerName, p.getString(key("selected", providerName), null))
                 ?.takeIf { it.isNotBlank() }
-                ?: p.getString(key("manual", providerName), null)
-                    ?.takeIf { it.isNotBlank() }
                 ?: Lab204Guarda.migrate(providerName, p.getString(key("auto", providerName), null))
                     ?.takeIf { it.isNotBlank() }
                 ?: Lab204Guarda.migrate(providerName, p.getString(key("lastgood", providerName), null))
@@ -108,7 +107,8 @@ object ProviderEndpointRegistry {
     fun saveManualEndpoint(providerName: String, rawUrl: String): Boolean {
         val url = normalizeUrl(rawUrl) ?: return false
         return runCatching {
-            prefs().edit().remove(key("selected", providerName)).putString(key("manual", providerName), url).commit()
+            prefs().edit().remove(key("selected", providerName)).remove(key("tvfeed",providerName))
+                .putString(key("manual", providerName), url).commit()
         }.getOrDefault(false)
     }
 
@@ -493,23 +493,14 @@ object ProviderEndpointRegistry {
         }
     }
 
-    /** Keep a manual address only after a genuine engine check, without replacing prior settings on failure. */
-    suspend fun verifyAndSaveManual(provider: Provider, url: String): RefreshResult {
-        if (provider !is EndpointManagedProvider) return RefreshResult(
-            provider.name, false, "Questo provider non supporta ancora il cambio di indirizzo: serve adattare il motore"
-        )
-        val normalized = normalizeUrl(url) ?: return RefreshResult(
-            provider.name, false, "Inserisci un indirizzo http/https valido"
-        )
-        if (provider === AdaptiveCinemaProvider && !provider.recognizesSite(normalized))
-            return RefreshResult(provider.name,false,"Nessun video di prova verificato")
-        val checked = refreshOne(provider, refreshRegistry = false, requestedEndpoint = normalized, verifyServer = true)
-        if (!checked.success) return checked
-        if (!saveManualEndpoint(provider.name, normalized)) return RefreshResult(
-            provider.name, false, "Impossibile salvare il link manuale"
-        )
+    /** Saving is independent of reachability. Diagnostics are an explicit action. */
+    suspend fun verifyAndSaveManual(provider: Provider, url: String): RefreshResult = withContext(Dispatchers.IO) {
+        if(provider !is EndpointManagedProvider) return@withContext RefreshResult(provider.name,false,"Indirizzo non configurabile per questo motore")
+        val normalized=Lab209Compatibility.manual(url) ?: return@withContext RefreshResult(provider.name,false,"Inserisci un indirizzo web pubblico senza parametri, credenziali o frammenti")
+        if(!saveManualEndpoint(provider.name,normalized)) return@withContext RefreshResult(provider.name,false,"Salvataggio non riuscito")
         provider.onEndpointSelectionChanged()
-        return RefreshResult(provider.name, true, "Link manuale verificato e salvato; protetto dagli aggiornamenti automatici")
+        val applied=provider.baseUrl.trimEnd('/')==normalized
+        RefreshResult(provider.name,applied,if(applied) "Indirizzo attivo: "+normalized+"\nPuoi cambiarlo o ripristinare la modalità automatica." else "Il motore non ha applicato l’indirizzo salvato")
     }
 
     /** A deliberate, slow-path diagnostic; never called during normal playback. */
