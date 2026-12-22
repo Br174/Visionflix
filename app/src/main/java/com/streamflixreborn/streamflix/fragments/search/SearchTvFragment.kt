@@ -782,9 +782,13 @@ class SearchTvFragment : Fragment() {
                     val glyph = androidx.core.content.ContextCompat.getDrawable(requireContext(), icon)?.mutate()
                     val mutedBlue = androidx.core.content.ContextCompat.getColor(requireContext(), R.color.vision_card_metadata)
                     glyph?.setTint(if (hasFocus()) Color.rgb(22,43,64) else mutedBlue)
-                    foreground = glyph
-                    foregroundGravity = android.view.Gravity.CENTER
-                    setCompoundDrawables(null, null, null, null)
+                    // Draw as a regular TextView compound drawable, not a foreground.
+                    // Explicit bounds and equal horizontal insets keep the icon visible
+                    // and centered independently of the TV's foreground rendering.
+                    val iconSize = dp(24)
+                    val inset = (dp(40) - iconSize) / 2
+                    glyph?.setBounds(0, 0, iconSize, iconSize)
+                    setCompoundDrawables(glyph, null, null, null)
                     includeFontPadding = false
                     gravity = android.view.Gravity.CENTER
                     var label: android.widget.PopupWindow? = null
@@ -817,7 +821,7 @@ class SearchTvFragment : Fragment() {
                     textSize = 21f
                     setSingleLine(true)
                     contentDescription = description
-                    setPadding(0, 0, 0, 0)
+                    setPadding(inset, 0, inset, 0)
                     setOnClickListener { callback() }
                     lip.addView(this, LinearLayout.LayoutParams(dp(40), dp(39)).apply {
                         marginEnd = dp(2)
