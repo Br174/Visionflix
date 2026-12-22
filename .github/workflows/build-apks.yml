@@ -1447,7 +1447,7 @@ jobs:
           echo "[MOTORLAB_ACTIVE_VISION_ADVANCED] $GITHUB_SHA" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Publish authorized LAB prerelease automatically
-        if: steps.stage.outputs.stage == 'LAB' && github.event_name == 'push' && startsWith(github.ref_name, 'lab/visionflix-')
+        if: steps.stage.outputs.stage == 'LAB' && github.event_name == 'push' && (startsWith(github.ref_name, 'lab/visionflix-') || github.ref_name == 'lab/vision-evolution-lab213-20261222')
         env:
           GH_TOKEN: ${{ github.token }}
         shell: bash
@@ -1462,6 +1462,7 @@ jobs:
           grep -Fxq 'PROMOTE_MADRE=false' .motorlab/LAB_AUTOPUBLISH_POLICY.txt
           case "$GITHUB_REF_NAME" in
             lab/visionflix-*) ;;
+            lab/vision-evolution-lab213-20261222) grep -Fxq 'ADDITIONAL_APPROVED_LAB=lab/vision-evolution-lab213-20261222' .motorlab/LAB_AUTOPUBLISH_POLICY.txt ;;
             *) echo "::error::LAB autodelivery restricted to Visionflix namespaced branches"; exit 74 ;;
           esac
           test "${VISIONFLIX_SIGNING_MODE:-}" = "permanent-v1"
@@ -1613,7 +1614,7 @@ jobs:
   publish_fixed_lab_downloader:
     name: Update fixed LAB Downloader link (no main or MADRE changes)
     needs: build
-    if: ${{ github.event_name == 'push' && startsWith(github.ref, 'refs/heads/lab/visionflix-') }}
+    if: ${{ github.event_name == 'push' && (startsWith(github.ref, 'refs/heads/lab/visionflix-') || github.ref == 'refs/heads/lab/vision-evolution-lab213-20261222') }}
     runs-on: ubuntu-latest
     concurrency:
       group: visionflix-lab-fixed-downloader-channel

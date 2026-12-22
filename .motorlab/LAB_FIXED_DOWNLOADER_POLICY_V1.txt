@@ -26,3 +26,5 @@ PROMOTE_MAIN_MADRE_PRODUCTION=false
 PROTECT_LAST_GOOD=true
 COST_ADDITIONAL_EUR=0
 NOTICE=AFTVnews_numeric_code_requires_one_time_external_creation_and_must_always_point_to_CHANNEL_URL_not_per_run_APK
+
+ADDITIONAL_APPROVED_LAB=lab/vision-evolution-lab213-20261222

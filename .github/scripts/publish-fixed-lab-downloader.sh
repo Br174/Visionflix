@@ -6,7 +6,14 @@ channel="visionflix-lab-current"; asset="Verlezza-Vision-TV.apk"
 url="https://github.com/$repo/releases/download/$channel/$asset"
 cert="ae10b6198ccb567386af37ad8b92d9ad40aa5bada469b8528811d447fc9612f6"
 test "$repo" = "Br174/Visionflix"
-case "$branch" in lab/visionflix-*) ;; *) exit 71;; esac
+case "$branch" in
+  lab/visionflix-*) expected_label="Verlezza Vision";;
+  lab/vision-evolution-lab213-20261222)
+    grep -Fxq 'ADDITIONAL_APPROVED_LAB=lab/vision-evolution-lab213-20261222' .motorlab/LAB_FIXED_DOWNLOADER_POLICY_V1.txt
+    grep -Fxq 'ADDITIONAL_APPROVED_LAB=lab/vision-evolution-lab213-20261222' .motorlab/LAB_AUTOPUBLISH_POLICY.txt
+    expected_label="Vision Evolution";;
+  *) exit 71;;
+esac
 grep -Fxq "AUTO_UPDATE_FIXED_LAB_URL=true" .motorlab/LAB_FIXED_DOWNLOADER_POLICY_V1.txt
 grep -Fxq "PROMOTE_MAIN_MADRE_PRODUCTION=false" .motorlab/LAB_FIXED_DOWNLOADER_POLICY_V1.txt
 grep -Fxq "PROTECTED_OLD_CODES=3875230,4768904,3938567" .motorlab/LAB_FIXED_DOWNLOADER_POLICY_V1.txt
@@ -17,7 +24,7 @@ done
 grep -Fq "$cert" "$dir/signature-info.txt"
 grep -Fq "permanent-v1" "$dir/signing-mode.txt"
 grep -Fq "package: name='com.br174.visionflix.tv.debug'" "$dir/apk-info.txt"
-grep -Fq "application-label:'Verlezza Vision'" "$dir/apk-info.txt"
+grep -Fq "application-label:'$expected_label'" "$dir/apk-info.txt"
 code="$(grep -oE "versionCode='[0-9]+'" "$dir/apk-info.txt" | sed -n '1p' | cut -d"'" -f2)"
 [[ "$code" =~ ^[0-9]+$ ]] || { echo "::error::Invalid TV versionCode"; exit 73; }
 expected="$(sha256sum "$dir/$asset" | awk '{print $1}')"

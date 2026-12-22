@@ -23,3 +23,6 @@ Base LAB212 9fc42d85cf3db1221875d3204045dc5bd0949dbd, satellite R42 3411f03cb12b
 - Anteprima YouTube incorporata nelle righe TV: dopo un ritardo regolabile 1000–8000 ms (3000 predefinito), allargamento di due celle compresa la spaziatura; animazione 250 ms e arresto alla perdita del focus. Audio attivo di default. Fine video: chiudi o seleziona successiva, configurabile. Il lettore rispetta le proporzioni e i controlli ufficiali; non si tagliano video o controlli YouTube.
 - Filtri TV: icone vettoriali coerenti, etichette al focus, scelta degli anni per decennio e singolo anno.
 - Nessuna modifica ai motori dei provider; nessuna nuova fonte. Quinto pacchetto: [run 51052391018](https://github.com/Br174/Visionflix/actions/runs/51052391018), Scudo360, firme e build TV/mobile riuscite. Test del sesto e prova su TV fisica da completare.
+
+## Consegna LAB TV su Downloader
+Il 22 dicembre Bruno ha chiesto esplicitamente di aggiornare il canale di prova esistente 6920196 alla nuova LAB213. Autorizzazione limitata al ramo esatto LAB213, senza modifica app/provider, MAIN, MADRE, vecchi codici o firma. Pubblicazione subordinata a nuova build firmata, Scudo360, artefatti TV/mobile/ZIP, prerelease immutabile e controllo checksum della URL pubblica. Il collaudo TV reale rimane a carico del dispositivo.
