@@ -52,6 +52,7 @@ class CategoryViewHolder(
     private val context = itemView.context
     private lateinit var category: Category
     private var featuredPreview: com.streamflixreborn.streamflix.utils.FocusTrailerPreview? = null
+    private var featuredArtKey: String? = null
 
     val childRecyclerView: RecyclerView?
         get() = when (_binding) {
@@ -298,10 +299,9 @@ class CategoryViewHolder(
             is Movie -> selected.poster
             is TvShow -> selected.poster
         }
-        com.bumptech.glide.Glide.with(binding.ivSwiperFeatureArt)
-            .load(art).centerCrop().fallback(R.drawable.glide_fallback_cover).into(binding.ivSwiperFeatureArt)
         val preview = featuredPreview ?: com.streamflixreborn.streamflix.utils.FocusTrailerPreview(
-            binding.root,binding.ivSwiperFeatureArt,featured=true).also { featuredPreview = it }
+            binding.root,binding.ivSwiperFeatureArt,featured=true,
+            featuredBackdrop=binding.ivSwiperBackdrop).also { featuredPreview = it }
         val modelId = when (selected) { is Movie -> selected.id; is TvShow -> selected.id }
         preview.bindCandidates("featured:$modelId:${category.selectedIndex}",true,
             fallback = com.streamflixreborn.streamflix.utils.TrailerPreviewPolicy.videoId(when (selected) {
@@ -312,6 +312,17 @@ class CategoryViewHolder(
                 is Movie -> com.streamflixreborn.streamflix.utils.TmdbUtils.moviePreviewTrailers(selected)
                 is TvShow -> com.streamflixreborn.streamflix.utils.TmdbUtils.tvPreviewTrailers(selected)
             }.mapNotNull(com.streamflixreborn.streamflix.utils.TrailerPreviewPolicy::videoId)
+        }
+        // Backdrop and hero still are normal static images, not video masks.
+        // Do not reload them on unrelated adapter rebinds while the same trailer plays.
+        if (featuredArtKey != art || binding.ivSwiperFeatureArt.drawable == null) {
+            featuredArtKey = art
+            binding.ivSwiperBackdrop.foreground =
+                com.streamflixreborn.streamflix.utils.FocusTrailerPreview.FeaturedArtworkFade()
+            com.bumptech.glide.Glide.with(binding.ivSwiperFeatureArt)
+                .load(art).centerCrop().fallback(R.drawable.glide_fallback_cover).into(binding.ivSwiperFeatureArt)
+            com.bumptech.glide.Glide.with(binding.ivSwiperBackdrop)
+                .load(art).centerCrop().into(binding.ivSwiperBackdrop)
         }
         binding.btnSwiperWatchNow.setOnFocusChangeListener { _, focused ->
             preview.onFocus(focused)

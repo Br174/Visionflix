@@ -5,6 +5,26 @@
     android:layout_width="match_parent"
     android:layout_height="wrap_content">
 
+    <!-- Static artwork is always BEHIND the player and text. It never covers YouTube. -->
+    <androidx.constraintlayout.widget.Guideline
+        android:id="@+id/guideline_backdrop"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        app:layout_constraintGuide_percent="0.28" />
+
+    <ImageView
+        android:id="@+id/iv_swiper_backdrop"
+        android:layout_width="0dp"
+        android:layout_height="0dp"
+        android:scaleType="centerCrop"
+        android:alpha="0.45"
+        android:importantForAccessibility="no"
+        app:layout_constraintStart_toStartOf="@id/guideline_backdrop"
+        app:layout_constraintEnd_toEndOf="parent"
+        app:layout_constraintTop_toTopOf="parent"
+        app:layout_constraintBottom_toBottomOf="parent" />
+
     <TextView
         android:id="@+id/tv_category_title"
         android:layout_width="0dp"

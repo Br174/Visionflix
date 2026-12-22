@@ -35,6 +35,7 @@ internal class FocusTrailerPreview(
     private val poster: ImageView,
     private val fixedGrid: Boolean = false,
     private val featured: Boolean = false,
+    private val featuredBackdrop: ImageView? = null,
 ) : View.OnAttachStateChangeListener, DefaultLifecycleObserver {
     companion object {
         private var active: WeakReference<FocusTrailerPreview>? = null
@@ -77,6 +78,9 @@ internal class FocusTrailerPreview(
     private var key: String? = null
     private var lookup: (suspend () -> List<String>)? = null
     private var fallbackVideoId: String? = null
+    private var featuredCompleted = false
+    private var originalBackdrop: android.graphics.drawable.Drawable? = null
+    private var backdropBlurred = false
     private val pendingVideos = java.util.ArrayDeque<String>()
     private var normalWidth = 0
     private var initialWidth = ViewGroup.LayoutParams.WRAP_CONTENT
@@ -94,7 +98,10 @@ internal class FocusTrailerPreview(
     fun bindCandidates(identity: String, enabled: Boolean, resizePoster: Boolean = false,
                        fallback: String? = null, findTrailers: suspend () -> List<String>) {
         val changed = key != identity || enabledOnHome != enabled
-        if (changed) stop(false)
+        if (changed) {
+            stop(false)
+            featuredCompleted = false
+        }
         key = identity
         enabledOnHome = enabled
         lookup = findTrailers
@@ -122,7 +129,8 @@ internal class FocusTrailerPreview(
 
     fun onFocus(focused: Boolean) {
         if (!focused) { stop(true); return }
-        if (!enabledOnHome || !prefs.getBoolean(TrailerPreviewPolicy.ENABLED,true)) return
+        if (!enabledOnHome || !prefs.getBoolean(TrailerPreviewPolicy.ENABLED,true) ||
+            (featured && featuredCompleted)) return
         if (job?.isActive == true || player != null || frame != null) return
         val lifecycleOwner = root.findViewTreeLifecycleOwner() ?: return
         owner?.lifecycle?.removeObserver(this)
@@ -387,6 +395,50 @@ internal class FocusTrailerPreview(
         }
     }
 
+    private fun setFeaturedBackdropBlur(blur: Boolean) {
+        if (!featured || backdropBlurred == blur) return
+        val backdrop = featuredBackdrop ?: return
+        backdropBlurred = blur
+        if (android.os.Build.VERSION.SDK_INT >= 31) {
+            val effect = if (blur) android.graphics.RenderEffect.createBlurEffect(
+                dp(18).toFloat(), dp(18).toFloat(), android.graphics.Shader.TileMode.CLAMP
+            ) else null
+            // Render effect applies ONLY to the separate static backdrop ImageView.
+            backdrop.setRenderEffect(effect)
+            return
+        }
+        // Older TV boxes: a tiny one-off bitmap blur; no per-frame processing or video drawing.
+        if (!blur) {
+            originalBackdrop?.let { backdrop.setImageDrawable(it) }
+            originalBackdrop = null
+            return
+        }
+        val drawable = backdrop.drawable ?: return
+        val bitmap = android.graphics.Bitmap.createBitmap(64,36,android.graphics.Bitmap.Config.ARGB_8888)
+        val oldBounds = android.graphics.Rect(drawable.bounds)
+        try {
+            drawable.setBounds(0,0,64,36)
+            drawable.draw(android.graphics.Canvas(bitmap))
+        } finally { drawable.setBounds(oldBounds) }
+        val pixels = IntArray(64*36)
+        bitmap.getPixels(pixels,0,64,0,0,64,36)
+        val blurred = IntArray(pixels.size)
+        for (y in 0 until 36) for (x in 0 until 64) {
+            var a=0; var r=0; var g=0; var b=0; var count=0
+            for (dy in -2..2) for (dx in -2..2) {
+                val pixel = pixels[(y+dy).coerceIn(0,35)*64+(x+dx).coerceIn(0,63)]
+                a += Color.alpha(pixel); r += Color.red(pixel); g += Color.green(pixel); b += Color.blue(pixel)
+                count++
+            }
+            blurred[y*64+x] = Color.argb(a/count,r/count,g/count,b/count)
+        }
+        bitmap.setPixels(blurred,0,64,0,0,64,36)
+        originalBackdrop = drawable
+        backdrop.setImageDrawable(android.graphics.drawable.BitmapDrawable(backdrop.resources,bitmap).apply {
+            setFilterBitmap(true)
+        })
+    }
+
     private fun startPlayer(id: String, token: Int) {
         if (!eligible(token) || !visibleEnough(root)) { stop(true); return }
         val origin = "https://${root.context.packageName}"
@@ -441,6 +493,7 @@ internal class FocusTrailerPreview(
         """.trimIndent()
         view.doOnLayout {
             if (!eligible(token) || !visibleEnough(view) || player !== view) { stop(false); return@doOnLayout }
+            setFeaturedBackdropBlur(true)
             view.loadDataWithBaseURL(origin,html,"text/html","UTF-8",null)
             owner?.lifecycleScope?.launch {
                 var elapsed = 0
@@ -462,6 +515,7 @@ internal class FocusTrailerPreview(
                             return@evaluateJavascript
                         }
                         if (result == "0" || failed) {
+                            if (featured) featuredCompleted = true
                             val row = root.parent as? RecyclerView
                             val next = row?.getChildAdapterPosition(root)?.plus(1)
                             val advance = !featured && result == "0" && prefs.getBoolean(TrailerPreviewPolicy.NEXT,false)
@@ -483,6 +537,7 @@ internal class FocusTrailerPreview(
         val token = ++generation
         job?.cancel(); job = null
         animator?.cancel(); animator = null
+        setFeaturedBackdropBlur(false)
         player?.let {
             player = null
             it.onPause()
