@@ -151,6 +151,7 @@ class PlayerTvFragment : Fragment() {
     private val viewModel by viewModelsFactory { PlayerViewModel(args.videoType, args.id) }
 
     private lateinit var player: ExoPlayer
+    private var webPlayer:Lab210WebPlayer?=null
     private var sourceDialog: android.app.AlertDialog? = null
     private fun sourceFailure(reason: String) {
         if (!isAdded || view == null || sourceDialog?.isShowing == true) return
@@ -161,10 +162,31 @@ class PlayerTvFragment : Fragment() {
             .setMessage(reason + viewModel.details().let { if (it.isBlank()) "" else "\n\n"+it } + if (native) "\n\nLa ricerca si è fermata su questo provider." else "")
             .setNegativeButton("Torna indietro") { _,_ -> findNavController().navigateUp() }
             .setOnCancelListener { if (isAdded) findNavController().navigateUp() }
+        val webButton=viewModel.webPlayerUrl?.takeIf { native }?.let { url ->
+            android.widget.Button(requireContext()).apply {
+                text="Apri lettore web · "+android.net.Uri.parse(url).host
+                isAllCaps=false
+                isFocusable=true
+                setOnClickListener {
+                    if(webPlayer?.isShowing==true) return@setOnClickListener
+                    try {
+                        val playerDialog=Lab210WebPlayer(requireContext())
+                        webPlayer=playerDialog
+                        playerDialog.setOnDismissListener { webPlayer=null; if(isAdded) this.requestFocus() }
+                        playerDialog.open(url)
+                    } catch (_:Exception) {
+                        webPlayer?.dismiss()
+                        webPlayer=null
+                        android.widget.Toast.makeText(requireContext(),"Lettore web non disponibile. Controlla Android System WebView.",android.widget.Toast.LENGTH_LONG).show()
+                    }
+                }
+            }
+        }
+        if(webButton!=null) dialog.setView(webButton)
         if (native) dialog.setNeutralButton("Riprova qui") { _,_ -> viewModel.retryNative() }
         if (native) dialog.setPositiveButton("Cerca in tutti i provider") { _,_ -> viewModel.searchElsewhere() }
         sourceDialog = dialog.show().also {
-            it.getButton(android.content.DialogInterface.BUTTON_NEGATIVE)?.requestFocus()
+            if(webButton!=null) webButton.requestFocus() else it.getButton(android.content.DialogInterface.BUTTON_NEGATIVE)?.requestFocus()
         }
     }
 
@@ -473,7 +495,7 @@ class PlayerTvFragment : Fragment() {
                                 viewModel.getVideo(nextServer)
                             } else {
                             val reason = state.error.message?.takeIf { it.startsWith("Audio ") }
-                                ?: "Riproduzione fallita dopo ${triedServers.size} tentativi."
+                                ?: if(triedServers.size==1) "Riproduzione fallita dopo un tentativo." else "Riproduzione fallita dopo ${triedServers.size} tentativi."
                             sourceFailure(reason + "\nUltimo lettore · " + state.server.name.take(50))
                             }
                         }
@@ -649,6 +671,8 @@ class PlayerTvFragment : Fragment() {
     }
 
         override fun onDestroyView() {
+            webPlayer?.dismiss()
+            webPlayer=null
             sourceDialog?.dismiss()
             sourceDialog = null
             lookupStatus(null)

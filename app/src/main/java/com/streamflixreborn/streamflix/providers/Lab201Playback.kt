@@ -106,7 +106,7 @@ internal object Lab201Playback {
             if (direct(next) || URI(next).host.lowercase().removePrefix("www.").substringBefore('.') in known)
                 server(next) else null
         }
-        return (links(doc,link)+declared).filter { it.src != link }.distinctBy { it.src }.sortedByDescending { direct(it.src) }
+        return (Lab210Page.media(doc,link)+links(doc,link)+declared).filter { it.src != link }.distinctBy { it.src }.sortedByDescending { direct(it.src) }
     }
 
     private fun declaredPlayer(link: String): List<Video.Server> {

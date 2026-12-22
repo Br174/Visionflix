@@ -50,6 +50,8 @@ class PlayerViewModel(
     var externalOnly = false
         private set
     private val aggregate = Lab202Scope.automatic(origin is com.streamflixreborn.streamflix.providers.TmdbProvider,origin?.language.orEmpty())
+    @Volatile var webPlayerUrl:String?=null
+        private set
     private val outcomes = java.util.concurrent.CopyOnWriteArrayList<String>()
     fun details(): String = outcomes.distinct().takeLast(5).joinToString("\n")
     fun retryNative() {
@@ -126,6 +128,7 @@ class PlayerViewModel(
 
     private fun getServers(videoType: Video.Type, id: String, elsewhere: Boolean = false) {
         externalOnly = elsewhere
+        webPlayerUrl=null
         outcomes.clear()
         lookupJob?.cancel()
         videoJob?.cancel()
@@ -222,6 +225,7 @@ class PlayerViewModel(
             Log.e("PlayerViewModel", "Errore estrazione video: ", e)
             kotlinx.coroutines.currentCoroutineContext().ensureActive()
             val host = runCatching { java.net.URI(server.src).host }.getOrNull() ?: "Lettore"
+            if(canAsk) com.streamflixreborn.streamflix.providers.Lab210Page.offer(server.src,externalOnly,e)?.let { webPlayerUrl=it }
             outcomes.add(host + " · " + com.streamflixreborn.streamflix.providers.Lab203Player.diagnostic(e))
             _state.emit(State.FailedLoadingVideo(e, server))
         }
