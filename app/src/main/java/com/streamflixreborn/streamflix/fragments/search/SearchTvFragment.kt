@@ -650,7 +650,7 @@ class SearchTvFragment : Fragment() {
                 }
             }
             val currentYear = Calendar.getInstance().get(Calendar.YEAR).coerceAtLeast(2026)
-            val yearValues: List<Int?> = listOf<Int?>(null) + (currentYear downTo 1900).map { it }
+            val yearValues: List<Int?> = listOf<Int?>(null) + (currentYear downTo 1888).map { it }
             yearSelector = makeSelector("Anno", yearValues) { it?.toString() ?: "Tutti" }
             genreSelector = makeSelector("Genere", AdvancedSearchFilters.GenreFilter.entries.toList()) { it.label }
             genreSelector?.setLongPressAction { showMultiGenrePicker() }
@@ -2007,7 +2007,7 @@ class SearchTvFragment : Fragment() {
     private fun openQuickYearMenu() {
         if (!isAdded) return
         val years: List<Int?> = listOf(null) +
-            (Calendar.getInstance().get(Calendar.YEAR).coerceAtLeast(2026) downTo 1900).map { it }
+            (Calendar.getInstance().get(Calendar.YEAR).coerceAtLeast(2026) downTo 1888).map { it }
         val labels = years.map { it?.toString() ?: "Tutti gli anni" }.toTypedArray()
         android.app.AlertDialog.Builder(requireContext())
             .setTitle("Anno singolo")

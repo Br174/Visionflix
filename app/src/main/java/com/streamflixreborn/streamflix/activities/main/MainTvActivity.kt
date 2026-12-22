@@ -81,13 +81,7 @@ class MainTvActivity : FragmentActivity() {
         enforceTvFullscreen()
         applyThemeNavigationChrome()
 
-        binding.ivSplashOverlay.animate()
-            .alpha(0f)
-            .setDuration(800)
-            .setStartDelay(400)
-            .withEndAction {
-                binding.ivSplashOverlay.visibility = View.GONE
-            }
+        VisionStartupLogo.play(binding.ivSplashOverlay, binding.ivSplashBrand, savedInstanceState == null)
 
         val navHostFragment = supportFragmentManager
             .findFragmentById(binding.navMainFragment.id) as NavHostFragment

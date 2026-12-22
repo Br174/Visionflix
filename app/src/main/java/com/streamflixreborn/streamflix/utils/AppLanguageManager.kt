@@ -35,45 +35,17 @@ object AppLanguageManager {
         return context.createConfigurationContext(configuration)
     }
 
-    fun getSelectedLanguage(context: Context): String {
-        val storedLanguage = context
-            .getSharedPreferences("${BuildConfig.APPLICATION_ID}.preferences", Context.MODE_PRIVATE)
-            .getString("CURRENT_LANGUAGE", null)
-            ?.takeIf { it == SYSTEM_LANGUAGE || it in getAvailableLanguageTags(context) }
-
-        return storedLanguage ?: SYSTEM_LANGUAGE
-    }
+    fun getSelectedLanguage(context: Context): String = "it"
 
     fun setSelectedLanguage(languageTag: String?) {
-        val normalized = when (languageTag) {
-            null, SYSTEM_LANGUAGE -> SYSTEM_LANGUAGE
-            else -> normalizeLanguageTag(languageTag) ?: SYSTEM_LANGUAGE
-        }
-        UserPreferences.currentLanguage = normalized
+        UserPreferences.currentLanguage = "it"
     }
 
-    fun buildLanguageEntries(context: Context): Array<CharSequence> {
-        val configuration = context.resources.configuration
-        val displayLocale = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
-            configuration.locales[0]
-        } else {
-            @Suppress("DEPRECATION")
-            configuration.locale
-        } ?: Locale.getDefault()
-        return buildList {
-            add(context.getString(R.string.settings_app_language_system))
-            addAll(
-                getAvailableLanguageTags(context).map { languageTag ->
-                    languageTag.toLocalizedDisplayName(context, displayLocale)
-                }
-            )
-        }.toTypedArray()
-    }
+    fun buildLanguageEntries(context: Context): Array<CharSequence> =
+        arrayOf(context.getString(R.string.settings_app_language_italian))
 
-    fun buildLanguageValues(context: Context): Array<CharSequence> = buildList {
-        add(SYSTEM_LANGUAGE)
-        addAll(getAvailableLanguageTags(context))
-    }.toTypedArray()
+    fun buildLanguageValues(context: Context): Array<CharSequence> = arrayOf("it")
+
 
     private fun getAvailableLanguageTags(context: Context): List<String> {
         val discoveredLanguages = context.assets.locales

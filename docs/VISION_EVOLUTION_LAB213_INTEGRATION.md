@@ -5,3 +5,7 @@ Base LAB212 9fc42d85cf3db1221875d3204045dc5bd0949dbd, satellite R42 3411f03cb12b
 - Criterio Bruno: funzioni comuni, comportamento migliore di CineSearch; funzioni esclusive Vision da mantenere. CineSearch efcbfe5a6a1f9c3bbd87df21fd89553be37e2896 AGPL-3.0, Visionflix Apache-2.0: implementazioni originali compatibili, non copia indiscriminata.
 - Vincolo aggiornato: UI italiana; film e serie esclusivamente audio italiano verificato, nessuna presunzione basata sul paese o sulla traduzione della scheda; TV live senza restrizione linguistica; trailer italiano prioritario e lingua straniera solo ripiego.
 - Restano da verificare: filtro rigoroso su fonti autorizzate, ricerca e paginazione dei cataloghi autorizzati, locandine e schede, canali TV e guide autorizzati, compatibilità fisica TV/mobile, collaudo complessivo e consegna. Nessun nuovo dominio o motore di fonti non autorizzate.
+
+- Iterazione 91e412f75dcd4a6d9773efd6b0fead9de04b6eb4: collaudo 51032746729 PASS, Scudo360 PASS, APK TV e mobile compilati, firma e nome verificati; solo artefatti temporanei, canale Downloader non aggiornato.
+- Gruppo tre: marchio originario Verlezza Vision all'avvio, sfondo nero uniforme, animazione leggera su TV e mobile; interfaccia italiana e traduzioni mancanti; intervallo anni TV allineato al mobile.
+- Bruno ha scelto di tenere separata la verifica delle fonti; nessun trasferimento indiscriminato. Preferenza futura per home catalogo metadati con accesso separato alle fonti autorizzate.
