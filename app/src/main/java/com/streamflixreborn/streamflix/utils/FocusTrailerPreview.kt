@@ -59,6 +59,9 @@ internal class FocusTrailerPreview(
     private var oldScrollStrategy: Int? = null
     private val hidden = mutableListOf<Pair<View,Int>>()
     private val faded = mutableListOf<Pair<View,Float>>()
+    private val moved = mutableListOf<Triple<View,Float,Float>>()
+    private var oldClipChildren: Boolean? = null
+    private var oldClipPadding: Boolean? = null
     private var savedBackground: android.graphics.drawable.Drawable? = null
     private var backgroundSaved = false
     private val overlayScroll = object : RecyclerView.OnScrollListener() {
@@ -96,6 +99,15 @@ internal class FocusTrailerPreview(
     }
 
     val isShowing: Boolean get() = frame != null || player != null || normalWidth > 0
+
+    fun beforeDirectionalKey(event: android.view.KeyEvent) {
+        if (event.action == android.view.KeyEvent.ACTION_DOWN && event.keyCode in listOf(
+            android.view.KeyEvent.KEYCODE_DPAD_LEFT,android.view.KeyEvent.KEYCODE_DPAD_RIGHT,
+            android.view.KeyEvent.KEYCODE_DPAD_UP,android.view.KeyEvent.KEYCODE_DPAD_DOWN)) {
+            // Restore real layout positions before Android chooses the next focus target.
+            if (isShowing) stop(false)
+        }
+    }
 
     fun onFocus(focused: Boolean) {
         if (!focused) { stop(true); return }
@@ -151,7 +163,7 @@ internal class FocusTrailerPreview(
         animator?.cancel()
         val from = root.width.takeIf { it > 0 } ?: normalWidth
         animator = ValueAnimator.ofInt(from,width).apply {
-            duration = 250
+            duration = 380
             interpolator = AccelerateDecelerateInterpolator()
             addUpdateListener {
                 if (generation == token) {
@@ -285,22 +297,28 @@ internal class FocusTrailerPreview(
                 View.MeasureSpec.makeMeasureSpec(height,View.MeasureSpec.EXACTLY))
             layer.layout(x,y,x+w,y+height)
         }
-        // Preserve the actual focused item and order; conceal only the cells temporarily occupied.
+        // Replace the selected poster only; slide its neighbours away from the growing frame.
+        oldClipChildren = row.clipChildren
+        oldClipPadding = row.clipToPadding
+        row.clipChildren = true
+        row.clipToPadding = true
+        faded.add(root to root.alpha)
+        root.alpha = 0f
         for (i in 0 until row.childCount) {
             val child = row.getChildAt(i)
-            if (child.bottom > y && child.top < y+height && child.left < endX+width && child.right > endX) {
-                faded.add(child to child.alpha)
-                child.alpha = 0f
-            }
+            if (child === root || kotlin.math.abs(child.top-root.top) > dp(8)) continue
+            val offset = TrailerPreviewPolicy.siblingOffset(child.left, startX, startWidth, endX,width)
+            if (offset != 0) moved.add(Triple(child,child.translationX,offset.toFloat()))
         }
         place(startX,startWidth)
         animator = ValueAnimator.ofFloat(0f,1f).apply {
-            duration = 250
+            duration = 380
             interpolator = AccelerateDecelerateInterpolator()
             addUpdateListener {
                 if (eligible(token) && frame === layer) {
                     val f = it.animatedValue as Float
                     place((startX+(endX-startX)*f).toInt(),(startWidth+(width-startWidth)*f).toInt())
+                    moved.forEach { (child,original,offset) -> child.translationX = original + offset*f }
                 }
             }
             addListener(object : android.animation.AnimatorListenerAdapter() {
@@ -412,8 +430,15 @@ internal class FocusTrailerPreview(
             overlayRow?.overlay?.remove(f) ?: root.removeView(f)
             frame = null
         }
-        overlayRow?.removeOnScrollListener(overlayScroll)
+        overlayRow?.let { row ->
+            row.removeOnScrollListener(overlayScroll)
+            oldClipChildren?.let { row.clipChildren = it }
+            oldClipPadding?.let { row.clipToPadding = it }
+        }
         overlayRow = null
+        oldClipChildren = null; oldClipPadding = null
+        moved.forEach { (v,value,_) -> v.translationX = value }
+        moved.clear()
         faded.forEach { (v,value) -> v.alpha = value }
         faded.clear()
         hidden.forEach { (v,value) -> v.visibility = value }

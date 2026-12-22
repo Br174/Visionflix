@@ -276,6 +276,7 @@ class TvShowViewHolder(
                 com.streamflixreborn.streamflix.utils.TmdbUtils.tvPreviewTrailer(model))
         }
         binding.root.apply {
+            setOnKeyListener { _, _, event -> preview.beforeDirectionalKey(event); false }
             setOnClickListener {
                 preview.stop(false)
                 onTvShowClick?.let { listener ->
@@ -388,7 +389,7 @@ class TvShowViewHolder(
         binding.root.apply {
             alpha = 1f
             isActivated = itemSelected
-            setOnKeyListener { _, _, event -> onTvShowKey?.invoke(tvShow, event) ?: false }
+            setOnKeyListener { _, _, event -> preview.beforeDirectionalKey(event); onTvShowKey?.invoke(tvShow, event) ?: false }
             setOnClickListener {
                 preview.stop(false)
                 onTvShowClick?.let { listener ->

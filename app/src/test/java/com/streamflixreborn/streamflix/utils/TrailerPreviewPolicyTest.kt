@@ -17,6 +17,13 @@ class TrailerPreviewPolicyTest {
     assertEquals(310, TrailerPreviewPolicy.previewLeft(620,135,20,0,910))
     assertEquals(465, TrailerPreviewPolicy.previewLeft(775,135,20,0,910))
   }
+  @Test fun neighboringPostersSlideWithoutBeingCovered() {
+    assertEquals(0, TrailerPreviewPolicy.siblingOffset(0,155,135,155,445))
+    assertEquals(310, TrailerPreviewPolicy.siblingOffset(310,155,135,155,445))
+    assertEquals(-155, TrailerPreviewPolicy.siblingOffset(155,310,135,155,445))
+    assertEquals(155, TrailerPreviewPolicy.siblingOffset(465,310,135,155,445))
+    assertEquals(-310, TrailerPreviewPolicy.siblingOffset(465,775,135,465,445))
+  }
   @Test fun onlyOfficialVideoIds() {
     assertEquals("abcdefghijk", TrailerPreviewPolicy.videoId("https://www.youtube.com/watch?v=abcdefghijk"))
     assertNull(TrailerPreviewPolicy.videoId("https://www.youtube.com.example.org/watch?v=abcdefghijk"))

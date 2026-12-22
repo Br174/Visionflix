@@ -25,6 +25,11 @@ internal object TrailerPreviewPolicy {
         // Three cells regardless of number of titles; clamp only to screen bounds.
         return target.coerceIn(min,lastStart)
     }
+    fun siblingOffset(siblingLeft: Int, anchorLeft: Int, anchorWidth: Int, expandedLeft: Int, expandedWidth: Int): Int = when {
+        siblingLeft < anchorLeft -> (expandedLeft-anchorLeft).coerceAtMost(0)
+        siblingLeft > anchorLeft -> (expandedLeft+expandedWidth-anchorLeft-anchorWidth).coerceAtLeast(0)
+        else -> 0
+    }
     fun videoId(url: String?): String? {
         val uri = runCatching { URI(url ?: return null) }.getOrNull() ?: return null
         if (uri.scheme != "https" || uri.userInfo != null || uri.port != -1) return null

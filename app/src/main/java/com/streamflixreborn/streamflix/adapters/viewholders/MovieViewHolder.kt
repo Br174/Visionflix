@@ -405,6 +405,7 @@ class MovieViewHolder(
                 com.streamflixreborn.streamflix.utils.TmdbUtils.moviePreviewTrailer(model))
         }
         binding.root.apply {
+            setOnKeyListener { _, _, event -> preview.beforeDirectionalKey(event); false }
             isFocusable = true
             setOnClickListener {
                 val fromTrailer = preview.isShowing
@@ -587,7 +588,7 @@ class MovieViewHolder(
             isFocusable = true
             alpha = 1f
             isActivated = itemSelected
-            setOnKeyListener { _, _, event -> onMovieKey?.invoke(movie, event) ?: false }
+            setOnKeyListener { _, _, event -> preview.beforeDirectionalKey(event); onMovieKey?.invoke(movie, event) ?: false }
             setOnClickListener {
                 preview.stop(false)
                 onMovieClick?.let { listener ->
