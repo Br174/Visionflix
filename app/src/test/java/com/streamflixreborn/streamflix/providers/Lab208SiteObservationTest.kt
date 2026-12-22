@@ -27,6 +27,12 @@ class Lab208SiteObservationTest {
                 }
                 val doc=Jsoup.parse(html,url)
                 val cards=ToonItaliaCatalog.cards(doc)
+                if(host.startsWith("toonitalia")) {
+                    val rows=ToonItaliaCatalog.rows(doc)
+                    println("OBS $host index="+ToonItaliaCatalog.index(doc)+" cards="+cards.size+" rows="+rows.size+
+                        " withPlayer="+rows.count { it.links.isNotEmpty() }+" distinctEpisodes="+rows.filter { it.links.isNotEmpty() && it.season>0 }.map { it.season to it.number }.distinct().size)
+                }
+                if(host.startsWith("eurostreaming")) println("OBS $host nativeCards="+EuroPages.cards(doc,host.endsWith(".design")).size)
                 println("OBS $host articles="+doc.select("article").size+" anchors="+doc.select("a[href]").size+
                     " toonCards="+cards.size+" rows="+ToonItaliaCatalog.rows(doc).size+" tr="+doc.select("tr").size+
                     " alta="+Lab193EndpointPolicy.hasAltadefinizioneCards(doc)+" guarda="+doc.select(".ml-item,.post-lst li").size)
@@ -37,6 +43,8 @@ class Lab208SiteObservationTest {
         inspect("https://toonitalia.xyz/",true)
         inspect("https://toonitalia.space/",true)
         inspect("https://toonitalia.space/io-alla-tua-eta/")
+        inspect("https://toonitalia.space/page/2/")
+        inspect("https://toonitalia.space/film-anime/")
         inspect("https://guardaseriex.my/")
         inspect("https://altadefinizionex.press/")
         inspect("https://eurostreamings.digital/")

@@ -68,9 +68,26 @@ object ToonItaliaProvider:EndpointManagedProvider {
             else TvShow(id=card.id,title=title,poster=poster,overview=overview,
                 seasons=seasons.map { Season(id=card.id+"#s"+it,number=it) })
     }
+    private val gate=Semaphore(1)
+    suspend fun verifiedRoot():String? = gate.withPermit { chooseRoot() }
+    private suspend fun chooseRoot():String? {
+        val configured=baseUrl.trimEnd('/')
+        if(ProviderEndpointRegistry.manualEndpoint(name)!=null) return configured
+        for(root in listOf(configured,ToonItaliaCatalog.root,ToonItaliaCatalog.alternate).distinct()) {
+            val found=try { indexAt(root) }
+                catch(e:CancellationException) { throw e }
+                catch(e:Exception) {
+                    if(Lab204Catalog.is451(e)) throw e
+                    null
+                } ?: continue
+            if(found!=configured) ProviderEndpointRegistry.rememberToonItalia(configured,found)
+            return found
+        }
+        return null
+    }
     private suspend fun listing(page:Int,query:String="",path:String=""):List<Show> = coroutineScope {
         require(page>0)
-        val root=baseUrl.trimEnd('/')+"/"
+        val root=(verifiedRoot() ?: throw java.io.IOException("ToonItalia · Nessun catalogo riconosciuto su .xyz o .space"))+"/"
         val suffix=if(page==1) "" else "page/$page/"
         val search=if(query.isBlank()) "" else "?s="+URLEncoder.encode(query.trim(),"UTF-8")
         val doc=document(root+path+suffix+search)

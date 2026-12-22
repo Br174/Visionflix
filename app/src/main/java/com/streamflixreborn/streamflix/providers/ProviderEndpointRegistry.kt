@@ -123,6 +123,14 @@ object ProviderEndpointRegistry {
         if (endpoint.isNullOrBlank()) selectOriginal(providerName) else selectRemote(providerName, endpoint)
     }
 
+    internal fun rememberToonItalia(before:String, address:String) {
+        val provider=ToonItaliaProvider
+        if(!ToonItaliaCatalog.valid(address) || manualEndpoint(provider.name)!=null || provider.baseUrl.trimEnd('/')!=before) return
+        val edit=prefs().edit().putString(key("auto",provider.name),address).putString(key("lastgood",provider.name),address)
+        if(selectedOverride(provider.name)?.trimEnd('/')==before) edit.remove(key("selected",provider.name))
+        edit.apply()
+    }
+
     fun selectRemote(providerName: String, url: String) {
         val normalized = normalizeUrl(url) ?: return
         runCatching {
@@ -183,6 +191,13 @@ object ProviderEndpointRegistry {
     ): List<RemoteEntry> = refreshMutex.withLock {
         withContext(Dispatchers.IO) {
         val now = System.currentTimeMillis()
+        if(providers.singleOrNull() === ToonItaliaProvider) {
+            val root=try { ToonItaliaProvider.verifiedRoot() }
+                catch(e:kotlinx.coroutines.CancellationException) { throw e }
+                catch(_:Exception) { null }
+            if(root!=null) verified[ToonItaliaProvider.name]=root
+            return@withContext cachedRemoteEntries()
+        }
         val lastRefresh = runCatching { prefs().getLong(KEY_REFRESH_AT, 0L) }.getOrDefault(0L)
         val managed = providers.filterIsInstance<EndpointManagedProvider>()
         val full = managed.isNotEmpty() && Provider.providers.keys.filterIsInstance<EndpointManagedProvider>()
@@ -365,17 +380,10 @@ object ProviderEndpointRegistry {
                     val good = key("lastgood", provider.name)
                     if(provider === ToonItaliaProvider) {
                         if(manualEndpoint(provider.name)!=null) return@withPermit null
-                        for(root in listOf(ToonItaliaCatalog.root,ToonItaliaCatalog.alternate)) {
-                            val found=try { ToonItaliaProvider.indexAt(root) }
-                                catch(e:kotlinx.coroutines.CancellationException) { throw e }
-                                catch(e:Exception) {
-                                    if(Lab204Catalog.is451(e)) return@withPermit null
-                                    null
-                                } ?: continue
-                            p.edit().putString(auto,found).putString(good,found).apply()
-                            return@withPermit provider.name to found
-                        }
-                        return@withPermit null
+                        val found=try { ToonItaliaProvider.verifiedRoot() }
+                            catch(e:kotlinx.coroutines.CancellationException) { throw e }
+                            catch(_:Exception) { null } ?: return@withPermit null
+                        return@withPermit provider.name to found
                     }
                     val urls = Lab193EndpointPolicy.candidates(emptyList(), p.getString(auto, null),
                         p.getString(good, null), provider.builtInBaseUrl).mapNotNull(::normalizeUrl)
