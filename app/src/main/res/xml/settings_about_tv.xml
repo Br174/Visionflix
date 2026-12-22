@@ -9,4 +9,10 @@
         tools:summary="@string/settings_about_version_name" />
 
 
+    <Preference
+        app:iconSpaceReserved="false"
+        app:key="p_vision_updates"
+        app:title="@string/vision_updates_title"
+        app:summary="@string/vision_updates_unknown" />
+
 </androidx.preference.PreferenceScreen>

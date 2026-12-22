@@ -12,6 +12,9 @@ class SettingsAboutMobileFragment : PreferenceFragmentCompat() {
         setPreferencesFromResource(R.xml.settings_about_mobile, rootKey)
 
         displaySettingsAbout()
+        findPreference<Preference>("p_vision_updates")?.let { pref ->
+            VisionUpdates.bind(requireContext(), pref) { isAdded }
+        }
     }
 
     private fun displaySettingsAbout() {

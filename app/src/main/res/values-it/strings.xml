@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources xmlns:tools="http://schemas.android.com/tools" tools:ignore="MissingTranslation">
-    <string name="app_name">Streamflix</string>
+    <string name="app_name">Vision Evolution</string>
 
     <string name="loading_error_title">Si è verificato un errore</string>
     <string name="loading_error_retry">Riprova</string>
@@ -505,4 +505,11 @@
     <string name="settings_refresh_cache_success">Cache aggiornata con successo</string>
     <string name="supabase_instructions_title">Istruzioni</string>
     <string name="supabase_instructions_summary">Apri nel browser la guida dettagliata per configurare account e sincronizzazione Supabase</string>
+    <string name="vision_updates_title">Aggiornamenti</string>
+    <string name="vision_updates_checking">Controllo novità del progetto sorgente…</string>
+    <string name="vision_updates_unknown">Nessun controllo disponibile. Premi per verificare.</string>
+    <string name="vision_updates_changed">Novità rilevate (%1$s), da valutare. Nessuna modifica installata.</string>
+    <string name="vision_updates_same">Riferimento invariato (%1$s). Premi per verificare.</string>
+    <string name="vision_updates_error">Controllo non riuscito. Premi per riprovare.</string>
+    <string name="vision_updates_cached">Ultimo riferimento osservato: %1$s. Premi per verificare.</string>
 </resources>

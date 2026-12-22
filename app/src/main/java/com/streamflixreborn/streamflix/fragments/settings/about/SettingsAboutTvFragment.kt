@@ -12,6 +12,9 @@ class SettingsAboutTvFragment : LeanbackPreferenceFragmentCompat() {
         setPreferencesFromResource(R.xml.settings_about_tv, rootKey)
 
         displaySettingsAbout()
+        findPreference<Preference>("p_vision_updates")?.let { pref ->
+            VisionUpdates.bind(requireContext(), pref) { isAdded }
+        }
     }
 
     private fun displaySettingsAbout() {

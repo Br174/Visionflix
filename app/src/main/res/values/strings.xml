@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources xmlns:tools="http://schemas.android.com/tools" tools:ignore="MissingTranslation">
-    <string name="app_name">Streamflix</string>
+    <string name="app_name">Vision Evolution</string>
 
     <string name="loading_error_title">An error occurred</string>
     <string name="loading_error_retry">Retry</string>
@@ -592,4 +592,11 @@
     <string name="settings_parental_tmdb_disable_blocked">You must unlock parental controls before disabling TMDb.</string>
     <string name="settings_force_extra_buffer_title">Global Extra Buffering</string>
     <string name="settings_force_extra_buffer_summary">Enable extra buffering for all servers by default</string>
+    <string name="vision_updates_title">Updates</string>
+    <string name="vision_updates_checking">Checking source project changes…</string>
+    <string name="vision_updates_unknown">No check yet. Select to check.</string>
+    <string name="vision_updates_changed">Upstream changes detected (%1$s); review pending. Nothing installed.</string>
+    <string name="vision_updates_same">Reference unchanged (%1$s). Select to check.</string>
+    <string name="vision_updates_error">Could not check. Select to retry.</string>
+    <string name="vision_updates_cached">Last observed reference: %1$s. Select to check.</string>
 </resources>
