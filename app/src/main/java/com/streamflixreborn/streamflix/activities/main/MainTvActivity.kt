@@ -6,11 +6,13 @@ import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
 import android.view.View
+import android.view.KeyEvent
 import android.view.WindowManager
 import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.viewModels
 import androidx.fragment.app.FragmentActivity
+import androidx.fragment.app.Fragment
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.flowWithLifecycle
 import androidx.lifecycle.lifecycleScope
@@ -33,6 +35,7 @@ import com.streamflixreborn.streamflix.providers.ZaluknijProvider
 import com.streamflixreborn.streamflix.ui.UpdateAppTvDialog
 import com.streamflixreborn.streamflix.utils.AppLanguageManager
 import com.streamflixreborn.streamflix.utils.ThemeManager
+import com.streamflixreborn.streamflix.utils.TvPosterFocusMemory
 import com.streamflixreborn.streamflix.utils.UserPreferences
 import com.streamflixreborn.streamflix.utils.getCurrentFragment
 import kotlinx.coroutines.launch
@@ -44,6 +47,18 @@ class MainTvActivity : FragmentActivity() {
 
     private val viewModel by viewModels<MainViewModel>()
     private lateinit var updateAppDialog: UpdateAppTvDialog
+    private val posterFocusMemory = TvPosterFocusMemory()
+
+    fun hasRememberedPoster(fragment: Fragment): Boolean = posterFocusMemory.hasAnchor(fragment)
+    fun clearRememberedPoster(fragment: Fragment) = posterFocusMemory.clear(fragment)
+
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (event.action == KeyEvent.ACTION_DOWN && event.keyCode in listOf(
+                KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT,
+                KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_DPAD_CENTER,
+                KeyEvent.KEYCODE_ENTER)) posterFocusMemory.cancelPendingForInput(currentFocus)
+        return super.dispatchKeyEvent(event)
+    }
 
     override fun attachBaseContext(newBase: android.content.Context) {
         super.attachBaseContext(AppLanguageManager.wrap(newBase))
@@ -86,6 +101,8 @@ class MainTvActivity : FragmentActivity() {
         val navHostFragment = supportFragmentManager
             .findFragmentById(binding.navMainFragment.id) as NavHostFragment
         val navController = navHostFragment.navController
+        navHostFragment.childFragmentManager.registerFragmentLifecycleCallbacks(posterFocusMemory, false)
+        posterFocusMemory.trackExisting(navHostFragment.childFragmentManager)
 
         // Manteniamo il pannello TV esterno a pieno schermo, senza reintrodurre overscan.
         // La navigazione interna torna invece al comportamento originale a scorrimento.
@@ -110,6 +127,13 @@ class MainTvActivity : FragmentActivity() {
         }
 
         binding.navMain.setupWithNavController(navController)
+        // Selecting an already active section should not destroy its view and data.
+        binding.navMain.setOnItemReselectedListener { item ->
+            if (navController.currentDestination?.id != item.itemId) {
+                navController.popBackStack(item.itemId, inclusive = false)
+            }
+            true
+        }
         updateNavigationVisibility()
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {

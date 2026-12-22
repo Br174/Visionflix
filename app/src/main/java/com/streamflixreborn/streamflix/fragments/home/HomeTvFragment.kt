@@ -40,14 +40,13 @@ class HomeTvFragment : Fragment() {
     private val binding get() = _binding!!
 
     private val viewModel: HomeViewModel by lazy {
-        val providerKey = UserPreferences.currentProvider?.name ?: "default"
         val factory = object : ViewModelProvider.Factory {
             override fun <T : ViewModel> create(modelClass: Class<T>): T {
                 @Suppress("UNCHECKED_CAST")
                 return HomeViewModel(AppDatabase.getInstance(requireContext())) as T
             }
         }
-        ViewModelProvider(this, factory).get(providerKey, HomeViewModel::class.java)
+        ViewModelProvider(requireActivity(), factory).get("vision-tv-home-session", HomeViewModel::class.java)
     }
 
     private val appAdapter = AppAdapter()
@@ -69,15 +68,8 @@ class HomeTvFragment : Fragment() {
 
         initializeHome()
 
-        // Lightweight refresh when provider changes
-        viewLifecycleOwner.lifecycleScope.launch {
-            ProviderChangeNotifier.providerChangeFlow.flowWithLifecycle(lifecycle, Lifecycle.State.STARTED).collect {
-                viewModel.getHome()
-            }
-        }
-
-        // Initial load
-        viewModel.getHome()
+        // HomeViewModel already loads and watches actual provider changes.
+        // Reopening the section must not replace its current rows or carousel selection.
 
         viewLifecycleOwner.lifecycleScope.launch {
             viewModel.state.flowWithLifecycle(lifecycle, Lifecycle.State.STARTED).collect { state ->
@@ -186,7 +178,7 @@ class HomeTvFragment : Fragment() {
                     .filterIsInstance<Category>()
                     .find { item -> item.name == Category.FEATURED }
                     ?.selectedIndex
-                    ?: 0
+                    ?: it.selectedIndex
                 it.selectedIndex = index
                 
                 // Initialize background with first item from featured category immediately

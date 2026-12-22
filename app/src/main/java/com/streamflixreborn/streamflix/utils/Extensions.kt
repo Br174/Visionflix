@@ -18,6 +18,7 @@ import android.view.inputmethod.InputMethodManager
 import androidx.fragment.app.Fragment
 import androidx.fragment.app.FragmentActivity
 import androidx.fragment.app.viewModels
+import androidx.fragment.app.activityViewModels
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.media3.common.Format
@@ -169,6 +170,16 @@ inline fun <reified T : ViewModel> Fragment.viewModelsFactory(crossinline viewMo
             override fun <T : ViewModel> create(modelClass: Class<T>): T {
                 return viewModelInitialization.invoke() as T
             }
+        }
+    }
+}
+
+/** TV catalogue data survives fragment navigation, not process termination. */
+inline fun <reified T : ViewModel> Fragment.tvSessionViewModelsFactory(crossinline initialize: () -> T): Lazy<T> {
+    return activityViewModels {
+        object : ViewModelProvider.Factory {
+            @Suppress("UNCHECKED_CAST")
+            override fun <T : ViewModel> create(modelClass: Class<T>): T = initialize() as T
         }
     }
 }

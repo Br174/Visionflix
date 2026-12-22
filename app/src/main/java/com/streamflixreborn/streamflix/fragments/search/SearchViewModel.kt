@@ -145,6 +145,12 @@ class SearchViewModel(database: AppDatabase, availabilityContext: Context? = nul
         else emit(result)
     }.flowOn(Dispatchers.IO)
 
+    // TV screen state is held only by its activity-scoped ViewModel.
+    var tvGlobalSelection: Boolean = false
+    var tvLastDisplayed: State? = null
+    @Volatile var lastSearchProviderName: String? = null
+        private set
+
     var query = ""
     @Volatile var advancedFilters = AdvancedSearchFilters()
         private set
@@ -688,6 +694,7 @@ class SearchViewModel(database: AppDatabase, availabilityContext: Context? = nul
         try {
             val provider = UserPreferences.currentProvider
                 ?: throw IllegalStateException("Seleziona prima un provider")
+            lastSearchProviderName = provider.name
             usingWebFallback = false
             nativeGenreCacheMutex.withLock { nativeGenreCache.clear() }
             if (provider is TmdbProvider && !tmdbConfigured()) {
@@ -1028,6 +1035,8 @@ class SearchViewModel(database: AppDatabase, availabilityContext: Context? = nul
     fun loadMore(): kotlinx.coroutines.Job = viewModelScope.launch(Dispatchers.IO) {
         if (localLoadingMore) return@launch
         val initial = _state.value as? State.SuccessSearching ?: return@launch
+        // Never append results from a different provider to a retained search.
+        if (lastSearchProviderName != UserPreferences.currentProvider?.name) return@launch
         if (!initial.hasMore) return@launch
         if (usingWebFallback) {
             _state.emit(initial.copy(hasMore = false))

@@ -18,7 +18,7 @@ import com.streamflixreborn.streamflix.models.Movie
 import com.streamflixreborn.streamflix.providers.Provider
 import com.streamflixreborn.streamflix.utils.UserPreferences
 import com.streamflixreborn.streamflix.utils.CacheUtils
-import com.streamflixreborn.streamflix.utils.viewModelsFactory
+import com.streamflixreborn.streamflix.utils.tvSessionViewModelsFactory
 import kotlinx.coroutines.launch
 
 class MoviesTvFragment : Fragment() {
@@ -29,7 +29,7 @@ class MoviesTvFragment : Fragment() {
     private val binding get() = _binding!!
 
     private val database by lazy { AppDatabase.getInstance(requireContext()) }
-    private val viewModel by viewModelsFactory { MoviesViewModel(database) }
+    private val viewModel by tvSessionViewModelsFactory { MoviesViewModel(database) }
 
     private val appAdapter = AppAdapter()
 

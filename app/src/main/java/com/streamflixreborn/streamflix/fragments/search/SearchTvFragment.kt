@@ -41,6 +41,7 @@ import androidx.navigation.fragment.findNavController
 import androidx.recyclerview.widget.RecyclerView
 import com.streamflixreborn.streamflix.R
 import com.streamflixreborn.streamflix.adapters.AppAdapter
+import com.streamflixreborn.streamflix.activities.main.MainTvActivity
 import com.streamflixreborn.streamflix.adapters.viewholders.MovieViewHolder
 import com.streamflixreborn.streamflix.adapters.viewholders.TvShowViewHolder
 import com.streamflixreborn.streamflix.database.AppDatabase
@@ -220,7 +221,8 @@ class SearchTvFragment : Fragment() {
             initStep("initial-focus") {
                 // Opening the app's Search menu must not open Android TV's
                 // keyboard automatically. Start at the user-approved X control.
-                if (returnPosterId == null && this.view === view) etSearch.requestFocus()
+                if (returnPosterId == null && this.view === view &&
+                    (activity as? MainTvActivity)?.hasRememberedPoster(this) != true) etSearch.requestFocus()
             }
         }
     }
@@ -331,6 +333,7 @@ class SearchTvFragment : Fragment() {
         }
         llGlobalSearch.setOnClickListener {
             isGlobalSearchChecked = !isGlobalSearchChecked
+            searchViewModel?.tvGlobalSelection = isGlobalSearchChecked
             if (isGlobalSearchChecked) searchViewModel?.startAvailabilityMaintenance("it")
             else searchViewModel?.stopAvailabilityMaintenance()
             updateGlobalSwitch()
@@ -457,10 +460,18 @@ class SearchTvFragment : Fragment() {
                         return SearchViewModel(database, requireContext().applicationContext) as T
                     }
                 }
-                searchViewModel = ViewModelProvider(this, factory)[SearchViewModel::class.java]
+                // Keep search results and pagination for the TV activity's session,
+                // even when a navigation item creates a fresh fragment.
+                searchViewModel = ViewModelProvider(requireActivity(), factory)
+                    .get("vision-tv-search-session", SearchViewModel::class.java)
             }
-            // Each recreated view needs NEW collectors even if Navigation kept
-            // the fragment's ViewModel alive. Previous collectors died with its view.
+            // Render the last complete page immediately even if an append is in flight.
+            when (val retained = searchViewModel?.tvLastDisplayed) {
+                is State.SuccessSearching -> displaySearch(retained.results, retained.hasMore)
+                is State.SuccessGlobalSearching -> displayGlobalSearch(retained.catalog.posters, retained.hasMore)
+                else -> Unit
+            }
+            // Each new view has its own lifecycle collectors.
             collectSearchStateSafely()
             collectActorSuggestionsSafely()
             collectDirectorSuggestionsSafely()
@@ -497,18 +508,21 @@ class SearchTvFragment : Fragment() {
                         try {
                             when (state) {
                                 is State.Searching, is State.GlobalSearching -> {
-                        appAdapter.submitList(emptyList())
+                                    vm.tvLastDisplayed = null
+                                    appAdapter.submitList(emptyList())
                                     pbSearch.visibility = View.VISIBLE
                                     appAdapter.isLoading = false
                                     appAdapter.setOnLoadMoreListener(null)
                                 }
                                 is State.SearchingMore -> appAdapter.isLoading = true
                                 is State.SuccessSearching -> {
+                                    vm.tvLastDisplayed = state
                                     pbSearch.visibility = View.GONE
                                     appAdapter.isLoading = false
                                     displaySearch(state.results, state.hasMore)
                                 }
                                 is State.SuccessGlobalSearching -> {
+                                    vm.tvLastDisplayed = state
                                     pbSearch.visibility = View.GONE
                                     appAdapter.isLoading = false
                                     displayGlobalSearch(state.catalog.posters, state.hasMore)
@@ -1366,6 +1380,9 @@ class SearchTvFragment : Fragment() {
     }
 
     private fun resetFilters() {
+        (activity as? MainTvActivity)?.clearRememberedPoster(this)
+        searchViewModel?.tvLastDisplayed = null
+        searchViewModel?.tvGlobalSelection = false
         typeSelector?.reset()
         italianSelector?.reset()
         yearSelector?.reset()
@@ -1500,6 +1517,8 @@ class SearchTvFragment : Fragment() {
                 showSafeToast("Deseleziona i filtri di film e serie per cercare canali TV")
                 return true
             }
+            (activity as? MainTvActivity)?.clearRememberedPoster(this)
+            vm.tvLastDisplayed = null
             savePersistedFiltersSafely()
             vm.searchLiveTv(query)
             collapseFiltersAndFocusResults()
@@ -1512,6 +1531,8 @@ class SearchTvFragment : Fragment() {
             showSafeToast("Paese, piattaforma e lingua richiedono una chiave TMDb gratuita nelle Impostazioni")
             return true
         }
+        (activity as? MainTvActivity)?.clearRememberedPoster(this)
+        vm.tvLastDisplayed = null
         savePersistedFiltersSafely()
 
         if (isGlobalSearchChecked) {
@@ -1574,7 +1595,8 @@ class SearchTvFragment : Fragment() {
         try {
             val saved = SearchFilterPersistence.load(requireContext())
             etSearch.setText(saved.query)
-            isGlobalSearchChecked = false
+            // Default is OFF. A manual selection is retained only in the current TV session.
+            isGlobalSearchChecked = searchViewModel?.tvGlobalSelection ?: false
             updateGlobalSwitch()
             typeSelector?.selectValue(saved.type)
             updateQuickBar()
@@ -1770,22 +1792,25 @@ class SearchTvFragment : Fragment() {
     private fun displaySearch(list: List<AppAdapter.Item>, hasMore: Boolean) {
         val vm = searchViewModel ?: return
         ensureGridColumns(if (vm.query.isEmpty() && !vm.advancedFilters.isActive) 5 else 6)
-        val tmdb = UserPreferences.currentProvider as? TmdbProvider
+        // A retained search belongs to the source that produced it, not to the
+        // provider that happened to be opened most recently in a details screen.
+        val sourceName = vm.lastSearchProviderName
         appAdapter.submitList(list.onEach { item ->
             when (item) {
                 is Genre -> item.itemType = AppAdapter.Type.GENRE_GRID_TV_ITEM
                 is Movie -> {
                     item.itemType = AppAdapter.Type.MOVIE_GRID_TV_ITEM
-                    if (tmdb != null && item.providerName.isNullOrBlank()) item.providerName = tmdb.name
+                    if (sourceName != null && item.providerName.isNullOrBlank()) item.providerName = sourceName
                 }
                 is TvShow -> {
                     item.itemType = AppAdapter.Type.TV_SHOW_GRID_TV_ITEM
-                    if (tmdb != null && item.providerName.isNullOrBlank()) item.providerName = tmdb.name
+                    if (sourceName != null && item.providerName.isNullOrBlank()) item.providerName = sourceName
                 }
                 is People -> item.itemType = AppAdapter.Type.PEOPLE_TV_ITEM
             }
         })
-        if (hasMore && (vm.query.isNotEmpty() || vm.advancedFilters.isActive)) {
+        if (hasMore && sourceName == UserPreferences.currentProvider?.name &&
+            (vm.query.isNotEmpty() || vm.advancedFilters.isActive)) {
             appAdapter.setOnLoadMoreListener { vm.loadMore() }
         } else {
             appAdapter.setOnLoadMoreListener(null)
