@@ -1,6 +1,7 @@
-# Vision Evolution - LAB213 (fase iniziale)
-Base LAB212: 9fc42d85cf3db1221875d3204045dc5bd0949dbd. Satellite R42: 3411f03cb12b375b3efa701eef48185cd0e77c15.
-- Nome visualizzato Vision Evolution, firma/pacchetto/grafica esistenti non modificati.
-- Impostazioni / Informazioni: indicatore delle novità upstream solo metadati GitHub, controllo all'apertura con cache di sei ore e verifica manuale. Un nuovo SHA significa da valutare, non aggiornamento disponibile o installato.
-- Nessun codice di terzi incorporato, nessun download automatico né modifica ai provider.
-- Prossimo: confrontare ricerca metadati, filtri, catalogo, trailer ufficiali e guide TV autorizzate; preservare identità grafica e rispetto delle licenze prima di integrare. Verificare su TV e mobile, inclusi errore di rete e cache, prima di realizzare qualsiasi pacchetto.
+# Vision Evolution LAB213 — checkpoint operativo
+Base LAB212 9fc42d85cf3db1221875d3204045dc5bd0949dbd, satellite R42 3411f03cb12b375b3efa701eef48185cd0e77c15. Ramo isolato; main, firma e pacchetto Android invariati.
+- Prima iterazione a8d620266a3c703308d49bb3b1c802571177b08f: APK TV e mobile compilati, Scudo360 PASS, verifica finale FAIL sul nome precedente. Nessuna pubblicazione.
+- Iterazione successiva: controllo esatto del nuovo nome per LAB213; sezione Aggiornamenti con controllo periodico di soli metadati GitHub; intervallo anni dinamico; preferenza dei trailer YouTube in italiano (ripiego altra lingua).
+- Criterio Bruno: funzioni comuni, comportamento migliore di CineSearch; funzioni esclusive Vision da mantenere. CineSearch efcbfe5a6a1f9c3bbd87df21fd89553be37e2896 AGPL-3.0, Visionflix Apache-2.0: implementazioni originali compatibili, non copia indiscriminata.
+- Vincolo aggiornato: UI italiana; film e serie esclusivamente audio italiano verificato, nessuna presunzione basata sul paese o sulla traduzione della scheda; TV live senza restrizione linguistica; trailer italiano prioritario e lingua straniera solo ripiego.
+- Restano da verificare: filtro rigoroso su fonti autorizzate, ricerca e paginazione dei cataloghi autorizzati, locandine e schede, canali TV e guide autorizzati, compatibilità fisica TV/mobile, collaudo complessivo e consegna. Nessun nuovo dominio o motore di fonti non autorizzate.

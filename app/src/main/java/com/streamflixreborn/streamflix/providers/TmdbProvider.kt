@@ -27,6 +27,7 @@ import com.streamflixreborn.streamflix.models.Season
 import com.streamflixreborn.streamflix.models.TvShow
 import com.streamflixreborn.streamflix.models.Video
 import com.streamflixreborn.streamflix.utils.TMDb3
+import com.streamflixreborn.streamflix.utils.ItalianTrailerPolicy
 import com.streamflixreborn.streamflix.utils.TMDb3.original
 import com.streamflixreborn.streamflix.utils.TMDb3.w500
 import com.streamflixreborn.streamflix.utils.UserPreferences
@@ -456,10 +457,7 @@ class TmdbProvider(override val language: String) : Provider {
                 overview = movie.overview,
                 released = movie.releaseDate,
                 runtime = movie.runtime,
-                trailer = movie.videos?.results
-                    ?.sortedBy { it.publishedAt ?: "" }
-                    ?.firstOrNull { it.site == TMDb3.Video.VideoSite.YOUTUBE }
-                    ?.let { "https://www.youtube.com/watch?v=${it.key}" },
+                trailer = ItalianTrailerPolicy.select(movie.videos?.results),
                 rating = movie.voteAverage.toDouble(),
                 poster = movie.posterPath?.original,
                 banner = movie.backdropPath?.original,
@@ -528,10 +526,7 @@ class TmdbProvider(override val language: String) : Provider {
                 title = tv.name,
                 overview = tv.overview,
                 released = tv.firstAirDate,
-                trailer = tv.videos?.results
-                    ?.sortedBy { it.publishedAt ?: "" }
-                    ?.firstOrNull { it.site == TMDb3.Video.VideoSite.YOUTUBE }
-                    ?.let { "https://www.youtube.com/watch?v=${it.key}" },
+                trailer = ItalianTrailerPolicy.select(tv.videos?.results),
                 rating = tv.voteAverage.toDouble(),
                 poster = tv.posterPath?.original,
                 banner = tv.backdropPath?.original,

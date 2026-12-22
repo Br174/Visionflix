@@ -383,6 +383,7 @@ object TMDb3 {
             val params = mapOf(
                 Params.Key.APPEND_TO_RESPONSE to appendToResponse?.joinToString(",") { it.value },
                 Params.Key.LANGUAGE to language,
+                "include_video_language" to if (appendToResponse?.contains(Params.AppendToResponse.Movie.VIDEOS) == true) "it,en,null" else null,
             )
             return service.getMovieDetails(
                 movieId = movieId,
@@ -676,6 +677,7 @@ object TMDb3 {
             val params = mapOf(
                 Params.Key.APPEND_TO_RESPONSE to appendToResponse?.joinToString(",") { it.value },
                 Params.Key.LANGUAGE to language,
+                "include_video_language" to if (appendToResponse?.contains(Params.AppendToResponse.Tv.VIDEOS) == true) "it,en,null" else null,
             )
             return service.getTvDetails(
                 seriesId = seriesId,

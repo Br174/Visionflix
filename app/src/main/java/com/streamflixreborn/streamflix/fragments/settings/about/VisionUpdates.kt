@@ -59,6 +59,14 @@ internal object VisionUpdates {
         check(false)
     }
 
+    fun refresh(context: Context): Boolean {
+        val sha = runCatching { fetchReference() }.getOrNull() ?: return false
+        context.applicationContext.getSharedPreferences("vision_update_metadata", Context.MODE_PRIVATE)
+            .edit().putString("last_seen", sha)
+            .putLong("last_check", System.currentTimeMillis()).apply()
+        return true
+    }
+
     private fun fetchReference(): String {
         val connection = URL("https://api.github.com/repos/CineSearch/CineSearch/commits/main")
             .openConnection() as HttpURLConnection

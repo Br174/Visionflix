@@ -10,7 +10,7 @@ import com.streamflixreborn.streamflix.providers.TmdbProvider
 import com.streamflixreborn.streamflix.utils.UserPreferences
 
 internal object AdvancedSearchUi {
-    private val years = (2026 downTo 1900).toList()
+    private val years = (java.util.Calendar.getInstance().get(java.util.Calendar.YEAR).coerceAtLeast(2026) downTo 1888).toList()
 
     fun setup(
         context: Context,
@@ -156,7 +156,7 @@ internal object AdvancedSearchUi {
 
     private fun selectedYear(spinner: Spinner): Int? = spinner.selectedItemPosition
         .takeIf { it > 0 }
-        ?.let { years[it - 1] }
+        ?.let { years.getOrNull(it - 1) }
 
     private fun hasUsableTmdbKey(): Boolean {
         if (UserPreferences.tmdbApiKey.isNotBlank() && !UserPreferences.tmdbApiKey.equals("dummy", ignoreCase = true)) return true

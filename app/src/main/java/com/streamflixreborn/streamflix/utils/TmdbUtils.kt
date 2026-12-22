@@ -42,10 +42,7 @@ object TmdbUtils {
                 overview = details.overview,
                 released = details.releaseDate,
                 runtime = details.runtime,
-                trailer = details.videos?.results
-                    ?.sortedBy { it.publishedAt ?: "" }
-                    ?.firstOrNull { it.site == TMDb3.Video.VideoSite.YOUTUBE }
-                    ?.let { "https://www.youtube.com/watch?v=${it.key}" },
+                trailer = ItalianTrailerPolicy.select(details.videos?.results),
                 rating = details.voteAverage.toDouble(),
                 poster = details.posterPath?.original,
                 banner = details.backdropPath?.original,
@@ -79,10 +76,7 @@ object TmdbUtils {
                 title = details.name,
                 overview = details.overview,
                 released = details.firstAirDate,
-                trailer = details.videos?.results
-                    ?.sortedBy { it.publishedAt ?: "" }
-                    ?.firstOrNull { it.site == TMDb3.Video.VideoSite.YOUTUBE }
-                    ?.let { "https://www.youtube.com/watch?v=${it.key}" },
+                trailer = ItalianTrailerPolicy.select(details.videos?.results),
                 rating = details.voteAverage.toDouble(),
                 poster = details.posterPath?.original,
                 banner = details.backdropPath?.original,
@@ -176,10 +170,7 @@ object TmdbUtils {
                 overview = details.overview,
                 released = details.releaseDate,
                 runtime = details.runtime,
-                trailer = details.videos?.results
-                    ?.sortedBy { it.publishedAt ?: "" }
-                    ?.firstOrNull { it.site == TMDb3.Video.VideoSite.YOUTUBE }
-                    ?.let { "https://www.youtube.com/watch?v=${it.key}" },
+                trailer = ItalianTrailerPolicy.select(details.videos?.results),
                 rating = details.voteAverage.toDouble(),
                 poster = details.posterPath?.original,
                 banner = details.backdropPath?.original,
@@ -230,10 +221,7 @@ object TmdbUtils {
                 title = details.name,
                 overview = details.overview,
                 released = details.firstAirDate,
-                trailer = details.videos?.results
-                    ?.sortedBy { it.publishedAt ?: "" }
-                    ?.firstOrNull { it.site == TMDb3.Video.VideoSite.YOUTUBE }
-                    ?.let { "https://www.youtube.com/watch?v=${it.key}" },
+                trailer = ItalianTrailerPolicy.select(details.videos?.results),
                 rating = details.voteAverage.toDouble(),
                 poster = details.posterPath?.original,
                 banner = details.backdropPath?.original,

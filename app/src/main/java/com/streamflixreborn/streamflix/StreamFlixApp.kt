@@ -127,6 +127,7 @@ class StreamFlixApp : Application() {
             AniWorldProvider.initialize(appContext)
             ArtworkRepairScheduler.schedule(appContext, UserPreferences.currentProvider)
             ProviderEndpointRefreshScheduler.schedule(appContext)
+            runCatching { com.streamflixreborn.streamflix.fragments.settings.about.VisionUpdatesWorker.schedule(appContext) }
             runCatching {
                 ProviderEndpointRegistry.refreshIfNeeded(Provider.providers.keys)
             }

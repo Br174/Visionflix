@@ -1374,7 +1374,11 @@ jobs:
           grep -F "package: name='com.br174.visionflix.tv.debug'" /tmp/apk-info.txt
           grep -F "com.streamflixreborn.streamflix.activities.main.MainTvActivity" /tmp/apk-info.txt
           grep -F "versionCode='$APP_VERSION_CODE'" /tmp/apk-info.txt
-          grep -F "application-label:'Verlezza Vision'" /tmp/apk-info.txt
+          case "$GITHUB_REF_NAME" in
+            lab/vision-evolution-lab213-20261222) EXPECTED_APP_LABEL="Vision Evolution" ;;
+            *) EXPECTED_APP_LABEL="Verlezza Vision" ;;
+          esac
+          grep -F "application-label:'$EXPECTED_APP_LABEL'" /tmp/apk-info.txt
           sha256sum /tmp/Visionflix_BV_TV.apk | sed 's#/tmp/##' > /tmp/SHA256SUMS.txt
           echo "[UAB_PROGRESS=85] Firma, package, versione, launcher e checksum verificati"
 
