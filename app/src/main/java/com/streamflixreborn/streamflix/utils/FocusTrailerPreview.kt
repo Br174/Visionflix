@@ -120,8 +120,8 @@ internal class FocusTrailerPreview(
             if (featured) { startPlayer(id,token); return@launch }
             val gap = if (row is BaseGridView) row.horizontalSpacing else gridGap(row)
             val width = TrailerPreviewPolicy.expandedWidth(root.width,gap)
-            val hasSpaceRight = root.left + width <= row.width - row.paddingRight
-            if (fixedGrid || row !is HorizontalGridView || !hasSpaceRight) {
+            val desiredLeft = TrailerPreviewPolicy.previewLeft(root.left,root.width,gap,row.paddingLeft,row.width-row.paddingRight)
+            if (fixedGrid || row !is HorizontalGridView || desiredLeft != root.left || root.left + width > row.width - row.paddingRight) {
                 beginGridPreview(row,gap,token,id)
             } else {
                 normalWidth = root.width

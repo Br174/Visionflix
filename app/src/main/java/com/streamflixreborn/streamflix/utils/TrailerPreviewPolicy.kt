@@ -15,7 +15,15 @@ internal object TrailerPreviewPolicy {
     fun expandedWidth(cell: Int, gap: Int): Int = 3 * cell + 2 * gap.coerceAtLeast(0)
     fun previewLeft(left: Int, cell: Int, gap: Int, min: Int, max: Int): Int {
         val width = expandedWidth(cell,gap)
-        return if (left + width <= max) left else (left + cell - width).coerceIn(min,(max-width).coerceAtLeast(min))
+        val stride = cell + gap.coerceAtLeast(0)
+        val lastStart = (max-width).coerceAtLeast(min)
+        val target = when {
+            left - min < 2 * stride && left + width <= max -> left
+            max - (left+cell) < 2 * stride && left + cell - width >= min -> left + cell - width
+            else -> left - stride
+        }
+        // Three cells regardless of number of titles; clamp only to screen bounds.
+        return target.coerceIn(min,lastStart)
     }
     fun videoId(url: String?): String? {
         val uri = runCatching { URI(url ?: return null) }.getOrNull() ?: return null

@@ -10,7 +10,10 @@ class TrailerPreviewPolicyTest {
     assertEquals(8000L, TrailerPreviewPolicy.delayMillis(10000))
     assertEquals(445, TrailerPreviewPolicy.expandedWidth(135,20))
     assertEquals(200, TrailerPreviewPolicy.posterHeight(180))
+    assertEquals(0, TrailerPreviewPolicy.previewLeft(0,135,20,0,910))
     assertEquals(155, TrailerPreviewPolicy.previewLeft(155,135,20,0,910))
+    assertEquals(155, TrailerPreviewPolicy.previewLeft(310,135,20,0,910))
+    assertEquals(310, TrailerPreviewPolicy.previewLeft(465,135,20,0,910))
     assertEquals(310, TrailerPreviewPolicy.previewLeft(620,135,20,0,910))
     assertEquals(465, TrailerPreviewPolicy.previewLeft(775,135,20,0,910))
   }

@@ -50,7 +50,7 @@ object TmdbUtils {
             val details = TMDb3.Movies.details(candidate.id,
                 listOf(TMDb3.Params.AppendToResponse.Movie.EXTERNAL_IDS, TMDb3.Params.AppendToResponse.Movie.VIDEOS),"it-IT")
             if (!VisionMetadataPolicy.sameTitle(model.imdbId, details.externalIds?.imdbId, model.title, details.title, year,
-                    details.releaseDate?.get(java.util.Calendar.YEAR))) return model.trailer
+                    details.releaseDate?.take(4)?.toIntOrNull())) return model.trailer
             return bestPreview("movie:${details.id}",details.videos?.results) { language ->
                 TMDb3.Movies.videos(details.id,language)
             } ?: model.trailer
@@ -66,7 +66,7 @@ object TmdbUtils {
             val details = TMDb3.TvSeries.details(candidate.id,
                 listOf(TMDb3.Params.AppendToResponse.Tv.EXTERNAL_IDS, TMDb3.Params.AppendToResponse.Tv.VIDEOS),"it-IT")
             if (!VisionMetadataPolicy.sameTitle(model.imdbId, details.externalIds?.imdbId, model.title, details.name, year,
-                    details.firstAirDate?.get(java.util.Calendar.YEAR))) return model.trailer
+                    details.firstAirDate?.take(4)?.toIntOrNull())) return model.trailer
             return bestPreview("tv:${details.id}",details.videos?.results) { language ->
                 TMDb3.TvSeries.videos(details.id,language)
             } ?: model.trailer
