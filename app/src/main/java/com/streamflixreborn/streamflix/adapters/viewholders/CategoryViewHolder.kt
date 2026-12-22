@@ -289,7 +289,7 @@ class CategoryViewHolder(
                 
                 // Se l'elemento è stato appena selezionato (indice cambiato), assicura che l'aggiornamento sia visibile
                 if (category.selectedIndex == category.list.indexOf(selected)) {
-                    fragment.resetSwiperSchedule() // Riavvia lo scheduler per assicurarsi che continui
+                    fragment.resetSwiperSchedule() // Cancella eventuali callback di rotazione: navigazione manuale.
                 }
             }
         }
@@ -298,20 +298,8 @@ class CategoryViewHolder(
             is Movie -> selected.poster
             is TvShow -> selected.poster
         }
-        val home = context.toActivity()?.getCurrentFragment() as? HomeTvFragment
-        if (home != null) {
-            // Hero image lives behind the grid; the dedicated right-hand anchor is
-            // reserved for the fully visible official player above the next row.
-            com.bumptech.glide.Glide.with(binding.ivSwiperFeatureArt).clear(binding.ivSwiperFeatureArt)
-            binding.ivSwiperFeatureArt.setImageDrawable(null)
-            binding.ivSwiperFeatureArt.foreground = null
-            home.showFeaturedArtwork(art)
-        } else {
-            binding.ivSwiperFeatureArt.foreground =
-                com.streamflixreborn.streamflix.utils.FocusTrailerPreview.FeaturedArtworkFade()
-            com.bumptech.glide.Glide.with(binding.ivSwiperFeatureArt)
-                .load(art).centerCrop().fallback(R.drawable.glide_fallback_cover).into(binding.ivSwiperFeatureArt)
-        }
+        com.bumptech.glide.Glide.with(binding.ivSwiperFeatureArt)
+            .load(art).centerCrop().fallback(R.drawable.glide_fallback_cover).into(binding.ivSwiperFeatureArt)
         val preview = featuredPreview ?: com.streamflixreborn.streamflix.utils.FocusTrailerPreview(
             binding.root,binding.ivSwiperFeatureArt,featured=true).also { featuredPreview = it }
         val modelId = when (selected) { is Movie -> selected.id; is TvShow -> selected.id }
@@ -458,7 +446,18 @@ class CategoryViewHolder(
             }
         }
 
-        binding.llDotsIndicator.visibility = View.GONE
-        binding.llDotsIndicator.removeAllViews()
+        binding.llDotsIndicator.apply {
+            removeAllViews()
+            repeat(category.list.size) { index ->
+                val view = View(context).apply {
+                    layoutParams = LinearLayout.LayoutParams(15, 15).apply {
+                        setMargins(10, 0, 10, 0)
+                    }
+                    setBackgroundResource(R.drawable.bg_dot_indicator)
+                    isSelected = (category.selectedIndex == index)
+                }
+                addView(view)
+            }
+        }
     }
 }

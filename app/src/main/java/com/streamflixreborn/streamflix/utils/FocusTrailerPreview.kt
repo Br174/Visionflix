@@ -424,7 +424,8 @@ internal class FocusTrailerPreview(
         val widthDp = ((frame?.width?.takeIf { it>0 } ?: if (featured) poster.width else root.width)/root.resources.displayMetrics.density).toInt()
         val heightDp = ((if (featured) TrailerPreviewPolicy.featuredVideoHeight(root.height,poster.height) else root.height - dp(12)) / root.resources.displayMetrics.density).toInt()
         val originalHeight = (widthDp * 9 / 16).coerceIn(200,heightDp.coerceAtLeast(200))
-        val sizing = if (wide) "width:100%;height:100%;" else
+        // The featured anchor is constrained to native 16:9; fill it without crop or overlay.
+        val sizing = if (featured || wide) "width:100%;height:100%;" else
             "width:100%;height:100%;max-height:${originalHeight}px;position:absolute;top:50%;transform:translateY(-50%);"
         val html = """
             <!doctype html><html><head><meta name="viewport" content="width=device-width, initial-scale=1">
