@@ -37,8 +37,8 @@ class VavooProvider(override val language: String) : IptvProvider {
     private val RESOLVE_URL = "$baseUrl/mediahubmx-resolve.json"
 
     // Cache for home categories per language to avoid instant re-fetching
-    private val homeCache = mutableMapOf<String, List<VavooChannel>>()
-    private val cacheTimestamps = mutableMapOf<String, Long>()
+    private val homeCache = java.util.concurrent.ConcurrentHashMap<String, List<VavooChannel>>()
+    private val cacheTimestamps = java.util.concurrent.ConcurrentHashMap<String, Long>()
     
     // Cache to temporarily map channel IDs to their names when found via search/genres
     private val channelLinks = java.util.concurrent.ConcurrentHashMap<String,String>()
@@ -58,6 +58,17 @@ class VavooProvider(override val language: String) : IptvProvider {
 
     private val primaryGroups: List<String> = config.third
 
+    private val live = Lab206Live(client,baseUrl,config.first,config.second)
+    private data class CachedPage(val time:Long,val result:Pair<List<VavooChannel>,Int?>)
+    private val pages = java.util.concurrent.ConcurrentHashMap<Triple<String,String,Int?>,CachedPage>()
+    private fun channels(query:String,group:String,page:Int) = Lab206Live.page<VavooChannel>(page) { cursor ->
+        val key=Triple(query,group,cursor)
+        pages[key]?.takeIf { System.currentTimeMillis()-it.time in 0L..300000L }?.result
+            ?: fetchChannels(query,group,cursor).also {
+                if(pages.size>=96) pages.clear()
+                if(it.first.isNotEmpty()) pages[key]=CachedPage(System.currentTimeMillis(),it)
+            }
+    }
     private fun fetchChannels(search: String, group: String, cursor: Int? = null): Pair<List<VavooChannel>, Int?> {
         val filterObj = JSONObject().apply {
             put("group", group)
@@ -83,7 +94,9 @@ class VavooProvider(override val language: String) : IptvProvider {
                 .header("Referer", "$baseUrl/")
                 .build()
 
-            val json = client.newCall(request).execute().use { response ->
+            val json = live.catalog(search,group,cursor)?.let { raw ->
+                runCatching { JSONObject(raw) }.getOrNull()?.takeIf { it.optJSONArray("items")!=null }
+            } ?: client.newCall(request).execute().use { response ->
                 if (!response.isSuccessful) throw java.io.IOException("Vavoo HTTP " + response.code)
                 JSONObject(response.body?.string() ?: return Pair(emptyList(),null))
             }
@@ -95,7 +108,7 @@ class VavooProvider(override val language: String) : IptvProvider {
                 val url = item.optString("url").takeIf { it.isNotEmpty() } ?: return@mapNotNull null
                 val name = item.optString("name").takeIf { it.isNotEmpty() } ?: return@mapNotNull null
                 VavooChannel(
-                    id = item.optJSONObject("ids")?.optString("id")?.takeIf { it.isNotBlank() && it!="null" } ?: url,
+                    id = item.optJSONObject("ids")?.optString("id")?.takeIf { it.isNotBlank() && it!="null" } ?: item.optString("id").takeIf { it.isNotBlank() && it!="null" } ?: url,
                     name = name,
                     url = url
                 )
@@ -115,7 +128,7 @@ class VavooProvider(override val language: String) : IptvProvider {
         if (cached != null && (now - (cacheTimestamps[group] ?: 0)) < CACHE_DURATION) {
             return cached
         }
-        val (channels, _) = fetchChannels("", group)
+        val channels = channels("",group,1)
         if (channels.isNotEmpty()) {
             homeCache[group] = channels
             cacheTimestamps[group] = now
@@ -139,17 +152,12 @@ class VavooProvider(override val language: String) : IptvProvider {
                 .header("Origin", baseUrl)
                 .header("Referer", "$baseUrl/")
                 .build()
-            val jsonArray = client.newCall(request).execute().use { response ->
+            live.resolve(vavooUrl)?.let { return ResolvedChannel(it.first,it.second) }
+            val raw = client.newCall(request).execute().use { response ->
                 if (!response.isSuccessful) throw java.io.IOException("Vavoo HTTP " + response.code)
-                val raw = response.body?.string()?.trim() ?: return null
-                if (raw.startsWith("[")) org.json.JSONArray(raw) else org.json.JSONArray().put(JSONObject(raw))
+                response.body?.string() ?: return null
             }
-            if (jsonArray.length() > 0) {
-                val obj = jsonArray.getJSONObject(0)
-                val url = obj.optString("url").takeIf { it.isNotEmpty() } ?: return null
-                val name = obj.optString("name")
-                ResolvedChannel(name = name, url = url)
-            } else null
+            Lab206Live.resolved(raw)?.let { ResolvedChannel(it.first,it.second) }
         } catch (e: Exception) {
             if (e is java.io.IOException) throw e
             Log.e(TAG, "Resolve error for $vavooUrl: ${e.message}")
@@ -172,8 +180,7 @@ class VavooProvider(override val language: String) : IptvProvider {
     }
 
     override suspend fun search(query: String, page: Int): List<AppAdapter.Item> {
-        val cursor = if (page > 1) (page - 1) * 300 else null
-        val channels = primaryGroups.flatMap { group -> fetchChannels(query, group, cursor).first }
+        val channels = primaryGroups.flatMap { group -> channels(query,group,page) }
         return channels.map { ch ->
             searchCache[ch.id] = ch.name
             TvShow(id = ch.id, title = ch.name, poster = POSTER)
@@ -183,8 +190,7 @@ class VavooProvider(override val language: String) : IptvProvider {
     override suspend fun getMovies(page: Int): List<Movie> = emptyList()
 
     override suspend fun getTvShows(page: Int): List<TvShow> {
-        val cursor = if (page > 1) (page - 1) * 300 else null
-        val channels = primaryGroups.flatMap { group -> fetchChannels("", group, cursor).first }
+        val channels = primaryGroups.flatMap { group -> channels("",group,page) }
         return channels.map { ch ->
             searchCache[ch.id] = ch.name
             TvShow(id = ch.id, title = ch.name, poster = POSTER)
@@ -235,8 +241,7 @@ class VavooProvider(override val language: String) : IptvProvider {
     }
 
     override suspend fun getGenre(id: String, page: Int): Genre {
-        val cursor = if (page > 1) (page - 1) * 300 else null
-        val channels = primaryGroups.flatMap { group -> fetchChannels(id, group, cursor).first }
+        val channels = primaryGroups.flatMap { group -> channels(id,group,page) }
         val tvShows = channels.map { ch ->
             searchCache[ch.id] = ch.name
             TvShow(id = ch.id, title = ch.name, poster = POSTER)
@@ -254,10 +259,8 @@ class VavooProvider(override val language: String) : IptvProvider {
 
     override suspend fun getVideo(server: Video.Server): Video {
         val vavooUrl = Lab204Catalog.channelUrl(baseUrl,server.id,channelLinks[server.id])
-        Log.d(TAG, "[$language] Resolving: $vavooUrl")
         val resolved = resolveChannel(vavooUrl)
             ?: throw Exception("Vavoo: could not resolve stream URL for $vavooUrl")
-        Log.d(TAG, "[$language] Playing: ${resolved.url}")
         return Video(source = resolved.url, subtitles = emptyList())
     }
 }
