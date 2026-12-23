@@ -11,6 +11,7 @@ on:
       - '.uab/**'
       - '.motorlab/**'
       - '.codex/hooks/motorlab_boot.py'
+      - '.codex/hooks/motorlab_pollicino.py'
       - 'MOTORLAB_PROJECT_HOOK.txt'
       - '.github/workflows/build-apks.yml'
       - '.github/workflows/motorlab-feedback-oidc.yml'
