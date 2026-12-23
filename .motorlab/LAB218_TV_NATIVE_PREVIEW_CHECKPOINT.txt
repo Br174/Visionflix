@@ -9,3 +9,9 @@ LIVE_EXTRACTOR_CAUSE=NOT_YET_VERIFIED
 TESTS=Existing Scudo360 class extended; Android28 fixture gate reused; live authorized media and actual UI paths still required before delivery.
 PUBLICATION=DISABLED; no mutable TV channel or Mobile changes.
 NEXT=Verify CI and actual native trailer extraction/first frame; no claim resolved until runtime evidence.
+
+PREVIOUS_CI=51454644288;Android28_4_PASS;Scudo360_PASS;signed_staged;no_publish
+REENTRY_READBACK_LIVE_TEST=51456720579;job159011501685;request8011827099;READY_APPROVED;0_unresolved_locks;0_unsealed_sessions
+LIVE_TEST=Lab218TvLivePreviewTest;real FocusTrailerPreview poster and featured fixture; licensed Sintel test-only ID HOfdboHvshg; first frame and focus cancellation; production sources unchanged
+LIVE_TEST_STATUS=PENDING_CI;do not publish without actual live result
+NEXT_SAFE_STEP=Inspect actual CI log and test XML; investigate native extraction or fixture failure as evidenced; no delivery until passed.
