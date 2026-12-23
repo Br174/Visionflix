@@ -169,7 +169,7 @@ internal class FocusTrailerPreview(
                             catch (_: Exception) { null }
                         }
                     }
-                } ?: return@launch
+                }
                 if (!eligible(token)) return@launch
                 nativeUrl = resolved
             }
@@ -472,7 +472,7 @@ internal class FocusTrailerPreview(
         val audio = prefs.getBoolean(TrailerPreviewPolicy.AUDIO,true)
         val wide = prefs.getBoolean(TrailerPreviewPolicy.WIDE,false)
         val captions = prefs.getBoolean(TrailerPreviewPolicy.CAPTIONS,false)
-        if (prefs.getBoolean("VISION_NATIVE_TRAILER", false)) {
+        if (nativeUrl != null) {
             val url = nativeUrl ?: return stop(false)
             try {
                 attachCardFrame()
@@ -485,7 +485,13 @@ internal class FocusTrailerPreview(
                 exo.volume = if (audio) 1f else 0f
                 exo.addListener(object : Player.Listener {
                     override fun onPlayerError(error: PlaybackException) {
-                        if (nativePlayer === exo) stop(false)
+                        if (nativePlayer === exo && eligible(token)) {
+                            nativePlayer = null
+                            nativeUrl = null
+                            exo.release()
+                            content.removeView(video)
+                            startPlayer(id, token)
+                        }
                     }
                     override fun onPlaybackStateChanged(state: Int) {
                         if (nativePlayer !== exo) return
@@ -504,7 +510,16 @@ internal class FocusTrailerPreview(
                 exo.setMediaItem(MediaItem.fromUri(url))
                 exo.prepare()
                 exo.play()
-            } catch (_: Exception) { stop(false) }
+            } catch (_: Exception) {
+                nativePlayer?.let { nativePlayer = null; it.release() }
+                nativeUrl = null
+                frameContent?.let { c ->
+                    for (i in c.childCount - 1 downTo 0) {
+                        if (c.getChildAt(i) is android.view.TextureView) c.removeViewAt(i)
+                    }
+                }
+                if (eligible(token)) startPlayer(id, token) else stop(false)
+            }
             return
         }
         val view = WebView(root.context).apply {
