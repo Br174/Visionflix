@@ -47,7 +47,7 @@ class Lab217NativeTrailerSafetyTest {
 
     @Test fun shortMemoryCacheExpiresAndEvicts() {
         var now = 100L
-        val cache = NativeTrailerMemoryCache({ now }, ttlMs = 20, capacity = 2)
+        val cache = NativeTrailerMemoryCache<String>({ now }, ttlMs = 20, capacity = 2)
         cache.put("a","first")
         cache.put("b","second")
         assertEquals("first",cache.get("a"))
@@ -59,5 +59,32 @@ class Lab217NativeTrailerSafetyTest {
         cache.put("d","fourth")
         cache.remove("d")
         assertNull(cache.get("d"))
+    }
+
+    @Test fun splitStreamsAreUsedWhenCombinedIsAbsentOrLowerQuality() {
+        val video = NativeTrailerSelection.Option("https://example.org/v",720)
+        val audio = NativeTrailerSelection.Option("https://example.org/a",128)
+        val muxed = NativeTrailerSelection.Option("https://example.org/m",360)
+        val result = NativeTrailerSelection.select(listOf(muxed),listOf(video),listOf(audio))
+        assertEquals(video.url,result.videoUrl)
+        assertEquals(audio.url,result.audioUrl)
+        assertEquals(audio.url,NativeTrailerSelection.select(emptyList(),listOf(video),listOf(audio)).audioUrl)
+    }
+
+    @Test fun combinedWinsAtEqualQualityAndSplitNeedsAudio() {
+        val video = NativeTrailerSelection.Option("https://example.org/v",720)
+        val audio = NativeTrailerSelection.Option("https://example.org/a",128)
+        val muxed = NativeTrailerSelection.Option("https://example.org/m",720)
+        val result = NativeTrailerSelection.select(listOf(muxed),listOf(video),listOf(audio))
+        assertEquals(muxed.url,result.videoUrl)
+        assertNull(result.audioUrl)
+        assertNull(NativeTrailerSelection.select(emptyList(),listOf(video),emptyList()))
+    }
+
+    @Test fun selectionRejectsInsecureUrlsAndHighResolution() {
+        val audio = NativeTrailerSelection.Option("https://example.org/a",128)
+        assertNull(NativeTrailerSelection.select(emptyList(),listOf(NativeTrailerSelection.Option("http://example.org/v",720)),listOf(audio)))
+        assertNull(NativeTrailerSelection.select(emptyList(),listOf(NativeTrailerSelection.Option("https://example.org/v",1080)),listOf(audio)))
+        assertNull(NativeTrailerSelection.select(listOf(NativeTrailerSelection.Option("https://u:p@example.org/v",360)),emptyList(),emptyList()))
     }
 }

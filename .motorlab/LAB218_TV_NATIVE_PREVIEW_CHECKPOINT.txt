@@ -20,3 +20,10 @@ LIVE_TEST_RESULT=run51457325817;artifact17715284415;4_baseline_pass;2_live_faile
 READBACK=run51460074455;job159022894240;request8012369883;READY_APPROVED;zero_locks_sessions
 NEXT_TEST=deterministic native search grid, home row, featured first frame and fade, focus cancellation, missing source restoration; injected local test media only; real default remains NewPipe; strict separate live tests retained.
 NEXT_SAFE_STEP=Inspect exact CI source for individual local/online results; no publish without live evidence. Do not bypass YouTube verification or change other project paths.
+
+PREVIOUS_ISOLATED_CI=51460538235;artifact17716522463;4_baseline_pass;2_local_pass;search_and_featured_fail;2_live_fail;no_publication
+READBACK_DUAL_STREAM=51463323514;request8012907810;READY_APPROVED;zero_locks_sessions
+CINESEARCH_EVIDENCE=official_v7.5.1_TV_APK_sha256_e2349cc0485c74123d70ce28117b78f7c5aac5719f51af7d8686623b946586aa;NewPipe_all_three_lists;Media3_MergingMediaSource;TrailerUi_video_audio_fields;independent_implementation
+CHANGE_DUAL_STREAM=single_extraction;HTTPS_progressive_AVC_AAC_MP4_M4A;720p_max;prefer_muxed_at_equal_quality;merge_split_with_Media3_1.8.0;memory_cache_media_pair;no_identity_bypass;no_silent_fallback
+TESTS=local_selection_baseline_red_then_8_checks_green;JUnit_added;local_synthetic_AAC_asset_and_real_track_assertions;landscape_fixture_stability;live_test_gate_unchanged
+NEXT_SAFE_STEP=Inspect actual CI exact head; local and online evidence, Scudo, signed artifact required; do not claim access refusal resolved.

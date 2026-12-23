@@ -37,6 +37,12 @@ class Lab218TvLivePreviewTest {
         val scenario = androidx.test.core.app.ActivityScenario.launch(
             com.streamflixreborn.streamflix.activities.main.MainTvActivity::class.java)
         var host: androidx.constraintlayout.widget.ConstraintLayout? = null
+        val localAudio = if (live || unavailable) null else java.io.File.createTempFile(
+            "lab218-audio-", ".m4a", instrumentation.targetContext.cacheDir).apply {
+            instrumentation.context.assets.open("lab218-synthetic-audio.m4a").use { input ->
+                outputStream().use { input.copyTo(it) }
+            }
+        }
         var backdrop: android.widget.ImageView? = null
         var originalWidth = 0
         val localClip = if (live || unavailable) null else java.io.File.createTempFile(
@@ -67,6 +73,21 @@ class Lab218TvLivePreviewTest {
         try {
             prefs.edit().putBoolean(policy.ENABLED, true).putInt(policy.DELAY, 1000)
                 .putBoolean(policy.AUDIO, false).putBoolean("VISION_NATIVE_TRAILER", true).commit()
+            // MainTvActivity requests landscape; wait for its recreated window before installing
+            // the fixture, otherwise the test may keep a detached row from the first Activity.
+            val stableEnd = android.os.SystemClock.elapsedRealtime() + 15000
+            var previousActivity: android.app.Activity? = null
+            var stable = 0
+            while (stable < 3 && android.os.SystemClock.elapsedRealtime() < stableEnd) {
+                scenario.onActivity { activity ->
+                    val decor = activity.window.decorView
+                    val ready = decor.hasWindowFocus() && decor.width > decor.height && decor.height > 0
+                    stable = if (ready && activity === previousActivity) stable + 1 else if (ready) 1 else 0
+                    previousActivity = activity
+                }
+                android.os.SystemClock.sleep(150)
+            }
+            assertTrue("TV landscape fixture window did not stabilize", stable >= 3)
             scenario.onActivity { activity ->
                 fun dp(n: Int) = (n * activity.resources.displayMetrics.density).toInt()
                 val layout = androidx.constraintlayout.widget.ConstraintLayout(activity)
@@ -118,7 +139,7 @@ class Lab218TvLivePreviewTest {
                 layout.addView(row, androidx.constraintlayout.widget.ConstraintLayout.LayoutParams(0, dp(260)).apply {
                     startToStart = 0; endToEnd = 0; topToTop = 0
                 })
-                activity.addContentView(layout, android.view.ViewGroup.LayoutParams(-1,-1))
+                activity.setContentView(layout)
             }
             awaitState("Fixture has no laid-out and focused window", 12000) {
                 val card = row.findViewHolderForAdapterPosition(0)?.itemView
@@ -128,11 +149,12 @@ class Lab218TvLivePreviewTest {
                 root = row.findViewHolderForAdapterPosition(0)!!.itemView as androidx.constraintlayout.widget.ConstraintLayout
                 val poster = root.getChildAt(0) as android.widget.ImageView
                 originalWidth = root.width
-                val resolver: (String) -> String? = if (live) NativeTrailer::resolve else { _ ->
+                val resolver: (String) -> NativeTrailerSelection.Media? = if (live) NativeTrailer::resolve else { _ ->
                     // Keep the source pending long enough to prove the layout actually expands
                     // before media resolution; then return a local clip or a controlled miss.
                     Thread.sleep(2200)
-                    localClip?.let { android.net.Uri.fromFile(it).toString() }
+                    localClip?.let { NativeTrailerSelection.Media(android.net.Uri.fromFile(it).toString(),
+                        localAudio?.let { audio -> android.net.Uri.fromFile(audio).toString() }) }
                 }
                 preview = com.streamflixreborn.streamflix.utils.FocusTrailerPreview(
                     root, poster, fixedGrid = !featured && !homeRow, featured = featured,
@@ -159,7 +181,8 @@ class Lab218TvLivePreviewTest {
                 val texture = field("nativeTexture") as? android.view.TextureView
                 exo != null && texture?.isAvailable == true && field("nativeStartup") == null &&
                     exo.isPlaying && exo.currentPosition > 0 && field("player") == null &&
-                    (!featured || field("backdropBlurred") == true)
+                    (!featured || field("backdropBlurred") == true) &&
+                    (live || exo.currentTracks.groups.any { it.type == androidx.media3.common.C.TRACK_TYPE_AUDIO && it.isSelected })
             }
             scenario.onActivity {
                 val next = row.findViewHolderForAdapterPosition(1)!!.itemView
@@ -176,6 +199,7 @@ class Lab218TvLivePreviewTest {
             }
             scenario.close()
             localClip?.delete()
+            localAudio?.delete()
             val edit = prefs.edit()
             keys.forEach { key ->
                 when (val value = previous[key]) {

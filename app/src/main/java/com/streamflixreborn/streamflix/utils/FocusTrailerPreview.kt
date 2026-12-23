@@ -7,6 +7,10 @@ import androidx.media3.common.Player
 import androidx.media3.common.PlaybackException
 import com.streamflixreborn.streamflix.trailers.NativeTrailer
 import com.streamflixreborn.streamflix.trailers.NativeTrailerSafety
+import com.streamflixreborn.streamflix.trailers.NativeTrailerSelection
+import androidx.media3.datasource.DefaultDataSource
+import androidx.media3.exoplayer.source.ProgressiveMediaSource
+import androidx.media3.exoplayer.source.MergingMediaSource
 import android.graphics.Color
 import com.streamflixreborn.streamflix.R
 import android.graphics.drawable.GradientDrawable
@@ -43,7 +47,7 @@ internal class FocusTrailerPreview(
     private val featured: Boolean = false,
     private val featuredBackdrop: ImageView? = null,
     // The production default is unchanged. Android tests inject only a local media fixture.
-    private val nativeResolver: (String) -> String? = NativeTrailer::resolve,
+    private val nativeResolver: (String) -> NativeTrailerSelection.Media? = NativeTrailer::resolve,
 ) : View.OnAttachStateChangeListener, DefaultLifecycleObserver {
     companion object {
         private var active: WeakReference<FocusTrailerPreview>? = null
@@ -69,12 +73,12 @@ internal class FocusTrailerPreview(
     private var job: Job? = null
     private var player: WebView? = null
     private var nativePlayer: ExoPlayer? = null
-    private var nativeUrl: String? = null
+    private var nativeMedia: NativeTrailerSelection.Media? = null
     private var nativePage: String? = null
     private var nativeTexture: android.view.TextureView? = null
     private var nativeListener: Player.Listener? = null
     private var nativeStartup: Job? = null
-    private var nativePreparation: Deferred<Pair<String,String>?>? = null
+    private var nativePreparation: Deferred<Pair<String,NativeTrailerSelection.Media>?>? = null
     private var nativeWait: Job? = null
     private var stopping = false
     private var frame: FrameLayout? = null
@@ -163,7 +167,7 @@ internal class FocusTrailerPreview(
         pending = WeakReference(this)
         nativePreparation?.cancel(); nativePreparation = null
         nativeWait?.cancel(); nativeWait = null
-        nativeUrl = null
+        nativeMedia = null
         nativePage = null
         val token = ++generation
         job = lifecycleOwner.lifecycleScope.launch {
@@ -518,7 +522,7 @@ internal class FocusTrailerPreview(
         val wide = prefs.getBoolean(TrailerPreviewPolicy.WIDE,false)
         val captions = prefs.getBoolean(TrailerPreviewPolicy.CAPTIONS,false)
         val preparation = nativePreparation
-        if (preparation != null && nativeUrl == null) {
+        if (preparation != null && nativeMedia == null) {
             // The official WebView must never be selected just because native
             // extraction is still pending or failed. The poster frame remains
             // expanded with artwork; the featured image stays until playback.
@@ -538,15 +542,15 @@ internal class FocusTrailerPreview(
                     return@launch
                 }
                 nativePage = result.first
-                nativeUrl = result.second
+                nativeMedia = result.second
                 nativeWait = null
                 startPlayer(id,token)
             }
             return
         }
-        if (nativeUrl != null) {
+        if (nativeMedia != null) {
             TvCrashDiagnostics.stage("trailer_native_start")
-            val url = nativeUrl ?: return stop(false)
+            val media = nativeMedia ?: return stop(false)
             val started = android.os.SystemClock.elapsedRealtime()
             val ok = NativeTrailerSafety.recover({ logNativeFailure("start", it) }) {
                 attachCardFrame()
@@ -600,7 +604,15 @@ internal class FocusTrailerPreview(
                         finishNative(token, exo, failed = true)
                     }
                 }
-                exo.setMediaItem(MediaItem.fromUri(url))
+                val audioUrl = media.audioUrl
+                if (audioUrl == null) {
+                    exo.setMediaItem(MediaItem.fromUri(media.videoUrl))
+                } else {
+                    val factory = ProgressiveMediaSource.Factory(DefaultDataSource.Factory(root.context))
+                    val videoSource = factory.createMediaSource(MediaItem.fromUri(media.videoUrl))
+                    val audioSource = factory.createMediaSource(MediaItem.fromUri(audioUrl))
+                    exo.setMediaSource(MergingMediaSource(true, true, videoSource, audioSource))
+                }
                 exo.prepare()
                 exo.play()
                 true
@@ -743,7 +755,7 @@ internal class FocusTrailerPreview(
         job?.cancel(); job = null
         nativePreparation?.cancel(); nativePreparation = null
         nativeWait?.cancel(); nativeWait = null
-        nativeUrl = null
+        nativeMedia = null
         nativePage = null
         releaseNative()
         animator?.cancel(); animator = null

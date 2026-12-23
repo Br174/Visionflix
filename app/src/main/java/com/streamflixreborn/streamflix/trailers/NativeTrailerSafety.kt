@@ -29,21 +29,21 @@ internal object NativeTrailerSafety {
 }
 
 /** Short lived and memory-only: never persist transient playback URLs. */
-internal class NativeTrailerMemoryCache(
+internal class NativeTrailerMemoryCache<T : Any>(
     private val clock: () -> Long = { TimeUnit.NANOSECONDS.toMillis(System.nanoTime()) },
     private val ttlMs: Long = 120000L,
     private val capacity: Int = 24,
 ) {
-    private data class Entry(val url: String, val timestamp: Long)
-    private val entries = LinkedHashMap<String, Entry>(capacity, 0.75f, true)
-    @Synchronized fun get(page: String): String? {
+    private data class Entry<T : Any>(val value: T, val timestamp: Long)
+    private val entries = LinkedHashMap<String, Entry<T>>(capacity, 0.75f, true)
+    @Synchronized fun get(page: String): T? {
         val entry = entries[page] ?: return null
         val age = clock() - entry.timestamp
         if (age < 0 || age >= ttlMs) { entries.remove(page); return null }
-        return entry.url
+        return entry.value
     }
-    @Synchronized fun put(page: String, url: String) {
-        entries[page] = Entry(url, clock())
+    @Synchronized fun put(page: String, value: T) {
+        entries[page] = Entry(value, clock())
         while (entries.size > capacity) entries.remove(entries.keys.first())
     }
     @Synchronized fun remove(page: String) { entries.remove(page) }

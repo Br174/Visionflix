@@ -7,6 +7,10 @@ import org.schabi.newpipe.extractor.downloader.Downloader
 import org.schabi.newpipe.extractor.downloader.Request
 import org.schabi.newpipe.extractor.downloader.Response
 import org.schabi.newpipe.extractor.stream.StreamInfo
+import org.schabi.newpipe.extractor.MediaFormat
+import org.schabi.newpipe.extractor.stream.DeliveryMethod
+import org.schabi.newpipe.extractor.stream.VideoStream
+import org.schabi.newpipe.extractor.stream.AudioStream
 import java.util.concurrent.TimeUnit
 
 /** Resolves selected trailer pages. HTTPS only; no account cookies. */
@@ -29,13 +33,30 @@ internal object NativeTrailer : Downloader() {
         }
     }
 
-    private val cache = NativeTrailerMemoryCache()
+    private val cache = NativeTrailerMemoryCache<NativeTrailerSelection.Media>()
     // Limit concurrent blocking extractor requests across rapidly recycled TV cards.
     private val slots = java.util.concurrent.Semaphore(2)
 
+    private fun videoOption(stream: VideoStream): NativeTrailerSelection.Option? {
+        if (!stream.isUrl || stream.deliveryMethod != DeliveryMethod.PROGRESSIVE_HTTP ||
+            stream.format != MediaFormat.MPEG_4) return null
+        val codec = stream.codec.orEmpty().lowercase(java.util.Locale.ROOT)
+        if (codec.isNotBlank() && !codec.startsWith("avc1") && !codec.startsWith("avc3") &&
+            !codec.startsWith("h264")) return null
+        return NativeTrailerSelection.Option(stream.content, stream.height)
+    }
+
+    private fun audioOption(stream: AudioStream): NativeTrailerSelection.Option? {
+        if (!stream.isUrl || stream.deliveryMethod != DeliveryMethod.PROGRESSIVE_HTTP ||
+            stream.format != MediaFormat.M4A) return null
+        val codec = stream.codec.orEmpty().lowercase(java.util.Locale.ROOT)
+        if (codec.isNotBlank() && !codec.startsWith("mp4a") && !codec.startsWith("aac")) return null
+        return NativeTrailerSelection.Option(stream.content, stream.averageBitrate)
+    }
+
     fun invalidate(page: String) = cache.remove(page)
 
-    fun resolve(page: String): String? {
+    fun resolve(page: String): NativeTrailerSelection.Media? {
         cache.get(page)?.let { return it }
         // A fast focus change can temporarily occupy both extractor slots.
         // Do not turn temporary contention into a permanent silent miss.
@@ -46,11 +67,17 @@ internal object NativeTrailer : Downloader() {
         try {
             cache.get(page)?.let { return it }
             NewPipeExtractorRuntime.initialize(this)
-            val streams = StreamInfo.getInfo(page).videoStreams
-            val result = streams.firstOrNull {
-                it.isUrl && !it.isVideoOnly && it.content.startsWith("https://")
-            }?.content
-            if (result == null) android.util.Log.w("VisionNativePreview", "no_compatible_muxed_stream count=${streams.size}")
+            // One extraction obtains all available tracks. Never retry by changing access identity.
+            val info = StreamInfo.getInfo(page)
+            val muxed = info.videoStreams.orEmpty().filter { !it.isVideoOnly }.mapNotNull(::videoOption)
+            val video = info.videoOnlyStreams.orEmpty().filter { it.isVideoOnly }.mapNotNull(::videoOption)
+            val audio = info.audioStreams.orEmpty().mapNotNull(::audioOption)
+            val result = NativeTrailerSelection.select(muxed, video, audio)
+            if (result == null) {
+                android.util.Log.w("VisionNativePreview", "no_compatible_stream muxed=${muxed.size} video=${video.size} audio=${audio.size}")
+            } else {
+                android.util.Log.i("VisionNativePreview", "native_stream_mode=" + if (result.audioUrl == null) "muxed" else "split")
+            }
             result?.let { cache.put(page, it) }
             return result
         } finally {
