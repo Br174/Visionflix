@@ -13,6 +13,7 @@
             android:summary="@string/vision_guide_summary" />
 
         <PreferenceCategory android:key="pc_vision_preview" android:title="@string/vision_preview_title">
+            <SwitchPreferenceCompat android:key="VISION_NATIVE_TRAILER" android:title="Lettore interno per locandine e carosello" android:summaryOff="YouTube ufficiale" android:summaryOn="NewPipe + ExoPlayer. Senza una fonte abilitata resta la locandina." android:defaultValue="false" android:dependency="VISION_TRAILER_PREVIEW_ENABLED"/>
             <SwitchPreferenceCompat android:key="VISION_TRAILER_PREVIEW_ENABLED" android:title="@string/vision_preview_enabled" android:summary="@string/vision_preview_enabled_summary" android:defaultValue="true"/>
             <SwitchPreferenceCompat android:key="VISION_TRAILER_AUDIO_ENABLED" android:title="@string/vision_preview_audio" android:defaultValue="true" android:dependency="VISION_TRAILER_PREVIEW_ENABLED"/>
             <SeekBarPreference android:key="VISION_TRAILER_DELAY_MS" android:title="@string/vision_preview_delay" android:summary="@string/vision_preview_delay_summary" android:defaultValue="3000" android:max="8000" app:min="1000" app:seekBarIncrement="500" app:showSeekBarValue="true" android:dependency="VISION_TRAILER_PREVIEW_ENABLED"/>

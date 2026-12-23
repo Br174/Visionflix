@@ -1208,7 +1208,7 @@ jobs:
           save=(root/'SearchFilterPersistence.kt').read_text()
           vm=(root/'SearchViewModel.kt').read_text()
           import os
-          if os.environ.get('GITHUB_REF_NAME') == 'lab/vision-evolution-lab213-20261222':
+          if os.environ.get('GITHUB_REF_NAME') in ('lab/vision-evolution-lab213-20261222','lab/vision-evolution-lab214-newpipe-extractor-20261223'):
               # LAB213: Bruno approved three independent audio choices after real TV testing.
               # Replace the obsolete single-choice assertion with positive checks for all routes,
               # while preserving the strict Italian evidence tests below.
@@ -1415,7 +1415,7 @@ jobs:
           grep -F "com.streamflixreborn.streamflix.activities.main.MainTvActivity" /tmp/apk-info.txt
           grep -F "versionCode='$APP_VERSION_CODE'" /tmp/apk-info.txt
           case "$GITHUB_REF_NAME" in
-            lab/vision-evolution-lab213-20261222) EXPECTED_APP_LABEL="Vision Evolution" ;;
+            lab/vision-evolution-lab213-20261222|lab/vision-evolution-lab214-newpipe-extractor-20261223) EXPECTED_APP_LABEL="Vision Evolution" ;;
             *) EXPECTED_APP_LABEL="Verlezza Vision" ;;
           esac
           grep -F "application-label:'$EXPECTED_APP_LABEL'" /tmp/apk-info.txt

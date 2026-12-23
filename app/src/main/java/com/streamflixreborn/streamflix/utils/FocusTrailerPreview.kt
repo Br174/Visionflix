@@ -1,6 +1,11 @@
 package com.streamflixreborn.streamflix.utils
 
 import android.animation.ValueAnimator
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.common.MediaItem
+import androidx.media3.common.Player
+import androidx.media3.common.PlaybackException
+import com.streamflixreborn.streamflix.trailers.NativeTrailer
 import android.graphics.Color
 import com.streamflixreborn.streamflix.R
 import android.graphics.drawable.GradientDrawable
@@ -54,6 +59,12 @@ internal class FocusTrailerPreview(
     private var owner: LifecycleOwner? = null
     private var job: Job? = null
     private var player: WebView? = null
+    private var nativePlayer: ExoPlayer? = null
+    private var nativeUrl: String? = null
+    private val sources by lazy {
+        val assets = root.context.applicationContext.assets
+        java.util.Properties().apply { assets.open("trailer-sources.properties").use { load(it) } }
+    }
     private var frame: FrameLayout? = null
     private var frameContent: FrameLayout? = null
     private var placeholder: ImageView? = null
@@ -146,6 +157,22 @@ internal class FocusTrailerPreview(
                         catch (_: Exception) { null }
             val candidates = TrailerPreviewPolicy.trailerCandidates(found.orEmpty(), fallbackVideoId)
             val id = candidates.firstOrNull() ?: return@launch
+            if (prefs.getBoolean("VISION_NATIVE_TRAILER",false)) {
+                val resolved = withTimeoutOrNull(12000) {
+                    withContext(Dispatchers.IO) {
+                        candidates.firstNotNullOfOrNull { candidate ->
+                            ensureActive()
+                            try {
+                                sources.getProperty(candidate)?.takeIf { it.startsWith("https://") }
+                                    ?.let { NativeTrailer.resolve(it) }
+                            } catch (e: CancellationException) { throw e }
+                            catch (_: Exception) { null }
+                        }
+                    }
+                } ?: return@launch
+                if (!eligible(token)) return@launch
+                nativeUrl = resolved
+            }
             if (!eligible(token)) return@launch
             pendingVideos.clear()
             pendingVideos.addAll(candidates.drop(1))
@@ -445,6 +472,41 @@ internal class FocusTrailerPreview(
         val audio = prefs.getBoolean(TrailerPreviewPolicy.AUDIO,true)
         val wide = prefs.getBoolean(TrailerPreviewPolicy.WIDE,false)
         val captions = prefs.getBoolean(TrailerPreviewPolicy.CAPTIONS,false)
+        if (prefs.getBoolean("VISION_NATIVE_TRAILER", false)) {
+            val url = nativeUrl ?: return stop(false)
+            try {
+                attachCardFrame()
+                val content = frameContent ?: return stop(false)
+                val video = android.view.TextureView(root.context)
+                content.addView(video, FrameLayout.LayoutParams(-1,-1))
+                val exo = ExoPlayer.Builder(root.context).build()
+                nativePlayer = exo
+                exo.setVideoTextureView(video)
+                exo.volume = if (audio) 1f else 0f
+                exo.addListener(object : Player.Listener {
+                    override fun onPlayerError(error: PlaybackException) {
+                        if (nativePlayer === exo) stop(false)
+                    }
+                    override fun onPlaybackStateChanged(state: Int) {
+                        if (nativePlayer !== exo) return
+                        if (!eligible(token)) return stop(false)
+                        if (state == Player.STATE_READY) {
+                            placeholder?.let { content.removeView(it) }
+                            placeholder = null
+                            setFeaturedBackdropBlur(true)
+                        }
+                        if (state == Player.STATE_ENDED) {
+                            if (featured) featuredCompleted = true
+                            stop(true)
+                        }
+                    }
+                })
+                exo.setMediaItem(MediaItem.fromUri(url))
+                exo.prepare()
+                exo.play()
+            } catch (_: Exception) { stop(false) }
+            return
+        }
         val view = WebView(root.context).apply {
             this.id = View.generateViewId()
             setBackgroundColor(Color.BLACK)
@@ -536,6 +598,8 @@ internal class FocusTrailerPreview(
     fun stop(animate: Boolean) {
         val token = ++generation
         job?.cancel(); job = null
+        nativeUrl = null
+        nativePlayer?.let { nativePlayer = null; it.release() }
         animator?.cancel(); animator = null
         setFeaturedBackdropBlur(false)
         player?.let {
