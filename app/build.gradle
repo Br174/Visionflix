@@ -185,3 +185,23 @@ dependencies {
 ksp {
     arg("com.bumptech.glide.GlideModule", "AppGlideModule")
 }
+
+tasks.register('verifyNewPipeExtractor') {
+    group = 'verification'
+    description = 'Resolves NewPipe Extractor and verifies its runtime entry point.'
+    doLast {
+        def artifact = configurations.debugRuntimeClasspath.files.find {
+            it.name.toLowerCase().contains('newpipeextractor')
+        }
+        if (artifact == null) {
+            throw new GradleException('NewPipe Extractor artifact was not resolved')
+        }
+        def entryPoint = zipTree(artifact).matching {
+            include 'org/schabi/newpipe/extractor/NewPipe.class'
+        }.files
+        if (entryPoint.empty) {
+            throw new GradleException('NewPipe Extractor runtime entry point is missing')
+        }
+        println "NEWPIPE_EXTRACTOR_VERIFIED=${artifact.name}"
+    }
+}
