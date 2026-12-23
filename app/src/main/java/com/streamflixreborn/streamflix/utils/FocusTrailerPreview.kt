@@ -61,10 +61,6 @@ internal class FocusTrailerPreview(
     private var player: WebView? = null
     private var nativePlayer: ExoPlayer? = null
     private var nativeUrl: String? = null
-    private val sources by lazy {
-        val assets = root.context.applicationContext.assets
-        java.util.Properties().apply { assets.open("trailer-sources.properties").use { load(it) } }
-    }
     private var frame: FrameLayout? = null
     private var frameContent: FrameLayout? = null
     private var placeholder: ImageView? = null
@@ -163,15 +159,14 @@ internal class FocusTrailerPreview(
                         candidates.firstNotNullOfOrNull { candidate ->
                             ensureActive()
                             try {
-                                sources.getProperty(candidate)?.takeIf { it.startsWith("https://") }
-                                    ?.let { NativeTrailer.resolve(it) }
+                                NativeTrailer.resolve("https://www.youtube.com/watch?v=$candidate")
                             } catch (e: CancellationException) { throw e }
                             catch (_: Exception) { null }
                         }
                     }
                 }
                 if (!eligible(token)) return@launch
-                nativeUrl = resolved
+                nativeUrl = resolved ?: return@launch
             }
             if (!eligible(token)) return@launch
             pendingVideos.clear()
@@ -485,13 +480,7 @@ internal class FocusTrailerPreview(
                 exo.volume = if (audio) 1f else 0f
                 exo.addListener(object : Player.Listener {
                     override fun onPlayerError(error: PlaybackException) {
-                        if (nativePlayer === exo && eligible(token)) {
-                            nativePlayer = null
-                            nativeUrl = null
-                            exo.release()
-                            content.removeView(video)
-                            startPlayer(id, token)
-                        }
+                        if (nativePlayer === exo) stop(false)
                     }
                     override fun onPlaybackStateChanged(state: Int) {
                         if (nativePlayer !== exo) return
@@ -510,16 +499,7 @@ internal class FocusTrailerPreview(
                 exo.setMediaItem(MediaItem.fromUri(url))
                 exo.prepare()
                 exo.play()
-            } catch (_: Exception) {
-                nativePlayer?.let { nativePlayer = null; it.release() }
-                nativeUrl = null
-                frameContent?.let { c ->
-                    for (i in c.childCount - 1 downTo 0) {
-                        if (c.getChildAt(i) is android.view.TextureView) c.removeViewAt(i)
-                    }
-                }
-                if (eligible(token)) startPlayer(id, token) else stop(false)
-            }
+            } catch (_: Exception) { stop(false) }
             return
         }
         val view = WebView(root.context).apply {
