@@ -1,10 +1,26 @@
 package com.streamflixreborn.streamflix.trailers
 
 import org.junit.Assert.*
+import kotlinx.coroutines.runBlocking
 import org.junit.Test
 import java.util.concurrent.CancellationException
 
 class Lab217NativeTrailerSafetyTest {
+    @Test fun nativePreparationTriesNextCandidateAndStopsAtFirstSuccess() = runBlocking {
+        val attempts = mutableListOf<String>()
+        val selected = NativeTrailerSafety.firstPlayable(listOf("first", "second", "third")) {
+            attempts.add(it)
+            if (it == "second") "resolved" else null
+        }
+        assertEquals("resolved", selected)
+        assertEquals(listOf("first", "second"), attempts)
+    }
+
+    @Test fun nativePreparationEmptyAndUnavailableRemainExplicitMisses() = runBlocking {
+        assertNull(NativeTrailerSafety.firstPlayable<String>(emptyList()) { error("unexpected lookup") })
+        assertNull(NativeTrailerSafety.firstPlayable<String>(listOf("id")) { null })
+    }
+
     @Test fun linkageErrorDoesNotCrashPreview() {
         var error: Throwable? = null
         assertNull(NativeTrailerSafety.recover({ error = it }) {

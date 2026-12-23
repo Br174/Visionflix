@@ -1,0 +1,11 @@
+OPERATION_ID=visionflix-lab218-tv-native-preview-20261223
+BASE=01d0333af43d9fc98a924eae35c9fe9b2fa70891
+DECISION=VISION-LAB218-TV-NATIVE-PREVIEW-20261223
+REENTRY_READBACK=51448491606;job158983659603;request8010520961;READY_APPROVED;0_unresolved_locks;0_unsealed_sessions
+SCOPE=TV native preview only; preserve official player, manual details, mobile release, signing and published LAB217
+CONFIRMED_CODE_DEFECT=Layout gated by full media extraction; transient contention returned silent null; no diagnostic for empty media.
+CHANGE=Unblock card expansion with validated candidate; native preparation asynchronously awaited at player startup; explicit diagnostic on no source; no silent WebView substitution; bounded extractor slot wait and interruptible IO; existing single coordinator retained.
+LIVE_EXTRACTOR_CAUSE=NOT_YET_VERIFIED
+TESTS=Existing Scudo360 class extended; Android28 fixture gate reused; live authorized media and actual UI paths still required before delivery.
+PUBLICATION=DISABLED; no mutable TV channel or Mobile changes.
+NEXT=Verify CI and actual native trailer extraction/first frame; no claim resolved until runtime evidence.

@@ -174,7 +174,7 @@ jobs:
         run: chmod +x ./gradlew
 
       - name: LAB217 Android 9 runtime crash regression
-        if: github.ref_name == 'lab/vision-evolution-lab217-tv-native-crash-20261223'
+        if: github.ref_name == 'lab/vision-evolution-lab217-tv-native-crash-20261223' || github.ref_name == 'lab/vision-evolution-lab218-tv-native-preview-20261223'
         timeout-minutes: 18
         env:
           VISIONFLIX_SIGNING_V1_PASSWORD: ${{ secrets.VISIONFLIX_SIGNING_V1_PASSWORD }}
@@ -239,7 +239,7 @@ jobs:
           print(f"LAB217_ANDROID28_RUNTIME_PASS={total}")
           PY
       - name: Preserve LAB217 Android runtime evidence
-        if: always() && github.ref_name == 'lab/vision-evolution-lab217-tv-native-crash-20261223'
+        if: always() && (github.ref_name == 'lab/vision-evolution-lab217-tv-native-crash-20261223' || github.ref_name == 'lab/vision-evolution-lab218-tv-native-preview-20261223')
         uses: actions/upload-artifact@v4
         with:
           name: lab217-android28-runtime

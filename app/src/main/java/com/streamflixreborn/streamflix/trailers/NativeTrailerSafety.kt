@@ -5,6 +5,14 @@ import java.util.concurrent.TimeUnit
 
 /** Treat recoverable Android binary incompatibilities as a failed preview, not a fatal app error. */
 internal object NativeTrailerSafety {
+    /** Resolve the ordered, already validated candidate identities; null is a miss, not success. */
+    suspend fun <T : Any> firstPlayable(candidates: List<String>, resolve: suspend (String) -> T?): T? {
+        for (candidate in candidates) {
+            resolve(candidate)?.let { return it }
+        }
+        return null
+    }
+
     inline fun <T> recover(onFailure: (Throwable) -> Unit = {}, block: () -> T): T? {
         return try {
             block()

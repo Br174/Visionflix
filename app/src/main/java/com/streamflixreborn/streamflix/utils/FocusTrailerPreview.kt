@@ -72,6 +72,8 @@ internal class FocusTrailerPreview(
     private var nativeTexture: android.view.TextureView? = null
     private var nativeListener: Player.Listener? = null
     private var nativeStartup: Job? = null
+    private var nativePreparation: Deferred<Pair<String,String>?>? = null
+    private var nativeWait: Job? = null
     private var stopping = false
     private var frame: FrameLayout? = null
     private var frameContent: FrameLayout? = null
@@ -157,6 +159,8 @@ internal class FocusTrailerPreview(
         lifecycleOwner.lifecycle.addObserver(this)
         pending?.get()?.takeIf { it !== this }?.stop(false)
         pending = WeakReference(this)
+        nativePreparation?.cancel(); nativePreparation = null
+        nativeWait?.cancel(); nativeWait = null
         nativeUrl = null
         nativePage = null
         val token = ++generation
@@ -180,27 +184,30 @@ internal class FocusTrailerPreview(
                 val debounce = minOf(focusDelay, 500L)
                 delay(debounce)
                 if (!eligible(token)) return@launch
-                val prepared = async {
-                    val ids = findCandidates()
+                candidates = findCandidates()
+                if (!eligible(token)) return@launch
+                if (candidates.isEmpty()) {
+                    TvCrashDiagnostics.stage("trailer_native_no_candidates")
+                    return@launch
+                }
+                // A valid trailer identity, not a fully extracted media URL, unlocks
+                // the existing preview layout. Keep extraction cancellable and bounded.
+                nativePreparation = async {
                     withTimeoutOrNull(12000) {
-                        withContext(Dispatchers.IO) {
-                            ids.firstNotNullOfOrNull { candidate ->
-                                ensureActive()
-                                val page = "https://www.youtube.com/watch?v=$candidate"
-                                NativeTrailerSafety.recover({ logNativeFailure("resolve", it) }) {
-                                    NativeTrailer.resolve(page)?.let { page to it }
-                                }
+                        NativeTrailerSafety.firstPlayable(candidates) { candidate ->
+                            ensureActive()
+                            val page = "https://www.youtube.com/watch?v=$candidate"
+                            NativeTrailerSafety.recover({ logNativeFailure("resolve", it) }) {
+                                runInterruptible(Dispatchers.IO) { NativeTrailer.resolve(page) }?.let { page to it }
                             }
                         }
-                    }?.let { ids to it }
+                    }
                 }
                 delay((focusDelay - (android.os.SystemClock.elapsedRealtime() - started)).coerceAtLeast(0L))
-                if (!eligible(token)) { prepared.cancel(); return@launch }
-                val result = prepared.await() ?: return@launch
-                if (!eligible(token) || !prefs.getBoolean("VISION_NATIVE_TRAILER",false)) return@launch
-                candidates = result.first
-                nativePage = result.second.first
-                nativeUrl = result.second.second
+                if (!eligible(token) || !prefs.getBoolean("VISION_NATIVE_TRAILER",false)) {
+                    nativePreparation?.cancel()
+                    return@launch
+                }
             } else {
                 delay(focusDelay)
                 if (!eligible(token)) return@launch
@@ -508,6 +515,33 @@ internal class FocusTrailerPreview(
         val audio = prefs.getBoolean(TrailerPreviewPolicy.AUDIO,true)
         val wide = prefs.getBoolean(TrailerPreviewPolicy.WIDE,false)
         val captions = prefs.getBoolean(TrailerPreviewPolicy.CAPTIONS,false)
+        val preparation = nativePreparation
+        if (preparation != null && nativeUrl == null) {
+            // The official WebView must never be selected just because native
+            // extraction is still pending or failed. The poster frame remains
+            // expanded with artwork; the featured image stays until playback.
+            TvCrashDiagnostics.stage("trailer_native_wait")
+            if (nativeWait?.isActive == true) return
+            val lifecycleOwner = owner ?: return stop(false)
+            nativeWait = lifecycleOwner.lifecycleScope.launch {
+                val result = preparation.await()
+                if (!eligible(token) || !prefs.getBoolean("VISION_NATIVE_TRAILER",false)) {
+                    if (generation == token) stop(false)
+                    return@launch
+                }
+                if (result == null) {
+                    TvCrashDiagnostics.stage("trailer_native_no_playable_stream")
+                    android.util.Log.w("VisionNativePreview", "Native preparation returned no playable stream")
+                    stop(false)
+                    return@launch
+                }
+                nativePage = result.first
+                nativeUrl = result.second
+                nativeWait = null
+                startPlayer(id,token)
+            }
+            return
+        }
         if (nativeUrl != null) {
             TvCrashDiagnostics.stage("trailer_native_start")
             val url = nativeUrl ?: return stop(false)
@@ -705,6 +739,8 @@ internal class FocusTrailerPreview(
         try {
         val token = ++generation
         job?.cancel(); job = null
+        nativePreparation?.cancel(); nativePreparation = null
+        nativeWait?.cancel(); nativeWait = null
         nativeUrl = null
         nativePage = null
         releaseNative()

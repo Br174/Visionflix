@@ -37,13 +37,20 @@ internal object NativeTrailer : Downloader() {
 
     fun resolve(page: String): String? {
         cache.get(page)?.let { return it }
-        if (!slots.tryAcquire()) return null
+        // A fast focus change can temporarily occupy both extractor slots.
+        // Do not turn temporary contention into a permanent silent miss.
+        if (!slots.tryAcquire(1500, TimeUnit.MILLISECONDS)) {
+            android.util.Log.w("VisionNativePreview", "extractor_slots_busy")
+            return null
+        }
         try {
             cache.get(page)?.let { return it }
             NewPipeExtractorRuntime.initialize(this)
-            val result = StreamInfo.getInfo(page).videoStreams.firstOrNull {
+            val streams = StreamInfo.getInfo(page).videoStreams
+            val result = streams.firstOrNull {
                 it.isUrl && !it.isVideoOnly && it.content.startsWith("https://")
             }?.content
+            if (result == null) android.util.Log.w("VisionNativePreview", "no_compatible_muxed_stream count=${streams.size}")
             result?.let { cache.put(page, it) }
             return result
         } finally {
