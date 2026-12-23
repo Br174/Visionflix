@@ -2,7 +2,7 @@
 
 ## NewPipe Extractor
 
-Vision Evolution includes NewPipe Extractor `v0.27.2` as a software dependency.
+Vision Evolution includes NewPipe Extractor `v0.27.1` as a software dependency.
 
 - Project: https://github.com/TeamNewPipe/NewPipeExtractor
 - License: GNU General Public License, version 3 or later
