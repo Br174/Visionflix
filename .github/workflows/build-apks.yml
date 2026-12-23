@@ -13,6 +13,7 @@ on:
       - '.codex/hooks/motorlab_boot.py'
       - 'MOTORLAB_PROJECT_HOOK.txt'
       - '.github/workflows/build-apks.yml'
+      - '.github/workflows/motorlab-feedback-oidc.yml'
   workflow_dispatch:
 
 permissions:
