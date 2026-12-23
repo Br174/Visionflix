@@ -10,6 +10,7 @@ on:
     paths-ignore:
       - '.uab/**'
       - '.motorlab/**'
+      - '.codex/hooks/motorlab_boot.py'
       - 'MOTORLAB_PROJECT_HOOK.txt'
       - '.github/workflows/build-apks.yml'
   workflow_dispatch:
