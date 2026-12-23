@@ -12,6 +12,10 @@ case "$branch" in
     grep -Fxq 'ADDITIONAL_APPROVED_LAB=lab/vision-evolution-lab213-20261222' .motorlab/LAB_FIXED_DOWNLOADER_POLICY_V1.txt
     grep -Fxq 'ADDITIONAL_APPROVED_LAB=lab/vision-evolution-lab213-20261222' .motorlab/LAB_AUTOPUBLISH_POLICY.txt
     expected_label="Vision Evolution";;
+  lab/vision-evolution-lab215-tv-trailer-repair-20261223)
+    grep -Fxq 'ADDITIONAL_APPROVED_LAB=lab/vision-evolution-lab215-tv-trailer-repair-20261223' .motorlab/LAB_FIXED_DOWNLOADER_POLICY_V1.txt
+    grep -Fxq 'ADDITIONAL_APPROVED_LAB=lab/vision-evolution-lab215-tv-trailer-repair-20261223' .motorlab/LAB_AUTOPUBLISH_POLICY.txt
+    expected_label="Vision Evolution";;
   *) exit 71;;
 esac
 grep -Fxq "AUTO_UPDATE_FIXED_LAB_URL=true" .motorlab/LAB_FIXED_DOWNLOADER_POLICY_V1.txt

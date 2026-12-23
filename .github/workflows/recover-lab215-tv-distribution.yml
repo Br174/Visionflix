@@ -1,0 +1,107 @@
+name: Recover signed LAB215 TV fixed Downloader (no build)
+on:
+  push:
+    branches:
+      - 'distribution/vision-evolution-lab215-tv-20261223'
+    paths:
+      - '.github/workflows/recover-lab215-tv-distribution.yml'
+concurrency:
+  group: visionflix-lab-fixed-downloader-channel
+  cancel-in-progress: false
+permissions:
+  contents: write
+  actions: read
+jobs:
+  publish:
+    if: github.repository == 'Br174/Visionflix' && github.ref == 'refs/heads/distribution/vision-evolution-lab215-tv-20261223'
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    env:
+      GH_TOKEN: ${{ github.token }}
+      SOURCE_SHA: '6ace731f89ed2522389aa3303a7f2eaa9c06ba2d'
+      SOURCE_BRANCH: 'lab/vision-evolution-lab215-tv-trailer-repair-20261223'
+      SOURCE_RUN: '51315904431'
+      SOURCE_ARTIFACT: '17654813705'
+      EXPECTED_TV_SHA: '736eab1d660c3d3c7995d30dfc7c3a2f2a4249b29d9c28e6f867575a48d258b2'
+      EXPECTED_PREVIOUS_SHA: '483c7536d71ad1621d04a35df0f85175855e37b06c45b414d5ae27cdafdd1b67'
+      SIGNING_CERT: 'ae10b6198ccb567386af37ad8b92d9ad40aa5bada469b8528811d447fc9612f6'
+      CHANNEL: 'visionflix-lab-current'
+      ASSET: 'Verlezza-Vision-TV.apk'
+      IMMUTABLE_TAG: 'visionflix-lab-ci-51315904431'
+    steps:
+      - uses: actions/checkout@v4
+      - name: Confirm exact source and successful Scudo360 build
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/$SOURCE_BRANCH" --jq .object.sha)" = "$SOURCE_SHA"
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$SOURCE_RUN" > "$RUNNER_TEMP/source-run.json"
+          jq -e --arg sha "$SOURCE_SHA" --arg branch "$SOURCE_BRANCH" '.head_sha == $sha and .head_branch == $branch and .status == "completed" and .conclusion == "success" and .run_number == 485' "$RUNNER_TEMP/source-run.json"
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$SOURCE_RUN/jobs" > "$RUNNER_TEMP/source-jobs.json"
+          jq -e '[.jobs[] | select(.name == "build" and .conclusion == "success") | .steps[] | select(.conclusion == "success") | .name] | index("Scudo360 cumulative Android regression gate") != null and index("Scudo360 Quality r40 mandatory before Android signing and publishing") != null and index("Build Android TV debug APK") != null and index("Verify Android TV APK") != null and index("Bundle signed LAB APKs with integrity proofs") != null' "$RUNNER_TEMP/source-jobs.json"
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$SOURCE_ARTIFACT" | jq -e '.name == "Verlezza-Vision-LAB-485" and .expired == false and .workflow_run.id == 51315904431'
+          bash -n .github/scripts/publish-fixed-lab-downloader.sh
+          echo "[PROGRESS=25] Existing build and Scudo360 verified"
+      - name: Retrieve existing signed artifact without Gradle
+        uses: actions/download-artifact@v4
+        with:
+          name: Verlezza-Vision-LAB-485
+          run-id: 51315904431
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/lab215-original
+      - name: Verify TV Android signature package version and pinned hash
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/lab215-original"
+          sha256sum --strict -c LAB-APK-SHA256SUMS.txt
+          test "$(sha256sum "$ASSET" | awk '{print $1}')" = "$EXPECTED_TV_SHA"
+          grep -Fq 'permanent-v1' signing-mode.txt
+          tools="$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)"
+          "$tools/apksigner" verify --verbose --print-certs "$ASSET" > "$RUNNER_TEMP/current-signature.txt"
+          test "$(sed -n 's/^.*certificate SHA-256 digest: //p' "$RUNNER_TEMP/current-signature.txt" | sort -u)" = "$SIGNING_CERT"
+          "$tools/aapt" dump badging "$ASSET" > "$RUNNER_TEMP/current-apk-info.txt"
+          grep -Fq "package: name='com.br174.visionflix.tv.debug'" "$RUNNER_TEMP/current-apk-info.txt"
+          grep -Fq "versionCode='671'" "$RUNNER_TEMP/current-apk-info.txt"
+          grep -Fq "versionName='1.7.742'" "$RUNNER_TEMP/current-apk-info.txt"
+          grep -Fq "application-label:'Vision Evolution'" "$RUNNER_TEMP/current-apk-info.txt"
+          grep -Fq "com.streamflixreborn.streamflix.activities.main.MainTvActivity" "$RUNNER_TEMP/current-apk-info.txt"
+          echo "[PROGRESS=45] Original TV APK signature and identity verified"
+      - name: Check channel baseline and create immutable TV-only prerelease
+        shell: bash
+        run: |
+          set -euo pipefail
+          dir="$RUNNER_TEMP/lab215-original"
+          gh api "repos/$GITHUB_REPOSITORY/releases/tags/$CHANNEL" > "$RUNNER_TEMP/old-channel.json"
+          jq -e '.prerelease == true and .draft == false' "$RUNNER_TEMP/old-channel.json"
+          old_code="$(jq -r .body "$RUNNER_TEMP/old-channel.json" | sed -n 's/^VERSION_CODE=//p' | head -1)"
+          old_hash="$(jq -r --arg name "$ASSET" '.assets[] | select(.name==$name) | .digest' "$RUNNER_TEMP/old-channel.json")"
+          if [[ "$old_code" == 671 && "$old_hash" == "sha256:$EXPECTED_TV_SHA" ]]; then
+            echo "Channel already updated; preserving idempotently"
+          else
+            test "$old_code" = 655
+            test "$old_hash" = "sha256:$EXPECTED_PREVIOUS_SHA"
+          fi
+          if ! gh release view "$IMMUTABLE_TAG" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            printf '%s\n' "Vision Evolution LAB215 TV only, 1.7.742 (671). TEST ONLY, not MADRE." "Source commit: $SOURCE_SHA." "Source branch: $SOURCE_BRANCH." "Original successful run: https://github.com/$GITHUB_REPOSITORY/actions/runs/$SOURCE_RUN" "TV APK SHA-256: $EXPECTED_TV_SHA" "No recompilation or Mobile publication." > "$RUNNER_TEMP/immutable-notes.txt"
+            gh release create "$IMMUTABLE_TAG" "$dir/$ASSET" -R "$GITHUB_REPOSITORY" --target main --title "Vision Evolution LAB215 TV (1.7.742)" --notes-file "$RUNNER_TEMP/immutable-notes.txt" --prerelease --latest=false
+          fi
+          gh api "repos/$GITHUB_REPOSITORY/releases/tags/$IMMUTABLE_TAG" | jq -e --arg sha "$SOURCE_SHA" --arg tv "$EXPECTED_TV_SHA" --arg name "$ASSET" '.prerelease and (.draft|not) and (.body | contains($sha)) and any(.assets[]; .name==$name and .digest==("sha256:"+$tv))'
+          echo "[PROGRESS=65] Immutable TV-only release verified"
+      - name: Update existing fixed channel using canonical staged rollback publisher
+        shell: bash
+        run: |
+          set -euo pipefail
+          # Original run and source are verified above. Pass their provenance, not this distribution workflow SHA.
+          export GITHUB_RUN_ID="$SOURCE_RUN" GITHUB_SHA="$SOURCE_SHA" GITHUB_REF_NAME="$SOURCE_BRANCH"
+          export SOURCE_DIR="$RUNNER_TEMP/lab215-original"
+          bash .github/scripts/publish-fixed-lab-downloader.sh
+          gh api "repos/$GITHUB_REPOSITORY/releases/tags/$CHANNEL" | jq -e --arg sha "$SOURCE_SHA" --arg tv "$EXPECTED_TV_SHA" --arg name "$ASSET" '(.body|contains("VERSION_CODE=671")) and (.body|contains($sha)) and any(.assets[]; .name==$name and .digest==("sha256:"+$tv))'
+          echo "[PROGRESS=90] Fixed TV channel verified"
+      - name: Verify Downloader number 6920196 against exact TV APK
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl --fail --location --retry 2 --max-time 120 --silent --show-error https://aftv.news/6920196 -o "$RUNNER_TEMP/downloader-6920196.apk"
+          test "$(sha256sum "$RUNNER_TEMP/downloader-6920196.apk" | awk '{print $1}')" = "$EXPECTED_TV_SHA"
+          echo "[PROGRESS=100] DOWNLOADER 6920196 verified exact LAB215 TV SHA256" | tee -a "$GITHUB_STEP_SUMMARY"

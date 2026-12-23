@@ -24,3 +24,6 @@ RUNTIME_PROVIDER_TESTS_ARE_DISTINCT_FROM_BUILD_TESTS=true
 SCOPE_NOTE=No automatic stable/main/MADRE promotion. LAB verified prerelease publication only. No overwriting previous prereleases.
 
 ADDITIONAL_APPROVED_LAB=lab/vision-evolution-lab213-20261222
+
+ADDITIONAL_APPROVED_LAB=lab/vision-evolution-lab215-tv-trailer-repair-20261223
+TV_ONLY_RECOVERY_SOURCE_RUN=51315904431
