@@ -186,11 +186,15 @@ ksp {
     arg("com.bumptech.glide.GlideModule", "AppGlideModule")
 }
 
+def newPipeVerification = configurations.detachedConfiguration(
+    dependencies.create('com.github.TeamNewPipe:NewPipeExtractor:v0.27.1')
+)
+
 tasks.register('verifyNewPipeExtractor') {
     group = 'verification'
     description = 'Resolves NewPipe Extractor and verifies its runtime entry point.'
     doLast {
-        def artifact = configurations.debugRuntimeClasspath.files.find {
+        def artifact = newPipeVerification.files.find {
             it.name.toLowerCase().contains('newpipeextractor')
         }
         if (artifact == null) {
