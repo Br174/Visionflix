@@ -43,10 +43,5 @@ jobs:
             --configuration debugRuntimeClasspath \
             --console=plain | tee newpipe-dependency.txt
           grep -F 'com.github.TeamNewPipe:NewPipeExtractor:v0.27.1' newpipe-dependency.txt
-      - name: Verify NewPipe runtime class is packaged by Gradle
-        run: |
-          set -euo pipefail
-          artifact="$(find "$HOME/.gradle/caches/modules-2/files-2.1/com.github.TeamNewPipe/NewPipeExtractor/v0.27.1" \
-            -type f \( -name '*.jar' -o -name '*.aar' \) | head -n 1)"
-          test -n "$artifact"
-          jar tf "$artifact" | grep -F 'org/schabi/newpipe/extractor/NewPipe.class'
+      - name: Verify NewPipe runtime class through Gradle
+        run: ./gradlew :app:verifyNewPipeExtractor --console=plain
