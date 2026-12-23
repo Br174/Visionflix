@@ -1208,7 +1208,7 @@ jobs:
           save=(root/'SearchFilterPersistence.kt').read_text()
           vm=(root/'SearchViewModel.kt').read_text()
           import os
-          if os.environ.get('GITHUB_REF_NAME') in ('lab/vision-evolution-lab213-20261222','lab/vision-evolution-lab214-newpipe-extractor-20261223','lab/vision-evolution-lab215-tv-trailer-repair-20261223'):
+          if os.environ.get('GITHUB_REF_NAME') in ('lab/vision-evolution-lab213-20261222','lab/vision-evolution-lab214-newpipe-extractor-20261223','lab/vision-evolution-lab215-tv-trailer-repair-20261223','lab/vision-evolution-lab217-tv-native-crash-20261223'):
               # LAB213: Bruno approved three independent audio choices after real TV testing.
               # Replace the obsolete single-choice assertion with positive checks for all routes,
               # while preserving the strict Italian evidence tests below.
@@ -1415,12 +1415,59 @@ jobs:
           grep -F "com.streamflixreborn.streamflix.activities.main.MainTvActivity" /tmp/apk-info.txt
           grep -F "versionCode='$APP_VERSION_CODE'" /tmp/apk-info.txt
           case "$GITHUB_REF_NAME" in
-            lab/vision-evolution-lab213-20261222|lab/vision-evolution-lab214-newpipe-extractor-20261223|lab/vision-evolution-lab215-tv-trailer-repair-20261223) EXPECTED_APP_LABEL="Vision Evolution" ;;
+            lab/vision-evolution-lab213-20261222|lab/vision-evolution-lab214-newpipe-extractor-20261223|lab/vision-evolution-lab215-tv-trailer-repair-20261223|lab/vision-evolution-lab217-tv-native-crash-20261223) EXPECTED_APP_LABEL="Vision Evolution" ;;
             *) EXPECTED_APP_LABEL="Verlezza Vision" ;;
           esac
           grep -F "application-label:'$EXPECTED_APP_LABEL'" /tmp/apk-info.txt
           sha256sum /tmp/Visionflix_BV_TV.apk | sed 's#/tmp/##' > /tmp/SHA256SUMS.txt
           echo "[UAB_PROGRESS=85] Firma, package, versione, launcher e checksum verificati"
+
+      - name: LAB217 Android 9 runtime crash regression
+        if: github.ref_name == 'lab/vision-evolution-lab217-tv-native-crash-20261223'
+        timeout-minutes: 18
+        env:
+          VISIONFLIX_SIGNING_V1_PASSWORD: ${{ secrets.VISIONFLIX_SIGNING_V1_PASSWORD }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -e /dev/kvm
+          sudo chown "$USER" /dev/kvm
+          sdkmanager "emulator" "system-images;android-28;google_apis;x86_64"
+          echo no | avdmanager create avd --force --name vision_lab217 --package "system-images;android-28;google_apis;x86_64"
+          "$ANDROID_HOME/emulator/emulator" -avd vision_lab217 -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -memory 2048 > "$RUNNER_TEMP/lab217-emulator.log" 2>&1 &
+          EMULATOR_PID=$!
+          trap 'adb emu kill || true; kill "$EMULATOR_PID" 2>/dev/null || true' EXIT
+          timeout 240 adb wait-for-device
+          for i in $(seq 1 90); do
+            if [ "$(adb shell getprop sys.boot_completed | tr -d '\r')" = 1 ]; then break; fi
+            sleep 3
+          done
+          test "$(adb shell getprop sys.boot_completed | tr -d '\r')" = 1
+          test "$(adb shell getprop ro.build.version.sdk | tr -d '\r')" = 28
+          adb shell input keyevent 82
+          ./gradlew :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.streamflixreborn.streamflix.trailers.Lab217TvRuntimeTest --stacktrace
+          python3 - <<'PY'
+          from pathlib import Path
+          import xml.etree.ElementTree as ET
+          total = 0
+          for p in Path("app/build/outputs/androidTest-results/connected").rglob("*.xml"):
+              for case in ET.parse(p).getroot().iter("testcase"):
+                  if "Lab217TvRuntimeTest" not in case.get("classname",""): continue
+                  assert not any(case.find(tag) is not None for tag in ("failure","error","skipped")), p
+                  total += 1
+          assert total >= 3, f"Missing runtime evidence: {total}"
+          print(f"LAB217_ANDROID28_RUNTIME_PASS={total}")
+          PY
+      - name: Preserve LAB217 Android runtime evidence
+        if: always() && github.ref_name == 'lab/vision-evolution-lab217-tv-native-crash-20261223'
+        uses: actions/upload-artifact@v4
+        with:
+          name: lab217-android28-runtime
+          path: |
+            app/build/outputs/androidTest-results/connected
+            ${{ runner.temp }}/lab217-emulator.log
+          if-no-files-found: warn
+          retention-days: 14
 
       - name: Bundle signed LAB APKs with integrity proofs
         if: steps.stage.outputs.stage == 'LAB'
@@ -1471,7 +1518,7 @@ jobs:
           echo "[MOTORLAB_ACTIVE_VISION_ADVANCED] $GITHUB_SHA" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Publish authorized LAB prerelease automatically
-        if: steps.stage.outputs.stage == 'LAB' && github.event_name == 'push' && (startsWith(github.ref_name, 'lab/visionflix-') || github.ref_name == 'lab/vision-evolution-lab213-20261222')
+        if: steps.stage.outputs.stage == 'LAB' && github.event_name == 'push' && (startsWith(github.ref_name, 'lab/visionflix-') || github.ref_name == 'lab/vision-evolution-lab213-20261222' || github.ref_name == 'lab/vision-evolution-lab217-tv-native-crash-20261223')
         env:
           GH_TOKEN: ${{ github.token }}
         shell: bash
@@ -1487,6 +1534,9 @@ jobs:
           case "$GITHUB_REF_NAME" in
             lab/visionflix-*) ;;
             lab/vision-evolution-lab213-20261222) grep -Fxq 'ADDITIONAL_APPROVED_LAB=lab/vision-evolution-lab213-20261222' .motorlab/LAB_AUTOPUBLISH_POLICY.txt ;;
+            lab/vision-evolution-lab217-tv-native-crash-20261223)
+              grep -Fxq 'ADDITIONAL_APPROVED_LAB=lab/vision-evolution-lab217-tv-native-crash-20261223' .motorlab/LAB_AUTOPUBLISH_POLICY.txt
+              grep -Fxq 'LAB217_PUBLISH_TV_ONLY=true' .motorlab/LAB_AUTOPUBLISH_POLICY.txt ;;
             *) echo "::error::LAB autodelivery restricted to Visionflix namespaced branches"; exit 74 ;;
           esac
           test "${VISIONFLIX_SIGNING_MODE:-}" = "permanent-v1"
@@ -1514,6 +1564,16 @@ jobs:
           # GitHub's restricted workflow token may not create a release tag pointing
           # directly to a LAB commit that modifies .github/workflows/.
           # Tag is only a distribution anchor; release notes pin the exact tested LAB SHA.
+          if [ "$GITHUB_REF_NAME" = 'lab/vision-evolution-lab217-tv-native-crash-20261223' ]; then
+            test "$APP_VERSION_CODE" -gt 671
+            (cd /tmp && sha256sum Verlezza-Vision-TV.apk > LAB217-TV-SHA256SUMS.txt)
+            zip -q -j /tmp/Vision-Evolution-LAB217-TV.zip /tmp/Verlezza-Vision-TV.apk /tmp/LAB217-TV-SHA256SUMS.txt /tmp/apk-info.txt /tmp/signature-info.txt
+            unzip -tq /tmp/Vision-Evolution-LAB217-TV.zip
+            gh release create "$tag" /tmp/Verlezza-Vision-TV.apk /tmp/Vision-Evolution-LAB217-TV.zip \
+              --repo "$GITHUB_REPOSITORY" --target main \
+              --title "Vision Evolution LAB217 TV - $APP_VERSION_NAME" \
+              --notes-file "$RUNNER_TEMP/visionflix-lab-release.md" --prerelease --latest=false
+          else
           gh release create "$tag" \
             /tmp/Verlezza-Vision-TV.apk#Verlezza-Vision-TV-LAB.apk \
             /tmp/Verlezza-Vision-Mobile.apk#Verlezza-Vision-Mobile-LAB.apk \
@@ -1523,6 +1583,7 @@ jobs:
             --title "Verlezza Vision LAB - $APP_VERSION_NAME (build $APP_VERSION_CODE)" \
             --notes-file "$RUNNER_TEMP/visionflix-lab-release.md" \
             --prerelease --latest=false
+          fi
           gh api "repos/$GITHUB_REPOSITORY/releases/tags/$tag" \
             --jq '{tag_name, prerelease, draft, assets: [.assets[].name]}' \
             | tee -a "$GITHUB_STEP_SUMMARY"
@@ -1638,7 +1699,7 @@ jobs:
   publish_fixed_lab_downloader:
     name: Update fixed LAB Downloader link (no main or MADRE changes)
     needs: build
-    if: ${{ github.event_name == 'push' && (startsWith(github.ref, 'refs/heads/lab/visionflix-') || github.ref == 'refs/heads/lab/vision-evolution-lab213-20261222') }}
+    if: ${{ github.event_name == 'push' && (startsWith(github.ref, 'refs/heads/lab/visionflix-') || github.ref == 'refs/heads/lab/vision-evolution-lab213-20261222' || github.ref == 'refs/heads/lab/vision-evolution-lab217-tv-native-crash-20261223') }}
     runs-on: ubuntu-latest
     concurrency:
       group: visionflix-lab-fixed-downloader-channel

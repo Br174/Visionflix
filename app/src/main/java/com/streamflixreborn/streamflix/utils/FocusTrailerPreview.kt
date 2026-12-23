@@ -6,6 +6,7 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import androidx.media3.common.PlaybackException
 import com.streamflixreborn.streamflix.trailers.NativeTrailer
+import com.streamflixreborn.streamflix.trailers.NativeTrailerSafety
 import android.graphics.Color
 import com.streamflixreborn.streamflix.R
 import android.graphics.drawable.GradientDrawable
@@ -44,6 +45,12 @@ internal class FocusTrailerPreview(
 ) : View.OnAttachStateChangeListener, DefaultLifecycleObserver {
     companion object {
         private var active: WeakReference<FocusTrailerPreview>? = null
+        private var pending: WeakReference<FocusTrailerPreview>? = null
+        /** Close the old preview before replacing the TV search result wall. */
+        fun stopActive() {
+            pending?.get()?.stop(false)
+            active?.get()?.stop(false)
+        }
         fun roundPoster(view: ImageView, topOnly: Boolean = false) {
             view.outlineProvider = object : ViewOutlineProvider() {
                 override fun getOutline(v: View, outline: Outline) {
@@ -61,6 +68,11 @@ internal class FocusTrailerPreview(
     private var player: WebView? = null
     private var nativePlayer: ExoPlayer? = null
     private var nativeUrl: String? = null
+    private var nativePage: String? = null
+    private var nativeTexture: android.view.TextureView? = null
+    private var nativeListener: Player.Listener? = null
+    private var nativeStartup: Job? = null
+    private var stopping = false
     private var frame: FrameLayout? = null
     private var frameContent: FrameLayout? = null
     private var placeholder: ImageView? = null
@@ -143,32 +155,60 @@ internal class FocusTrailerPreview(
         owner?.lifecycle?.removeObserver(this)
         owner = lifecycleOwner
         lifecycleOwner.lifecycle.addObserver(this)
+        pending?.get()?.takeIf { it !== this }?.stop(false)
+        pending = WeakReference(this)
+        nativeUrl = null
+        nativePage = null
         val token = ++generation
         job = lifecycleOwner.lifecycleScope.launch {
-            delay(TrailerPreviewPolicy.delayMillis(prefs.getInt(TrailerPreviewPolicy.DELAY,3000)))
-            if (!eligible(token)) return@launch
+            val focusDelay = TrailerPreviewPolicy.delayMillis(prefs.getInt(TrailerPreviewPolicy.DELAY,3000)).toLong()
+            val nativeSelected = prefs.getBoolean("VISION_NATIVE_TRAILER",false)
             val finder = lookup ?: return@launch
-            val found = try { withTimeoutOrNull(12000) { withContext(Dispatchers.IO) { finder() } } }
-                        catch (e: CancellationException) { throw e }
-                        catch (_: Exception) { null }
-            val candidates = TrailerPreviewPolicy.trailerCandidates(found.orEmpty(), fallbackVideoId)
-            val id = candidates.firstOrNull() ?: return@launch
-            if (prefs.getBoolean("VISION_NATIVE_TRAILER",false)) {
-                val resolved = withTimeoutOrNull(12000) {
-                    withContext(Dispatchers.IO) {
-                        candidates.firstNotNullOfOrNull { candidate ->
-                            ensureActive()
-                            try {
-                                NativeTrailer.resolve("https://www.youtube.com/watch?v=$candidate")
-                            } catch (e: CancellationException) { throw e }
-                            catch (_: Exception) { null }
-                        }
-                    }
+            val fallback = fallbackVideoId
+            suspend fun findCandidates(): List<String> {
+                val found = NativeTrailerSafety.recover({ logNativeFailure("lookup", it) }) {
+                    withTimeoutOrNull(12000) { withContext(Dispatchers.IO) { finder() } }
                 }
+                return TrailerPreviewPolicy.trailerCandidates(found.orEmpty(), fallback)
+            }
+            val candidates: List<String>
+            if (nativeSelected) {
+                TvCrashDiagnostics.stage("trailer_native_prepare")
+                // Debounce focus movement, then overlap extraction with the existing
+                // user-selected focus delay. Do not start playback until that delay ends.
+                val started = android.os.SystemClock.elapsedRealtime()
+                val debounce = minOf(focusDelay, 500L)
+                delay(debounce)
                 if (!eligible(token)) return@launch
-                nativeUrl = resolved ?: return@launch
+                val prepared = async {
+                    val ids = findCandidates()
+                    withTimeoutOrNull(12000) {
+                        withContext(Dispatchers.IO) {
+                            ids.firstNotNullOfOrNull { candidate ->
+                                ensureActive()
+                                val page = "https://www.youtube.com/watch?v=$candidate"
+                                NativeTrailerSafety.recover({ logNativeFailure("resolve", it) }) {
+                                    NativeTrailer.resolve(page)?.let { page to it }
+                                }
+                            }
+                        }
+                    }?.let { ids to it }
+                }
+                delay((focusDelay - (android.os.SystemClock.elapsedRealtime() - started)).coerceAtLeast(0L))
+                if (!eligible(token)) { prepared.cancel(); return@launch }
+                val result = prepared.await() ?: return@launch
+                if (!eligible(token) || !prefs.getBoolean("VISION_NATIVE_TRAILER",false)) return@launch
+                candidates = result.first
+                nativePage = result.second.first
+                nativeUrl = result.second.second
+            } else {
+                delay(focusDelay)
+                if (!eligible(token)) return@launch
+                candidates = findCandidates()
+                if (prefs.getBoolean("VISION_NATIVE_TRAILER",false)) return@launch
             }
             if (!eligible(token)) return@launch
+            val id = candidates.firstOrNull() ?: return@launch
             pendingVideos.clear()
             pendingVideos.addAll(candidates.drop(1))
             val row = root.parent as? RecyclerView ?: return@launch
@@ -176,6 +216,7 @@ internal class FocusTrailerPreview(
             if (root.height < (206 * density).toInt() || root.width <= 0) return@launch
             active?.get()?.takeIf { it !== this@FocusTrailerPreview }?.stop(false)
             active = WeakReference(this@FocusTrailerPreview)
+            if (pending?.get() === this@FocusTrailerPreview) pending = null
             if (featured) { startPlayer(id,token); return@launch }
             val gap = if (row is BaseGridView) row.horizontalSpacing else gridGap(row)
             val width = TrailerPreviewPolicy.expandedWidth(root.width,gap)
@@ -468,38 +509,70 @@ internal class FocusTrailerPreview(
         val wide = prefs.getBoolean(TrailerPreviewPolicy.WIDE,false)
         val captions = prefs.getBoolean(TrailerPreviewPolicy.CAPTIONS,false)
         if (nativeUrl != null) {
+            TvCrashDiagnostics.stage("trailer_native_start")
             val url = nativeUrl ?: return stop(false)
-            try {
+            val started = android.os.SystemClock.elapsedRealtime()
+            val ok = NativeTrailerSafety.recover({ logNativeFailure("start", it) }) {
                 attachCardFrame()
                 val content = frameContent ?: return stop(false)
-                val video = android.view.TextureView(root.context)
+                val video = android.view.TextureView(root.context).apply {
+                    isFocusable = false
+                    isClickable = false
+                }
+                nativeTexture = video
                 content.addView(video, FrameLayout.LayoutParams(-1,-1))
+                placeholder?.bringToFront()
                 val exo = ExoPlayer.Builder(root.context).build()
                 nativePlayer = exo
                 exo.setVideoTextureView(video)
                 exo.volume = if (audio) 1f else 0f
-                exo.addListener(object : Player.Listener {
+                val listener = object : Player.Listener {
                     override fun onPlayerError(error: PlaybackException) {
-                        if (nativePlayer === exo) stop(false)
+                        logNativeFailure("playback", error)
+                        finishNative(token, exo, failed = true)
                     }
                     override fun onPlaybackStateChanged(state: Int) {
                         if (nativePlayer !== exo) return
-                        if (!eligible(token)) return stop(false)
-                        if (state == Player.STATE_READY) {
-                            placeholder?.let { content.removeView(it) }
-                            placeholder = null
-                            setFeaturedBackdropBlur(true)
-                        }
+                        if (!eligible(token)) { finishNative(token, exo); return }
                         if (state == Player.STATE_ENDED) {
-                            if (featured) featuredCompleted = true
-                            stop(true)
+                            finishNative(token, exo, completed = true)
                         }
                     }
-                })
+                    override fun onRenderedFirstFrame() {
+                        root.post {
+                            if (generation != token || nativePlayer !== exo) return@post
+                            if (!eligible(token)) { stop(false); return@post }
+                            nativeStartup?.cancel()
+                            nativeStartup = null
+                            val rendered = NativeTrailerSafety.recover({ logNativeFailure("first_frame", it) }) {
+                                placeholder?.let { content.removeView(it) }
+                                placeholder = null
+                                setFeaturedBackdropBlur(true)
+                                android.util.Log.i("VisionNativePreview", "first_frame_ms=" +
+                                    (android.os.SystemClock.elapsedRealtime() - started))
+                                true
+                            }
+                            if (rendered != true) finishNative(token, exo, failed = true)
+                        }
+                    }
+                }
+                nativeListener = listener
+                exo.addListener(listener)
+                nativeStartup = owner?.lifecycleScope?.launch {
+                    delay(10000L)
+                    if (generation == token && nativePlayer === exo) {
+                        finishNative(token, exo, failed = true)
+                    }
+                }
                 exo.setMediaItem(MediaItem.fromUri(url))
                 exo.prepare()
                 exo.play()
-            } catch (_: Exception) { stop(false) }
+                true
+            }
+            if (ok != true) {
+                nativePage?.let(NativeTrailer::invalidate)
+                stop(false)
+            }
             return
         }
         val view = WebView(root.context).apply {
@@ -590,13 +663,55 @@ internal class FocusTrailerPreview(
         }
     }
 
+    private fun logNativeFailure(stage: String, error: Throwable) {
+        android.util.Log.w("VisionNativePreview", "$stage: ${error.javaClass.simpleName}")
+        TvCrashDiagnostics.stage("trailer_$stage:${error.javaClass.simpleName}")
+    }
+
+    private fun finishNative(token: Int, exo: ExoPlayer, failed: Boolean = false, completed: Boolean = false) {
+        // Media3 may call back synchronously while changing state. Release only
+        // after that callback returns, and never close a newer preview.
+        root.post {
+            if (generation != token || nativePlayer !== exo) return@post
+            if (failed) nativePage?.let(NativeTrailer::invalidate)
+            if (completed && featured) featuredCompleted = true
+            stop(completed)
+        }
+    }
+
+    private fun releaseNative() {
+        nativeStartup?.cancel()
+        nativeStartup = null
+        val exo = nativePlayer
+        val listener = nativeListener
+        val texture = nativeTexture
+        nativePlayer = null
+        nativeListener = null
+        nativeTexture = null
+        if (exo != null) {
+            NativeTrailerSafety.recover({ logNativeFailure("remove_listener", it) }) {
+                listener?.let { exo.removeListener(it) }
+            }
+            NativeTrailerSafety.recover({ logNativeFailure("detach_surface", it) }) {
+                texture?.let { exo.clearVideoTextureView(it) }
+            }
+            NativeTrailerSafety.recover({ logNativeFailure("release", it) }) { exo.release() }
+        }
+    }
+
     fun stop(animate: Boolean) {
+        if (stopping) return
+        stopping = true
+        try {
         val token = ++generation
         job?.cancel(); job = null
         nativeUrl = null
-        nativePlayer?.let { nativePlayer = null; it.release() }
+        nativePage = null
+        releaseNative()
         animator?.cancel(); animator = null
-        setFeaturedBackdropBlur(false)
+        NativeTrailerSafety.recover({ logNativeFailure("restore_backdrop", it) }) {
+            setFeaturedBackdropBlur(false)
+        }
         player?.let {
             player = null
             it.onPause()
@@ -635,6 +750,7 @@ internal class FocusTrailerPreview(
         oldScrollStrategy?.let { horizontalRow?.focusScrollStrategy = it }
         horizontalRow = null; oldScrollStrategy = null
         if (active?.get() === this) active = null
+        if (pending?.get() === this) pending = null
         if (normalWidth > 0) {
             val original = initialWidth
             val reset = {
@@ -643,6 +759,9 @@ internal class FocusTrailerPreview(
             }
             if (animate && root.isAttachedToWindow) widthTo(normalWidth,token,reset)
             else reset()
+        }
+        } finally {
+            stopping = false
         }
     }
     override fun onPause(owner: LifecycleOwner) { stop(false) }

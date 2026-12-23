@@ -29,10 +29,25 @@ internal object NativeTrailer : Downloader() {
         }
     }
 
+    private val cache = NativeTrailerMemoryCache()
+    // Limit concurrent blocking extractor requests across rapidly recycled TV cards.
+    private val slots = java.util.concurrent.Semaphore(2)
+
+    fun invalidate(page: String) = cache.remove(page)
+
     fun resolve(page: String): String? {
-        NewPipeExtractorRuntime.initialize(this)
-        return StreamInfo.getInfo(page).videoStreams.firstOrNull {
-            it.isUrl && !it.isVideoOnly && it.content.startsWith("https://")
-        }?.content
+        cache.get(page)?.let { return it }
+        if (!slots.tryAcquire()) return null
+        try {
+            cache.get(page)?.let { return it }
+            NewPipeExtractorRuntime.initialize(this)
+            val result = StreamInfo.getInfo(page).videoStreams.firstOrNull {
+                it.isUrl && !it.isVideoOnly && it.content.startsWith("https://")
+            }?.content
+            result?.let { cache.put(page, it) }
+            return result
+        } finally {
+            slots.release()
+        }
     }
 }

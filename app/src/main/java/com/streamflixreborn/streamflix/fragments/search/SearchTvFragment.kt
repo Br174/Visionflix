@@ -56,6 +56,8 @@ import com.streamflixreborn.streamflix.providers.Provider
 import com.streamflixreborn.streamflix.providers.ProviderSelection
 import com.streamflixreborn.streamflix.providers.TmdbProvider
 import com.streamflixreborn.streamflix.utils.UserPreferences
+import com.streamflixreborn.streamflix.utils.FocusTrailerPreview
+import com.streamflixreborn.streamflix.utils.TvCrashDiagnostics
 import com.streamflixreborn.streamflix.utils.VoiceRecognitionHelper
 import com.streamflixreborn.streamflix.utils.hideKeyboard
 import java.util.Calendar
@@ -241,6 +243,7 @@ class SearchTvFragment : Fragment() {
     }
 
     override fun onDestroyView() {
+        FocusTrailerPreview.stopActive()
         actorSearchJob?.cancel()
         directorSearchJob?.cancel()
         voiceHelper?.stopRecognition()
@@ -509,6 +512,7 @@ class SearchTvFragment : Fragment() {
                             when (state) {
                                 is State.Searching, is State.GlobalSearching -> {
                                     vm.tvLastDisplayed = null
+                                    FocusTrailerPreview.stopActive()
                                     appAdapter.submitList(emptyList())
                                     pbSearch.visibility = View.VISIBLE
                                     appAdapter.isLoading = false
@@ -1380,6 +1384,8 @@ class SearchTvFragment : Fragment() {
     }
 
     private fun resetFilters() {
+        TvCrashDiagnostics.stage("filter_reset")
+        FocusTrailerPreview.stopActive()
         (activity as? MainTvActivity)?.clearRememberedPoster(this)
         searchViewModel?.tvLastDisplayed = null
         searchViewModel?.tvGlobalSelection = false
@@ -1417,6 +1423,8 @@ class SearchTvFragment : Fragment() {
     }
 
     private fun showMultiGenrePicker() {
+        TvCrashDiagnostics.stage("filter_multi_genre")
+        FocusTrailerPreview.stopActive()
         if (!isAdded) return
         val options = AdvancedSearchFilters.GenreFilter.entries.filterNot { it == AdvancedSearchFilters.GenreFilter.ALL }
         val initial = selectedGenres.ifEmpty {
@@ -1488,6 +1496,8 @@ class SearchTvFragment : Fragment() {
     }
 
     private fun submitSearch(): Boolean {
+        TvCrashDiagnostics.stage("filter_submit")
+        FocusTrailerPreview.stopActive()
         val vm = searchViewModel
         if (vm == null) {
             showSafeToast("Motore di ricerca ancora in inizializzazione")
@@ -1682,7 +1692,9 @@ class SearchTvFragment : Fragment() {
             contentDescription = if (expanded) "Chiudi i filtri" else "Apri i filtri"
         }
         searchHeader.requestLayout()
-        searchHeader.post {
+        val header = searchHeader
+        header.post {
+            if (!isAdded || view == null || !header.isAttachedToWindow || header !== searchHeader) return@post
             updateGridTopPadding()
             refreshRowJumpArrows()
             if (!expanded && pendingFocusFirstResult) focusFirstResultWhenReady()
@@ -2383,6 +2395,8 @@ class SearchTvFragment : Fragment() {
         }
 
         private fun openDropdown() {
+            TvCrashDiagnostics.stage("filter_dropdown")
+            FocusTrailerPreview.stopActive()
             if (!isAdded) return
             try {
                 if (title in listOf("Anno", "Dal", "Al") && values.all { it == null || it is Int }) {

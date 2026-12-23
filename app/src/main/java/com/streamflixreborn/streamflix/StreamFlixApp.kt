@@ -52,6 +52,9 @@ class StreamFlixApp : Application() {
     override fun onCreate() {
         super.onCreate()
         instance = this
+        if (BuildConfig.APP_LAYOUT == "tv") {
+            com.streamflixreborn.streamflix.utils.TvCrashDiagnostics.install(this)
+        }
         registerActivityLifecycleCallbacks(object : ActivityLifecycleCallbacks {
             override fun onActivityCreated(activity: Activity, savedInstanceState: Bundle?) {
                 if (activity is FragmentActivity) {

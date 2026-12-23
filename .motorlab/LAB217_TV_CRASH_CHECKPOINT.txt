@@ -1,0 +1,11 @@
+OPERATION_ID=visionflix-lab217-tv-native-crash-20261223
+BASE=6ace731f89ed2522389aa3303a7f2eaa9c06ba2d
+CORE=2026.12.03-r42
+DEVICE_REPORT=First native trailer AND changing filters can close the TV app.
+CONFIRMED=LAB213..LAB215 did not change filter sources; LAB215 adds unguarded native extractor/player.
+ROOT_CAUSE=Candidate Android linkage incompatibility plus native lifecycle/cancellation; exact device exception not received.
+CHANGES=TV-only NIO desugaring; recoverable extractor/player errors; bounded prefetch/cache; generation-guarded callbacks; close preview before replacing search wall; local redacted fatal diagnostic.
+TEST_GATES=Mandatory Scudo360 JVM suite including Lab217NativeTrailerSafetyTest; Android 28 runtime test before release.
+MOBILE=Separate LAB216 branch and public APK unchanged; internal CI mobile compile only for compatibility.
+DISTRIBUTION=TV only; no main/MADRE/production; fixed code verification remains separate.
+USER_ACCEPTANCE=PENDING_PHYSICAL_DEVICE_TEST

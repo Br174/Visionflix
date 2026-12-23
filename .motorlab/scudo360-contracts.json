@@ -25,7 +25,8 @@
         "app/src/test/java/com/streamflixreborn/streamflix/providers/Lab194WebFeedTest.kt",
         "app/src/test/java/com/streamflixreborn/streamflix/providers/Lab195CatalogueTest.kt",
         "app/src/test/java/com/streamflixreborn/streamflix/utils/TrailerPreviewPolicyTest.kt",
-        "app/src/test/java/com/streamflixreborn/streamflix/fragments/search/YearDecadePickerTest.kt"
+        "app/src/test/java/com/streamflixreborn/streamflix/fragments/search/YearDecadePickerTest.kt",
+        "app/src/test/java/com/streamflixreborn/streamflix/trailers/Lab217NativeTrailerSafetyTest.kt"
       ],
       "junitDir": "app/build/test-results/testDebugUnitTest",
       "timeoutMs": 1200000
@@ -226,6 +227,20 @@
       ],
       "junitClasses": [
         "com.streamflixreborn.streamflix.fragments.search.YearDecadePickerTest"
+      ]
+    },
+    {
+      "id": "visionflix.lab217.tv.native.crash",
+      "priority": "P1",
+      "suites": [
+        "android-jvm-complete"
+      ],
+      "requiredAt": [
+        "lab",
+        "promotion"
+      ],
+      "junitClasses": [
+        "com.streamflixreborn.streamflix.trailers.Lab217NativeTrailerSafetyTest"
       ]
     }
   ]

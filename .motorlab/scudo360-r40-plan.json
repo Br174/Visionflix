@@ -31,6 +31,15 @@
       "contractIds": [
         "visionflix.providers.flow"
       ]
+    },
+    {
+      "id": "lab217-tv-native-crash",
+      "contractIds": [
+        "visionflix.lab217.tv.native.crash",
+        "visionflix.search.filters",
+        "visionflix.tv.navigation",
+        "visionflix.lab213.trailer.preview"
+      ]
     }
   ],
   "baselineCommit": "6c3c9b57b2ea4e2b8bdb0f09af6ad9290fb85247",
