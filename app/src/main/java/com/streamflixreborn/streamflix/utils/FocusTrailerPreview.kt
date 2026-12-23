@@ -42,6 +42,8 @@ internal class FocusTrailerPreview(
     private val fixedGrid: Boolean = false,
     private val featured: Boolean = false,
     private val featuredBackdrop: ImageView? = null,
+    // The production default is unchanged. Android tests inject only a local media fixture.
+    private val nativeResolver: (String) -> String? = NativeTrailer::resolve,
 ) : View.OnAttachStateChangeListener, DefaultLifecycleObserver {
     companion object {
         private var active: WeakReference<FocusTrailerPreview>? = null
@@ -198,7 +200,7 @@ internal class FocusTrailerPreview(
                             ensureActive()
                             val page = "https://www.youtube.com/watch?v=$candidate"
                             NativeTrailerSafety.recover({ logNativeFailure("resolve", it) }) {
-                                runInterruptible(Dispatchers.IO) { NativeTrailer.resolve(page) }?.let { page to it }
+                                runInterruptible(Dispatchers.IO) { nativeResolver(page) }?.let { page to it }
                             }
                         }
                     }

@@ -13,17 +13,38 @@ class Lab218TvLivePreviewTest {
     // Only the test fixture selects this source; no change to the production source catalog.
     // These are actual FocusTrailerPreview paths, not replacements with a standalone player.
     @Test fun liveNativePosterExpandsThreeCardsAndRestoresOnFocusChange() =
-        liveNativePreview(false)
+        exercisePreview(featured = false, live = true)
 
     @Test fun liveNativeFeaturedRendersAndRestoresOnFocusChange() =
-        liveNativePreview(true)
+        exercisePreview(featured = true, live = true)
 
-    private fun liveNativePreview(featured: Boolean) {
+    @Test fun localNativePosterExpandsThreeCardsAndRestores() =
+        exercisePreview(featured = false, live = false)
+
+    @Test fun localNativeHomeRowExpandsThreeCardsAndRestores() =
+        exercisePreview(featured = false, live = false, homeRow = true)
+
+    @Test fun localNativeFeaturedRendersAndRestores() =
+        exercisePreview(featured = true, live = false)
+
+    @Test fun localNativeUnavailableSourceRestoresPosterWithoutFallback() =
+        exercisePreview(featured = false, live = false, unavailable = true)
+
+    private fun exercisePreview(featured: Boolean, live: Boolean, homeRow: Boolean = false,
+                                unavailable: Boolean = false) {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val policy = com.streamflixreborn.streamflix.utils.TrailerPreviewPolicy
         val scenario = androidx.test.core.app.ActivityScenario.launch(
             com.streamflixreborn.streamflix.activities.main.MainTvActivity::class.java)
         var host: androidx.constraintlayout.widget.ConstraintLayout? = null
+        var backdrop: android.widget.ImageView? = null
+        var originalWidth = 0
+        val localClip = if (live || unavailable) null else java.io.File.createTempFile(
+            "lab218-preview-", ".mp4", instrumentation.targetContext.cacheDir).apply {
+            instrumentation.context.assets.open("lab217-synthetic-preview.mp4").use { input ->
+                outputStream().use { input.copyTo(it) }
+            }
+        }
         lateinit var row: androidx.recyclerview.widget.RecyclerView
         lateinit var root: androidx.constraintlayout.widget.ConstraintLayout
         lateinit var preview: com.streamflixreborn.streamflix.utils.FocusTrailerPreview
@@ -51,10 +72,23 @@ class Lab218TvLivePreviewTest {
                 val layout = androidx.constraintlayout.widget.ConstraintLayout(activity)
                 host = layout
                 layout.setBackgroundColor(android.graphics.Color.BLACK)
-                row = androidx.recyclerview.widget.RecyclerView(activity).apply {
-                    id = com.streamflixreborn.streamflix.R.id.vgv_search_safe
+                if (featured) {
+                    backdrop = android.widget.ImageView(activity).apply {
+                        setImageDrawable(android.graphics.drawable.ColorDrawable(android.graphics.Color.DKGRAY))
+                        isFocusable = false
+                    }
+                    layout.addView(backdrop, androidx.constraintlayout.widget.ConstraintLayout.LayoutParams(0, dp(260)).apply {
+                        startToStart = 0; endToEnd = 0; topToTop = 0
+                    })
+                }
+                row = (if (homeRow) androidx.leanback.widget.HorizontalGridView(activity).apply {
+                    setNumRows(1)
+                    horizontalSpacing = 0
+                } else androidx.recyclerview.widget.RecyclerView(activity).apply {
                     layoutManager = androidx.recyclerview.widget.LinearLayoutManager(
                         activity, androidx.recyclerview.widget.RecyclerView.HORIZONTAL, false)
+                }).apply {
+                    id = if (homeRow) android.view.View.generateViewId() else com.streamflixreborn.streamflix.R.id.vgv_search_safe
                     itemAnimator = null
                     adapter = object : androidx.recyclerview.widget.RecyclerView.Adapter<
                         androidx.recyclerview.widget.RecyclerView.ViewHolder>() {
@@ -93,8 +127,16 @@ class Lab218TvLivePreviewTest {
             scenario.onActivity {
                 root = row.findViewHolderForAdapterPosition(0)!!.itemView as androidx.constraintlayout.widget.ConstraintLayout
                 val poster = root.getChildAt(0) as android.widget.ImageView
+                originalWidth = root.width
+                val resolver: (String) -> String? = if (live) NativeTrailer::resolve else { _ ->
+                    // Keep the source pending long enough to prove the layout actually expands
+                    // before media resolution; then return a local clip or a controlled miss.
+                    Thread.sleep(2200)
+                    localClip?.let { android.net.Uri.fromFile(it).toString() }
+                }
                 preview = com.streamflixreborn.streamflix.utils.FocusTrailerPreview(
-                    root, poster, fixedGrid = !featured, featured = featured)
+                    root, poster, fixedGrid = !featured && !homeRow, featured = featured,
+                    featuredBackdrop = backdrop, nativeResolver = resolver)
                 cleanupPreview = preview
                 root.setOnFocusChangeListener { _, focused -> preview.onFocus(focused) }
                 preview.bindCandidates("licensed-sintel-test", true) { listOf("HOfdboHvshg") }
@@ -103,20 +145,29 @@ class Lab218TvLivePreviewTest {
             }
             if (!featured) awaitState("Poster never expanded to three cards", 11000) {
                 val frame = field("frame") as? android.widget.FrameLayout
-                frame != null && frame.width == 3 * root.width
+                frame != null && frame.width == 3 * originalWidth
+            }
+            if (unavailable) {
+                awaitState("Unavailable source did not safely close preview", 8000) {
+                    !preview.isShowing && field("nativePlayer") == null &&
+                        field("player") == null && root.alpha == 1f && root.width == originalWidth
+                }
+                return
             }
             awaitState("No native rendered frame in actual preview; inspect VisionNativePreview logs", 30000) {
                 val exo = field("nativePlayer") as? ExoPlayer
                 val texture = field("nativeTexture") as? android.view.TextureView
                 exo != null && texture?.isAvailable == true && field("nativeStartup") == null &&
-                    exo.isPlaying && exo.currentPosition > 0 && field("player") == null
+                    exo.isPlaying && exo.currentPosition > 0 && field("player") == null &&
+                    (!featured || field("backdropBlurred") == true)
             }
             scenario.onActivity {
                 val next = row.findViewHolderForAdapterPosition(1)!!.itemView
                 assertTrue("Fixture could not move focus", next.requestFocus())
             }
             awaitState("Native preview did not cancel and restore after focus moved", 5000) {
-                !preview.isShowing && field("nativePlayer") == null && root.alpha == 1f
+                !preview.isShowing && field("nativePlayer") == null && root.alpha == 1f &&
+                    root.width == originalWidth && (!featured || field("backdropBlurred") == false)
             }
         } finally {
             scenario.onActivity {
@@ -124,6 +175,7 @@ class Lab218TvLivePreviewTest {
                 host?.let { (it.parent as? android.view.ViewGroup)?.removeView(it) }
             }
             scenario.close()
+            localClip?.delete()
             val edit = prefs.edit()
             keys.forEach { key ->
                 when (val value = previous[key]) {

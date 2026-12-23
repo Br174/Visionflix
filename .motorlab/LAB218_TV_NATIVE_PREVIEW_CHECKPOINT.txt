@@ -15,3 +15,8 @@ REENTRY_READBACK_LIVE_TEST=51456720579;job159011501685;request8011827099;READY_A
 LIVE_TEST=Lab218TvLivePreviewTest;real FocusTrailerPreview poster and featured fixture; licensed Sintel test-only ID HOfdboHvshg; first frame and focus cancellation; production sources unchanged
 LIVE_TEST_STATUS=PENDING_CI;do not publish without actual live result
 NEXT_SAFE_STEP=Inspect actual CI log and test XML; investigate native extraction or fixture failure as evidenced; no delivery until passed.
+
+LIVE_TEST_RESULT=run51457325817;artifact17715284415;4_baseline_pass;2_live_failed;SignInConfirmNotBotException in both;no stream;no publication
+READBACK=run51460074455;job159022894240;request8012369883;READY_APPROVED;zero_locks_sessions
+NEXT_TEST=deterministic native search grid, home row, featured first frame and fade, focus cancellation, missing source restoration; injected local test media only; real default remains NewPipe; strict separate live tests retained.
+NEXT_SAFE_STEP=Inspect exact CI source for individual local/online results; no publish without live evidence. Do not bypass YouTube verification or change other project paths.

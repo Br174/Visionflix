@@ -227,37 +227,55 @@ jobs:
           RUNTIME_CLASSES=com.streamflixreborn.streamflix.trailers.Lab217TvRuntimeTest
           # Operation-specific authorized online-media proof, not a branch-name-dependent
           # feature contract or a permanent external-network requirement for unrelated LABs.
+          NATIVE_TEST_CLASS=com.streamflixreborn.streamflix.trailers.Lab218TvLivePreviewTest
+          RUN_LIVE_NATIVE=0
           if [ "$GITHUB_REF_NAME" = "lab/vision-evolution-lab218-tv-native-preview-20261223" ]; then
-            RUNTIME_CLASSES="$RUNTIME_CLASSES,com.streamflixreborn.streamflix.trailers.Lab218TvLivePreviewTest"
+            RUNTIME_CLASSES="$RUNTIME_CLASSES,$NATIVE_TEST_CLASS"
+            RUN_LIVE_NATIVE=1
+          else
+            # The deterministic preview regressions stay mandatory for future descendant LABs.
+            for method in localNativePosterExpandsThreeCardsAndRestores localNativeHomeRowExpandsThreeCardsAndRestores localNativeFeaturedRendersAndRestores localNativeUnavailableSourceRestoresPosterWithoutFallback; do
+              RUNTIME_CLASSES="$RUNTIME_CLASSES,$NATIVE_TEST_CLASS#$method"
+            done
           fi
-          export RUNTIME_CLASSES
+          export RUNTIME_CLASSES RUN_LIVE_NATIVE
           set +e
           ./gradlew :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class="$RUNTIME_CLASSES" --stacktrace
           runtime_status=$?
           adb logcat -d -s VisionNativePreview TvCrashDiagnostics > "$RUNNER_TEMP/lab218-native-preview.log" || true
           set -e
-          test "$runtime_status" -eq 0
+          # Inspect and report isolated local results even when YouTube rejects the
+          # separate online probes. A failed online probe still blocks delivery.
           python3 - <<'PY'
           from pathlib import Path
           import xml.etree.ElementTree as ET
           import os
-          total = 0
-          live = set()
+          baseline = {}
+          local = {}
+          live = {}
           for p in Path("app/build/outputs/androidTest-results/connected").rglob("*.xml"):
               for case in ET.parse(p).getroot().iter("testcase"):
-                  if "Lab218TvLivePreviewTest" in case.get("classname",""):
-                      assert not any(case.find(tag) is not None for tag in ("failure","error","skipped")), p
-                      live.add(case.get("name"))
-                      continue
-                  if "Lab217TvRuntimeTest" not in case.get("classname",""): continue
-                  assert not any(case.find(tag) is not None for tag in ("failure","error","skipped")), p
-                  total += 1
-          assert total >= 4, f"Missing runtime evidence: {total}"
-          print(f"LAB217_ANDROID28_RUNTIME_PASS={total}")
+                  cls = case.get("classname","")
+                  name = case.get("name")
+                  passed = not any(case.find(tag) is not None for tag in ("failure","error","skipped"))
+                  if "Lab218TvLivePreviewTest" in cls:
+                      (local if name.startswith("localNative") else live)[name] = passed
+                  elif "Lab217TvRuntimeTest" in cls:
+                      baseline[name] = passed
+          assert len(baseline) >= 4 and all(baseline.values()), baseline
+          print(f"LAB217_ANDROID28_RUNTIME_PASS={len(baseline)}")
           if "Lab218TvLivePreviewTest" in os.environ["RUNTIME_CLASSES"]:
-              assert live == {"liveNativePosterExpandsThreeCardsAndRestoresOnFocusChange","liveNativeFeaturedRendersAndRestoresOnFocusChange"}, live
-              print("LAB218_REAL_NATIVE_PREVIEW_PASS=2")
+              expected_local = {"localNativePosterExpandsThreeCardsAndRestores","localNativeHomeRowExpandsThreeCardsAndRestores","localNativeFeaturedRendersAndRestores","localNativeUnavailableSourceRestoresPosterWithoutFallback"}
+              expected_live = {"liveNativePosterExpandsThreeCardsAndRestoresOnFocusChange","liveNativeFeaturedRendersAndRestoresOnFocusChange"}
+              print(f"LAB218_LOCAL_NATIVE_PREVIEW_RESULTS={local}")
+              print(f"LAB218_ONLINE_NATIVE_PREVIEW_RESULTS={live}")
+              assert set(local) == expected_local and all(local.values()), local
+              print("LAB218_LOCAL_NATIVE_PREVIEW_PASS=4")
+              if os.environ["RUN_LIVE_NATIVE"] == "1":
+                  assert set(live) == expected_live and all(live.values()), "Online media evidence absent or failed: " + str(live)
+                  print("LAB218_REAL_NATIVE_PREVIEW_PASS=2")
           PY
+          test "$runtime_status" -eq 0
       - name: Preserve LAB217 Android runtime evidence
         if: always()
         uses: actions/upload-artifact@v4
