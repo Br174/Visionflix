@@ -9,7 +9,7 @@ import org.schabi.newpipe.extractor.downloader.Response
 import org.schabi.newpipe.extractor.stream.StreamInfo
 import java.util.concurrent.TimeUnit
 
-/** Only trailer pages explicitly configured by the app. No discovery or account cookies. */
+/** Resolves selected trailer pages. HTTPS only; no account cookies. */
 internal object NativeTrailer : Downloader() {
     private val client by lazy {
         OkHttpClient.Builder().callTimeout(8, TimeUnit.SECONDS)
