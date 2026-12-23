@@ -28,6 +28,8 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-latest
+    outputs:
+      device_test_only: ${{ steps.runtime_preview.outputs.device_test_only }}
     steps:
       - name: Progress 5% - accepted
         run: echo "[UAB_PROGRESS=5] Visionflix adapter preso in carico"
@@ -174,6 +176,7 @@ jobs:
         run: chmod +x ./gradlew
 
       - name: Vision Evolution Android 9 runtime crash regression
+        id: runtime_preview
         timeout-minutes: 18
         env:
           VISIONFLIX_SIGNING_V1_PASSWORD: ${{ secrets.VISIONFLIX_SIGNING_V1_PASSWORD }}
@@ -244,38 +247,22 @@ jobs:
           runtime_status=$?
           adb logcat -d -s VisionNativePreview TvCrashDiagnostics > "$RUNNER_TEMP/lab218-native-preview.log" || true
           set -e
-          # Inspect and report isolated local results even when YouTube rejects the
-          # separate online probes. A failed online probe still blocks delivery.
-          python3 - <<'PY'
-          from pathlib import Path
-          import xml.etree.ElementTree as ET
-          import os
-          baseline = {}
-          local = {}
-          live = {}
-          for p in Path("app/build/outputs/androidTest-results/connected").rglob("*.xml"):
-              for case in ET.parse(p).getroot().iter("testcase"):
-                  cls = case.get("classname","")
-                  name = case.get("name")
-                  passed = not any(case.find(tag) is not None for tag in ("failure","error","skipped"))
-                  if "Lab218TvLivePreviewTest" in cls:
-                      (local if name.startswith("localNative") else live)[name] = passed
-                  elif "Lab217TvRuntimeTest" in cls:
-                      baseline[name] = passed
-          assert len(baseline) >= 4 and all(baseline.values()), baseline
-          print(f"LAB217_ANDROID28_RUNTIME_PASS={len(baseline)}")
-          if "Lab218TvLivePreviewTest" in os.environ["RUNTIME_CLASSES"]:
-              expected_local = {"localNativePosterExpandsThreeCardsAndRestores","localNativeHomeRowExpandsThreeCardsAndRestores","localNativeFeaturedRendersAndRestores","localNativeUnavailableSourceRestoresPosterWithoutFallback"}
-              expected_live = {"liveNativePosterExpandsThreeCardsAndRestoresOnFocusChange","liveNativeFeaturedRendersAndRestoresOnFocusChange"}
-              print(f"LAB218_LOCAL_NATIVE_PREVIEW_RESULTS={local}")
-              print(f"LAB218_ONLINE_NATIVE_PREVIEW_RESULTS={live}")
-              assert set(local) == expected_local and all(local.values()), local
-              print("LAB218_LOCAL_NATIVE_PREVIEW_PASS=4")
-              if os.environ["RUN_LIVE_NATIVE"] == "1":
-                  assert set(live) == expected_live and all(live.values()), "Online media evidence absent or failed: " + str(live)
-                  print("LAB218_REAL_NATIVE_PREVIEW_PASS=2")
-          PY
-          test "$runtime_status" -eq 0
+          # A deliberate owner-authorized private TV device trial is not release acceptance.
+          # The evidence classifier refuses every local failure and any unproven online failure.
+          TRIAL_ARGS=()
+          LIVE_ARGS=()
+          DEVICE_TEST_ONLY=false
+          if [ "$RUN_LIVE_NATIVE" = 1 ]; then LIVE_ARGS+=(--live-required); fi
+          if [ "$GITHUB_REF_NAME" = "lab/vision-evolution-lab218-tv-native-preview-20261223" ] &&
+             grep -Fxq 'PRIVATE_TV_DEVICE_TEST_ONLY=true' .motorlab/LAB218_DEVICE_TEST_AUTHORIZATION.txt; then
+            TRIAL_ARGS+=(--trial)
+            DEVICE_TEST_ONLY=true
+          fi
+          python3 scripts/lab218-device-trial-gate.py --root app/build/outputs/androidTest-results/connected \
+            --branch "$GITHUB_REF_NAME" --runtime-status "$runtime_status" "${LIVE_ARGS[@]}" "${TRIAL_ARGS[@]}" \
+            --output "$RUNNER_TEMP/lab218-device-trial-evidence.json"
+          echo "device_test_only=$DEVICE_TEST_ONLY" >> "$GITHUB_OUTPUT"
+          echo "LAB218_DEVICE_TEST_ONLY=$DEVICE_TEST_ONLY" >> "$GITHUB_ENV"
       - name: Preserve LAB217 Android runtime evidence
         if: always()
         uses: actions/upload-artifact@v4
@@ -285,6 +272,7 @@ jobs:
             app/build/outputs/androidTest-results/connected
             ${{ runner.temp }}/lab217-emulator.log
             ${{ runner.temp }}/lab218-native-preview.log
+            ${{ runner.temp }}/lab218-device-trial-evidence.json
           if-no-files-found: warn
           retention-days: 14
 
@@ -1483,7 +1471,7 @@ jobs:
           echo "[UAB_PROGRESS=85] Firma, package, versione, launcher e checksum verificati"
 
       - name: Bundle signed LAB APKs with integrity proofs
-        if: steps.stage.outputs.stage == 'LAB'
+        if: steps.stage.outputs.stage == 'LAB' && env.LAB218_DEVICE_TEST_ONLY != 'true'
         shell: bash
         run: |
           set -euo pipefail
@@ -1498,6 +1486,7 @@ jobs:
           test -s /tmp/Verlezza-Vision-LAB.zip
 
       - name: Upload temporary build artifacts
+        if: env.LAB218_DEVICE_TEST_ONLY != 'true'
         uses: actions/upload-artifact@v4
         with:
           name: Verlezza-Vision-${{ steps.stage.outputs.stage }}-${{ github.run_number }}
@@ -1514,8 +1503,32 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
+      - name: Bundle private LAB218 TV device trial only
+        if: env.LAB218_DEVICE_TEST_ONLY == 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REF_NAME" = "lab/vision-evolution-lab218-tv-native-preview-20261223"
+          cp /tmp/Verlezza-Vision-TV.apk /tmp/Vision-Evolution-LAB218-TV-TEST.apk
+          sha256sum /tmp/Vision-Evolution-LAB218-TV-TEST.apk | sed 's#/tmp/##' > /tmp/LAB218-TV-TEST-SHA256.txt
+          cp "$RUNNER_TEMP/lab218-device-trial-evidence.json" /tmp/LAB218-TV-TEST-EVIDENCE.json
+          printf 'TEST_ONLY=true\nSOURCE_SHA=%s\nRUN_ID=%s\nLIVE_PLAYBACK_ACCEPTANCE=PENDING_DEVICE\nNO_PUBLICATION=true\n' "$GITHUB_SHA" "$GITHUB_RUN_ID" > /tmp/LAB218-TV-TEST-PROVENANCE.txt
+          cd /tmp
+          zip -q -j Vision-Evolution-LAB218-TV-TEST.zip Vision-Evolution-LAB218-TV-TEST.apk LAB218-TV-TEST-SHA256.txt LAB218-TV-TEST-EVIDENCE.json LAB218-TV-TEST-PROVENANCE.txt apk-info.txt signature-info.txt
+          unzip -tq Vision-Evolution-LAB218-TV-TEST.zip
+
+      - name: Upload private TV device trial artifact
+        if: env.LAB218_DEVICE_TEST_ONLY == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: Vision-Evolution-LAB218-TV-DEVICE-TEST-${{ github.run_number }}
+          path: |
+            /tmp/Vision-Evolution-LAB218-TV-TEST.zip
+          if-no-files-found: error
+          retention-days: 14
+
       - name: Advance verified Vision source reference after signed TV Mobile APK ZIP success
-        if: success() && steps.stage.outputs.stage == 'LAB' && github.event_name == 'push' && startsWith(github.ref_name, 'lab/visionflix-')
+        if: success() && env.LAB218_DEVICE_TEST_ONLY != 'true' && steps.stage.outputs.stage == 'LAB' && github.event_name == 'push' && startsWith(github.ref_name, 'lab/visionflix-')
         env:
           GH_TOKEN: ${{ github.token }}
         shell: bash
@@ -1531,7 +1544,7 @@ jobs:
           echo "[MOTORLAB_ACTIVE_VISION_ADVANCED] $GITHUB_SHA" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Publish authorized LAB prerelease automatically
-        if: steps.stage.outputs.stage == 'LAB' && github.event_name == 'push' && (startsWith(github.ref_name, 'lab/visionflix-') || github.ref_name == 'lab/vision-evolution-lab213-20261222' || github.ref_name == 'lab/vision-evolution-lab217-tv-native-crash-20261223')
+        if: env.LAB218_DEVICE_TEST_ONLY != 'true' && steps.stage.outputs.stage == 'LAB' && github.event_name == 'push' && (startsWith(github.ref_name, 'lab/visionflix-') || github.ref_name == 'lab/vision-evolution-lab213-20261222' || github.ref_name == 'lab/vision-evolution-lab217-tv-native-crash-20261223')
         env:
           GH_TOKEN: ${{ github.token }}
         shell: bash
@@ -1602,7 +1615,7 @@ jobs:
             | tee -a "$GITHUB_STEP_SUMMARY"
 
       - name: Publish immutable private MADRE release
-        if: steps.stage.outputs.stage == 'MADRE'
+        if: env.LAB218_DEVICE_TEST_ONLY != 'true' && steps.stage.outputs.stage == 'MADRE'
         env:
           GH_TOKEN: ${{ github.token }}
         shell: bash
@@ -1632,7 +1645,7 @@ jobs:
             --latest
 
       - name: Publish immutable Downloader MADRE release
-        if: steps.stage.outputs.stage == 'MADRE'
+        if: env.LAB218_DEVICE_TEST_ONLY != 'true' && steps.stage.outputs.stage == 'MADRE'
         env:
           GH_TOKEN: ${{ secrets.PUBLISH_TOKEN }}
           PUBLIC_REPO: Br174/streamflix-BV
@@ -1697,7 +1710,9 @@ jobs:
       - name: Progress 95% - handoff or promotion complete
         shell: bash
         run: |
-          if [ "$UAB_STAGE" = "MADRE" ]; then
+          if [ "${LAB218_DEVICE_TEST_ONLY:-false}" = true ]; then
+            echo "[UAB_PROGRESS=95] Private TV test artifact only; live playback acceptance pending"
+          elif [ "$UAB_STAGE" = "MADRE" ]; then
             echo "[UAB_PROGRESS=95] MADRE immutabile pubblicata e puntatore Downloader aggiornato"
           else
             echo "[UAB_PROGRESS=95] Artefatto temporaneo $UAB_STAGE pronto; nessuna Release permanente modificata"
@@ -1705,14 +1720,19 @@ jobs:
 
       - name: Progress 100% - complete
         shell: bash
-        run: echo "[UAB_PROGRESS=100] Visionflix UAB-CORE-V1 completato per stage $UAB_STAGE"
+        run: |
+          if [ "${LAB218_DEVICE_TEST_ONLY:-false}" = true ]; then
+            echo "[UAB_PROGRESS=100] Private CI artifact completed; application acceptance remains pending"
+          else
+            echo "[UAB_PROGRESS=100] Visionflix UAB-CORE-V1 completato per stage $UAB_STAGE"
+          fi
 
   # Independent last stage: only after signed APK build and immutable LAB prerelease.
   # Cross-branch one-writer lock prevents races between LAB versions.
   publish_fixed_lab_downloader:
     name: Update fixed LAB Downloader link (no main or MADRE changes)
     needs: build
-    if: ${{ github.event_name == 'push' && (startsWith(github.ref, 'refs/heads/lab/visionflix-') || github.ref == 'refs/heads/lab/vision-evolution-lab213-20261222' || github.ref == 'refs/heads/lab/vision-evolution-lab217-tv-native-crash-20261223') }}
+    if: ${{ needs.build.outputs.device_test_only != 'true' && github.event_name == 'push' && (startsWith(github.ref, 'refs/heads/lab/visionflix-') || github.ref == 'refs/heads/lab/vision-evolution-lab213-20261222' || github.ref == 'refs/heads/lab/vision-evolution-lab217-tv-native-crash-20261223') }}
     runs-on: ubuntu-latest
     concurrency:
       group: visionflix-lab-fixed-downloader-channel

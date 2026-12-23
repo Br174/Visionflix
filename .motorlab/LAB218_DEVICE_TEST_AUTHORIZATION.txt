@@ -1,0 +1,8 @@
+PRIVATE_TV_DEVICE_TEST_ONLY=true
+OPERATION_ID=visionflix-lab218-tv-native-preview-20261223
+APPROVAL=Owner accepted proposal for controlled TV test after 8/10 tests; private artifact only, no release/channel change
+SOURCE_APP_HEAD=eb488fabd6abd78a0201fda11a778fc33ac0f60d
+PRIOR_TEST_RUN=51464100880
+PRIOR_EVIDENCE=17719165646;4_base_pass;4_local_pass;2_live_blocked_SignInConfirmNotBotException
+PUBLICATION_ACCEPTANCE=false
+NEXT_GATE=Actual owner device playback evidence; no promotion or fixed Downloader update; preserve installed data and signing

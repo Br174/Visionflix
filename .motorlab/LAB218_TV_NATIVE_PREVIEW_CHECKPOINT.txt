@@ -27,3 +27,9 @@ CINESEARCH_EVIDENCE=official_v7.5.1_TV_APK_sha256_e2349cc0485c74123d70ce28117b78
 CHANGE_DUAL_STREAM=single_extraction;HTTPS_progressive_AVC_AAC_MP4_M4A;720p_max;prefer_muxed_at_equal_quality;merge_split_with_Media3_1.8.0;memory_cache_media_pair;no_identity_bypass;no_silent_fallback
 TESTS=local_selection_baseline_red_then_8_checks_green;JUnit_added;local_synthetic_AAC_asset_and_real_track_assertions;landscape_fixture_stability;live_test_gate_unchanged
 NEXT_SAFE_STEP=Inspect actual CI exact head; local and online evidence, Scudo, signed artifact required; do not claim access refusal resolved.
+
+DUAL_STREAM_CI_RESULT=51464100880;artifact17719165646;4_base_pass;4_local_pass;2_online_blocked_SignInConfirmNotBotException;first_frame_ms_343_175_179
+DEVICE_TRIAL_APPROVAL=owner accepted controlled TV test proposal; signed TV-only private artifact, no publication or fixed code update
+DEVICE_TRIAL_GUARD=local_8_must_pass; strict live proof or exact per-test provider refusal; only this LAB; Scudo360 and exact signing required; no release acceptance
+READBACK_DEVICE_TRIAL=51466514242;request8013424946;READY_APPROVED;zero_locks_sessions
+NEXT_SAFE_STEP=Inspect private TV artifact CI and signing; provide only labeled test APK; user verifies physical TV network and controls; no public delivery until live evidence.
