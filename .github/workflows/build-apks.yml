@@ -1432,8 +1432,15 @@ jobs:
           set -euo pipefail
           test -e /dev/kvm
           sudo chown "$USER" /dev/kvm
-          sdkmanager "emulator" "system-images;android-28;google_apis;x86_64"
-          echo no | avdmanager create avd --force --name vision_lab217 --package "system-images;android-28;google_apis;x86_64"
+          export ANDROID_HOME="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          export ANDROID_SDK_ROOT="$ANDROID_HOME"
+          SDKMANAGER="$(find -L "$ANDROID_HOME/cmdline-tools" -type f -path '*/bin/sdkmanager' | sort -V | tail -1)"
+          test -x "$SDKMANAGER"
+          AVDMANAGER="$(dirname "$SDKMANAGER")/avdmanager"
+          test -x "$AVDMANAGER"
+          export PATH="$ANDROID_HOME/platform-tools:$(dirname "$SDKMANAGER"):$PATH"
+          "$SDKMANAGER" --sdk_root="$ANDROID_HOME" "emulator" "system-images;android-28;google_apis;x86_64"
+          "$AVDMANAGER" create avd --force --name vision_lab217 --package "system-images;android-28;google_apis;x86_64" <<< no
           "$ANDROID_HOME/emulator/emulator" -avd vision_lab217 -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -memory 2048 > "$RUNNER_TEMP/lab217-emulator.log" 2>&1 &
           EMULATOR_PID=$!
           trap 'adb emu kill || true; kill "$EMULATOR_PID" 2>/dev/null || true' EXIT
@@ -1455,7 +1462,7 @@ jobs:
                   if "Lab217TvRuntimeTest" not in case.get("classname",""): continue
                   assert not any(case.find(tag) is not None for tag in ("failure","error","skipped")), p
                   total += 1
-          assert total >= 3, f"Missing runtime evidence: {total}"
+          assert total >= 4, f"Missing runtime evidence: {total}"
           print(f"LAB217_ANDROID28_RUNTIME_PASS={total}")
           PY
       - name: Preserve LAB217 Android runtime evidence
@@ -1746,4 +1753,40 @@ jobs:
         run: |
           bash .github/scripts/publish-fixed-lab-downloader.sh
           echo 'LAB URL GitHub verificata dal publisher; codice AFTVnews 6920196 da verificare separatamente tramite destinazione effettiva.' >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Verify Downloader number 6920196 against exact TV APK
+        if: steps.gate.outputs.enabled == 'true' && github.ref_name == 'lab/vision-evolution-lab217-tv-native-crash-20261223'
+        shell: bash
+        env:
+          SOURCE_DIR: ${{ runner.temp }}/lab-channel-input
+        run: |
+          set -euo pipefail
+          # AFTVnews displays an HTML countdown with a JavaScript redirect. Curl alone does not execute it.
+          target="https://github.com/$GITHUB_REPOSITORY/releases/download/visionflix-lab-current/Verlezza-Vision-TV.apk"
+          EXPECTED_TV_SHA="$(sha256sum "$SOURCE_DIR/Verlezza-Vision-TV.apk" | awk '{print $1}')"
+          downloaded="$RUNNER_TEMP/downloader-6920196.response"
+          curl --fail --location --retry 2 --max-time 120 --silent --show-error https://go.aftvnews.com/6920196 -o "$downloaded"
+          if [[ "$(sha256sum "$downloaded" | awk '{print $1}')" != "$EXPECTED_TV_SHA" ]]; then
+            python3 - "$downloaded" "$target" <<'PY'
+          from html.parser import HTMLParser
+          from pathlib import Path
+          import sys
+          class Links(HTMLParser):
+              def __init__(self):
+                  super().__init__()
+                  self.hrefs = []
+              def handle_starttag(self, tag, attrs):
+                  if tag == 'a':
+                      self.hrefs.extend(v for k,v in attrs if k == 'href')
+          p = Links()
+          raw = Path(sys.argv[1]).read_text(encoding="utf-8")
+          p.feed(raw)
+          if sys.argv[2] not in p.hrefs or "Redirect" not in raw or "6920196" not in raw:
+              raise SystemExit("AFTVnews landing page does not advertise the approved exact destination")
+          print("AFTVnews HTML link verified: " + sys.argv[2])
+          PY
+            curl --fail --location --retry 2 --max-time 120 --silent --show-error "$target" -o "$downloaded"
+          fi
+          test "$(sha256sum "$downloaded" | awk '{print $1}')" = "$EXPECTED_TV_SHA"
+          echo "[PROGRESS=100] DOWNLOADER 6920196 verified exact destination and LAB217 TV SHA256" | tee -a "$GITHUB_STEP_SUMMARY"
 

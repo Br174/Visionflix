@@ -9,3 +9,10 @@ TEST_GATES=Mandatory Scudo360 JVM suite including Lab217NativeTrailerSafetyTest;
 MOBILE=Separate LAB216 branch and public APK unchanged; internal CI mobile compile only for compatibility.
 DISTRIBUTION=TV only; no main/MADRE/production; fixed code verification remains separate.
 USER_ACCEPTANCE=PENDING_PHYSICAL_DEVICE_TEST
+
+USER_DEVICE_CONFIRMATION=YouTube selected: trailers, filters and home carousel do not crash. Crashes occur with native selection. Not evidence of exact stack trace.
+FIRST_RUN=51365902548
+FIRST_RUN_SCUDO360=PASS
+FIRST_RUN_SIGNED_TV_BUILD=PASS
+FIRST_RUN_BLOCKER=SDKMANAGER_NOT_ON_PATH_BEFORE_RUNTIME_TEST
+RETRY=Locate installed Android SDK tools explicitly; add offline H264 first-frame test; verify numeric code exact payload after publication.
