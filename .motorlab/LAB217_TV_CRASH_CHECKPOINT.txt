@@ -16,3 +16,9 @@ FIRST_RUN_SCUDO360=PASS
 FIRST_RUN_SIGNED_TV_BUILD=PASS
 FIRST_RUN_BLOCKER=SDKMANAGER_NOT_ON_PATH_BEFORE_RUNTIME_TEST
 RETRY=Locate installed Android SDK tools explicitly; add offline H264 first-frame test; verify numeric code exact payload after publication.
+
+SECOND_RUN=51367871563
+SECOND_RUN_SCUDO360=PASS
+SECOND_RUN_SIGNED_TV_BUILD=PASS
+SECOND_RUN_BLOCKER=AVD_DISCOVERY_UNKNOWN_AVD_NAME_VERIFIED_LOG_ARTIFACT_17678118019
+THIRD_RUN=Pin explicit AVD path and discovery ini, list before launch, fail fast before build on emulator infrastructure error.

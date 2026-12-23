@@ -1,0 +1,1 @@
+Synthetic H264 test clip, generated from FFmpeg testsrc2 (320x180, 15fps, 2 seconds, baseline H264, no audio). No proprietary footage, no external network. The LAB217 instrumentation test verifies a rendered first frame, not real internet streaming latency.
