@@ -44,4 +44,4 @@ jobs:
             --console=plain | tee newpipe-dependency.txt
           grep -F 'com.github.TeamNewPipe:NewPipeExtractor:v0.27.1' newpipe-dependency.txt
       - name: Verify NewPipe runtime class through Gradle
-        run: ./gradlew :app:verifyNewPipeExtractor --console=plain
+        run: ./gradlew :app:verifyNewPipeExtractor --console=plain --no-configuration-cache
