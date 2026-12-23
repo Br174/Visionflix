@@ -141,7 +141,7 @@ dependencies {
 
     // GPL-3.0-or-later. Kept behind Vision's trailer-extractor boundary so that
     // supported sources can be connected without coupling them to the UI/player.
-    implementation 'com.github.TeamNewPipe:NewPipeExtractor:v0.27.2'
+    implementation 'com.github.TeamNewPipe:NewPipeExtractor:v0.27.1'
 
     implementation 'com.squareup.retrofit2:retrofit:2.11.0'
     implementation 'com.squareup.okhttp3:okhttp:4.12.0'
