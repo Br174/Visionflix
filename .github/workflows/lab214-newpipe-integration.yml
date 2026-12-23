@@ -1,0 +1,52 @@
+name: Vision Evolution LAB214 NewPipe integration
+
+on:
+  push:
+    branches:
+      - lab/vision-evolution-lab214-newpipe-extractor-20261223
+    paths:
+      - settings.gradle
+      - app/build.gradle
+      - app/src/main/java/com/streamflixreborn/streamflix/trailers/**
+      - app/src/test/java/com/streamflixreborn/streamflix/trailers/**
+      - .github/workflows/lab214-newpipe-integration.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify-newpipe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Prepare Android configuration
+        run: |
+          cat > local.properties <<'EOF'
+          APP_LAYOUT=tv
+          TMDB_API_KEY=dummy
+          SUBDL_API_KEY=dummy
+          RABBITSTREAM_SOURCE_API=
+          EOF
+          chmod +x gradlew
+      - name: Resolve NewPipe Extractor v0.27.1
+        run: |
+          set -euo pipefail
+          ./gradlew :app:dependencyInsight \
+            --dependency NewPipeExtractor \
+            --configuration debugRuntimeClasspath \
+            --console=plain | tee newpipe-dependency.txt
+          grep -F 'com.github.TeamNewPipe:NewPipeExtractor:v0.27.1' newpipe-dependency.txt
+      - name: Verify NewPipe runtime class is packaged by Gradle
+        run: |
+          set -euo pipefail
+          artifact="$(find "$HOME/.gradle/caches/modules-2/files-2.1/com.github.TeamNewPipe/NewPipeExtractor/v0.27.1" \
+            -type f \( -name '*.jar' -o -name '*.aar' \) | head -n 1)"
+          test -n "$artifact"
+          jar tf "$artifact" | grep -F 'org/schabi/newpipe/extractor/NewPipe.class'
