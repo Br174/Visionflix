@@ -102,6 +102,30 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          curl --fail --location --retry 2 --max-time 120 --silent --show-error https://aftv.news/6920196 -o "$RUNNER_TEMP/downloader-6920196.apk"
-          test "$(sha256sum "$RUNNER_TEMP/downloader-6920196.apk" | awk '{print $1}')" = "$EXPECTED_TV_SHA"
-          echo "[PROGRESS=100] DOWNLOADER 6920196 verified exact LAB215 TV SHA256" | tee -a "$GITHUB_STEP_SUMMARY"
+          # AFTVnews displays an HTML countdown with a JavaScript redirect. Curl alone does not execute it.
+          target="https://github.com/$GITHUB_REPOSITORY/releases/download/$CHANNEL/$ASSET"
+          downloaded="$RUNNER_TEMP/downloader-6920196.response"
+          curl --fail --location --retry 2 --max-time 120 --silent --show-error https://go.aftvnews.com/6920196 -o "$downloaded"
+          if [[ "$(sha256sum "$downloaded" | awk '{print $1}')" != "$EXPECTED_TV_SHA" ]]; then
+            python3 - "$downloaded" "$target" <<'PY'
+          from html.parser import HTMLParser
+          from pathlib import Path
+          import sys
+          class Links(HTMLParser):
+              def __init__(self):
+                  super().__init__()
+                  self.hrefs = []
+              def handle_starttag(self, tag, attrs):
+                  if tag == 'a':
+                      self.hrefs.extend(v for k,v in attrs if k == 'href')
+          p = Links()
+          raw = Path(sys.argv[1]).read_text(encoding="utf-8")
+          p.feed(raw)
+          if sys.argv[2] not in p.hrefs or "Redirect" not in raw or "6920196" not in raw:
+              raise SystemExit("AFTVnews landing page does not advertise the approved exact destination")
+          print("AFTVnews HTML link verified: " + sys.argv[2])
+          PY
+            curl --fail --location --retry 2 --max-time 120 --silent --show-error "$target" -o "$downloaded"
+          fi
+          test "$(sha256sum "$downloaded" | awk '{print $1}')" = "$EXPECTED_TV_SHA"
+          echo "[PROGRESS=100] DOWNLOADER 6920196 verified exact destination and LAB215 TV SHA256" | tee -a "$GITHUB_STEP_SUMMARY"
