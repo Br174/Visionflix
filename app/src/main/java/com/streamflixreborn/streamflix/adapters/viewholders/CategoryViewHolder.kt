@@ -268,6 +268,21 @@ class CategoryViewHolder(
             .getBoolean("VISION_NATIVE_TRAILER",false)
         val density = context.resources.displayMetrics.density
         fun dp(value: Int) = (value * density).toInt()
+        // Keep the official player layout unchanged; lift native hero controls and
+        // allow a continuous larger image/video to extend behind the first shelf.
+        fun topMargin(view: android.view.View, nativeDp: Int, normalDp: Int) {
+            val p = view.layoutParams as androidx.constraintlayout.widget.ConstraintLayout.LayoutParams
+            p.topMargin = dp(if (native) nativeDp else normalDp)
+            view.layoutParams = p
+        }
+        topMargin(binding.tvCategoryTitle,18,32)
+        topMargin(binding.tvSwiperTitle,12,20)
+        topMargin(binding.tvSwiperOverview,16,30)
+        topMargin(binding.btnSwiperWatchNow,16,30)
+        val guide = binding.root.findViewById<androidx.constraintlayout.widget.Guideline>(R.id.guideline_backdrop)
+        val guideParams = guide.layoutParams as androidx.constraintlayout.widget.ConstraintLayout.LayoutParams
+        guideParams.guidePercent = if (native) 0.22f else 0.28f
+        guide.layoutParams = guideParams
         val art = binding.ivSwiperFeatureArt
         val params = art.layoutParams as androidx.constraintlayout.widget.ConstraintLayout.LayoutParams
         params.startToStart = if (native) R.id.guideline_backdrop else R.id.guideline1
@@ -296,13 +311,16 @@ class CategoryViewHolder(
         }
         binding.llDotsIndicator.layoutParams = dots
         val watch = binding.btnSwiperWatchNow.layoutParams as androidx.constraintlayout.widget.ConstraintLayout.LayoutParams
-        watch.bottomMargin = if (native) dp(65) else dp(50)
+        watch.bottomMargin = if (native) dp(40) else dp(50)
+        // The tall hero expands the parent: keep the button anchored to the
+        // overview instead of letting the default 50% vertical bias pull it down.
+        watch.verticalBias = if (native) 0f else 0.5f
         binding.btnSwiperWatchNow.layoutParams = watch
         val rowParams = binding.root.layoutParams as? androidx.recyclerview.widget.RecyclerView.LayoutParams
         if (rowParams != null) {
             // The following row is drawn over just the lower edge of the native hero.
             // Account for Home's 20dp row gap, category title and its 16dp margin.
-            rowParams.bottomMargin = if (native) -dp(65) else 0
+            rowParams.bottomMargin = if (native) -dp(95) else 0
             binding.root.layoutParams = rowParams
         }
     }

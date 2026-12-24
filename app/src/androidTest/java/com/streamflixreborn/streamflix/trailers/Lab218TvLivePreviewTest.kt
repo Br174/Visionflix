@@ -35,9 +35,83 @@ class Lab218TvLivePreviewTest {
     @Test fun localNativeUnavailableSourceRestoresPosterWithoutFallback() =
         exercisePreview(featured = false, live = false, unavailable = true)
 
+    @Test fun nativePreviewDoesNotRemainFrozenAfterFirstFrame() =
+        exercisePreview(featured = false, live = false, homeRow = true, forceStall = true)
+
+    @Test fun localNativeVideoUsesAspectPreservingCrop() =
+        exercisePreview(featured = false, live = false, homeRow = true, checkZoom = true)
+
+    @Test fun nativeFeaturedLayoutRaisesTextAndOverlapsFirstRow() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val scenario = androidx.test.core.app.ActivityScenario.launch(
+            com.streamflixreborn.streamflix.activities.main.MainTvActivity::class.java)
+        val prefs = androidx.preference.PreferenceManager.getDefaultSharedPreferences(instrumentation.targetContext)
+        val previous = prefs.getBoolean("VISION_NATIVE_TRAILER",false)
+        try {
+            scenario.onActivity { activity ->
+                val density = activity.resources.displayMetrics.density
+                fun dp(n: Int) = (n*density).toInt()
+                val parent = android.widget.FrameLayout(activity)
+                val b = com.streamflixreborn.streamflix.databinding.ContentCategorySwiperTvBinding.inflate(activity.layoutInflater, parent, false)
+                b.root.layoutParams = androidx.recyclerview.widget.RecyclerView.LayoutParams(-1,-2)
+                b.tvCategoryTitle.text = "In evidenza"
+                b.tvSwiperTitle.text = "Film di prova"
+                b.tvSwiperOverview.text = "Trama di prova per il carosello."
+                val holder = com.streamflixreborn.streamflix.adapters.viewholders.CategoryViewHolder(b)
+                val method = holder.javaClass.getDeclaredMethod("layoutNativeFeatured", b.javaClass).apply { isAccessible = true }
+                val next = com.streamflixreborn.streamflix.databinding.ItemCategoryTvBinding.inflate(activity.layoutInflater, parent, false)
+                next.tvCategoryTitle.text = "Continua a guardare"
+                val width = android.view.View.MeasureSpec.makeMeasureSpec(dp(960),android.view.View.MeasureSpec.EXACTLY)
+                val height = android.view.View.MeasureSpec.makeMeasureSpec(dp(720),android.view.View.MeasureSpec.AT_MOST)
+                fun layout(v: android.view.View) { v.measure(width,height); v.layout(0,0,v.measuredWidth,v.measuredHeight) }
+                prefs.edit().putBoolean("VISION_NATIVE_TRAILER",false).commit()
+                method.invoke(holder,b); layout(b.root)
+                val referenceTitleTop = b.tvCategoryTitle.top
+                val referenceButtonTop = b.btnSwiperWatchNow.top
+                prefs.edit().putBoolean("VISION_NATIVE_TRAILER",true).commit()
+                method.invoke(holder,b); layout(b.root); layout(next.root)
+                val margin = (b.root.layoutParams as androidx.recyclerview.widget.RecyclerView.LayoutParams).bottomMargin
+                val gap = activity.resources.getDimension(com.streamflixreborn.streamflix.R.dimen.home_spacing).toInt()*2
+                val postersTop = b.root.height + margin + gap + next.hgvCategory.top
+                android.util.Log.i("VisionNativePreview", "hero_geometry titleOld=$referenceTitleTop titleNew=" + b.tvCategoryTitle.top +
+                    " watchOld=$referenceButtonTop watchNew=" + b.btnSwiperWatchNow.top + " watchBottom=" + b.btnSwiperWatchNow.bottom +
+                    " heroBottom=" + b.ivSwiperFeatureArt.bottom + " postersTop=$postersTop rowMargin=$margin")
+                assertTrue("Carousel title must move upward", b.tvCategoryTitle.top <= referenceTitleTop-dp(8))
+                assertTrue("Watch button must move upward", b.btnSwiperWatchNow.top <= referenceButtonTop-dp(8))
+                assertTrue("Hero should extend slightly behind the first poster row", b.ivSwiperFeatureArt.bottom >= postersTop + dp(4))
+                assertTrue("Controls must remain above first posters", b.btnSwiperWatchNow.bottom < postersTop)
+            }
+        } finally {
+            prefs.edit().putBoolean("VISION_NATIVE_TRAILER",previous).commit()
+            scenario.close()
+        }
+    }
+
+    @Test fun featuredFadeBlendsBothEdgesWithoutColorBars() {
+        val width = 400
+        val height = 220
+        val bitmap = android.graphics.Bitmap.createBitmap(width, height, android.graphics.Bitmap.Config.ARGB_8888)
+        val canvas = android.graphics.Canvas(bitmap)
+        val art = android.graphics.Color.rgb(180, 90, 60)
+        val shade = android.graphics.Color.rgb(20, 28, 37)
+        canvas.drawColor(art)
+        com.streamflixreborn.streamflix.utils.FocusTrailerPreview.FeaturedArtworkFade().apply {
+            setBounds(0, 0, width, height)
+            draw(canvas)
+        }
+        fun near(a: Int, b: Int): Boolean =
+            kotlin.math.abs(android.graphics.Color.red(a) - android.graphics.Color.red(b)) <= 3 &&
+            kotlin.math.abs(android.graphics.Color.green(a) - android.graphics.Color.green(b)) <= 3 &&
+            kotlin.math.abs(android.graphics.Color.blue(a) - android.graphics.Color.blue(b)) <= 3
+        assertTrue("Left edge must blend into the same background", near(bitmap.getPixel(0, height / 2), shade))
+        assertTrue("Bottom edge must blend into the same background", near(bitmap.getPixel(width - 1, height - 1), shade))
+        assertTrue("Right/upper video area must remain clear", near(bitmap.getPixel(width - 1, height / 4), art))
+        bitmap.recycle()
+    }
+
     private fun exercisePreview(featured: Boolean, live: Boolean, homeRow: Boolean = false,
                                 unavailable: Boolean = false, audioOnlyFirst: Boolean = false,
-                                homePosition: Int = 0) {
+                                homePosition: Int = 0, forceStall: Boolean = false, checkZoom: Boolean = false) {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val policy = com.streamflixreborn.streamflix.utils.TrailerPreviewPolicy
         val scenario = androidx.test.core.app.ActivityScenario.launch(
@@ -191,7 +265,8 @@ class Lab218TvLivePreviewTest {
             if (audioOnlyFirst) awaitState("Audio-only candidate must never become audible", 12000) {
                 val player = field("nativePlayer") as? ExoPlayer
                 val page = field("nativePage") as? String
-                player != null && page?.endsWith("HOfdboHvshg") == true && player.volume == 0f
+                field("nativeRejectedAudioOnlyMuted") == true ||
+                    (player != null && page?.endsWith("HOfdboHvshg") == true && player.volume == 0f)
             }
             awaitState("No native rendered frame in actual preview; inspect VisionNativePreview logs", 30000) {
                 val exo = field("nativePlayer") as? ExoPlayer
@@ -201,6 +276,9 @@ class Lab218TvLivePreviewTest {
                     (!featured || field("backdropBlurred") == true) &&
                     (live || exo.currentTracks.groups.any { it.type == androidx.media3.common.C.TRACK_TYPE_AUDIO && it.isSelected }) &&
                     (!audioOnlyFirst || ((field("nativePage") as? String)?.endsWith("AAAAAAAAAAA") == true && exo.volume == 1f))
+            }
+            if (audioOnlyFirst && !live) scenario.onActivity {
+                assertEquals("Audio-only source must be rejected silently before fallback", true, field("nativeRejectedAudioOnlyMuted"))
             }
             if (homeRow && !live) {
                 var firstPosition = 0L
@@ -221,6 +299,43 @@ class Lab218TvLivePreviewTest {
                         field("placeholder") == null && exo.isPlaying &&
                         exo.currentPosition >= firstPosition + 300L
                 }
+            }
+            if (checkZoom) {
+                scenario.onActivity {
+                    val exo = field("nativePlayer") as ExoPlayer
+                    val texture = field("nativeTexture") as android.view.TextureView
+                    val size = exo.videoSize
+                    assertTrue("Real video dimensions required", size.width > 0 && size.height > 0)
+                    val values = FloatArray(9)
+                    texture.getTransform(android.graphics.Matrix()).getValues(values)
+                    val sx = values[android.graphics.Matrix.MSCALE_X]
+                    val sy = values[android.graphics.Matrix.MSCALE_Y]
+                    val sourceAspect = size.width * size.pixelWidthHeightRatio / size.height
+                    val displayedAspect = texture.width.toFloat() / texture.height * sx / sy
+                    assertEquals("Crop must preserve source proportions", sourceAspect, displayedAspect, 0.06f)
+                    assertTrue("Crop should cover viewport with slight overscan", sx >= 1.01f && sy >= 1.01f)
+                }
+            }
+            if (forceStall) {
+                // Controlled local interruption after actual rendered video. Unlike
+                // lowering speed (which can complete naturally), stop leaves the player
+                // idle and the media prepared for a bounded recovery on the same source.
+                var interruptedPosition = 0L
+                scenario.onActivity {
+                    val exo = field("nativePlayer") as ExoPlayer
+                    assertTrue("Fixture must start playback before the simulated stall", exo.isPlaying)
+                    interruptedPosition = exo.currentPosition
+                    exo.stop()
+                    assertEquals("Controlled player interruption did not enter idle", androidx.media3.common.Player.STATE_IDLE, exo.playbackState)
+                    assertTrue("Fixture must keep intent to play", exo.playWhenReady)
+                    assertTrue("Interrupted preview should still be displayed", preview.isShowing)
+                }
+                awaitState("Interrupted preview neither recovered nor restored artwork", 23000) {
+                    val exo = field("nativePlayer") as? ExoPlayer
+                    (exo != null && exo.isPlaying && exo.currentPosition > interruptedPosition + 100L) ||
+                        (!preview.isShowing && exo == null && field("placeholder") == null && root.width == originalWidth)
+                }
+                return
             }
             scenario.onActivity {
                 val next = row.findViewHolderForAdapterPosition(if (homePosition == 5) 4 else homePosition + 1)!!.itemView

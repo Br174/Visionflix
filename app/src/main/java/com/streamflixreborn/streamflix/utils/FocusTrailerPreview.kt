@@ -78,7 +78,11 @@ internal class FocusTrailerPreview(
     private var nativeTexture: android.view.TextureView? = null
     private var nativeListener: Player.Listener? = null
     private var nativeStartup: Job? = null
+    private var nativeSurfaceWait: Job? = null
+    private var nativeProgress: Job? = null
+    private var focusStartedMs = 0L
     private var nativeHasRenderedFrame = false
+    private var nativeRejectedAudioOnlyMuted = false
     private var nativeProviderBlocked = false
     private val nativeAttempted = mutableSetOf<String>()
     private var nativeCandidates = emptyList<String>()
@@ -102,7 +106,10 @@ internal class FocusTrailerPreview(
     private var savedForeground: android.graphics.drawable.Drawable? = null
     private val overlayScroll = object : RecyclerView.OnScrollListener() {
         override fun onScrolled(recyclerView: RecyclerView, dx: Int, dy: Int) {
-            if ((dx != 0 || dy != 0) && overlayRow === recyclerView) stop(false)
+            if ((dx != 0 || dy != 0) && overlayRow === recyclerView) {
+                android.util.Log.d("VisionNativePreview", "row_scroll_cancel dx=$dx dy=$dy")
+                stop(false)
+            }
         }
     }
     private var animator: ValueAnimator? = null
@@ -159,7 +166,10 @@ internal class FocusTrailerPreview(
     }
 
     fun onFocus(focused: Boolean) {
-        if (!focused) { stop(true); return }
+        if (!focused) {
+            if (job?.isActive == true || frame != null) android.util.Log.d("VisionNativePreview", "active_focus_lost window=" + root.hasWindowFocus() + " shown=" + root.isShown)
+            stop(true); return
+        }
         if (!enabledOnHome || !prefs.getBoolean(TrailerPreviewPolicy.ENABLED,true) ||
             (featured && featuredCompleted)) return
         if (job?.isActive == true || player != null || frame != null) return
@@ -176,7 +186,9 @@ internal class FocusTrailerPreview(
         nativeAttempted.clear()
         nativeCandidates = emptyList()
         nativeProviderBlocked = false
+        nativeRejectedAudioOnlyMuted = false
         val token = ++generation
+        focusStartedMs = android.os.SystemClock.elapsedRealtime()
         job = lifecycleOwner.lifecycleScope.launch {
             val focusDelay = TrailerPreviewPolicy.delayMillis(prefs.getInt(TrailerPreviewPolicy.DELAY,3000)).toLong()
             val nativeSelected = prefs.getBoolean("VISION_NATIVE_TRAILER",false)
@@ -198,7 +210,11 @@ internal class FocusTrailerPreview(
                 delay(debounce)
                 if (!eligible(token)) return@launch
                 candidates = findCandidates()
-                if (!eligible(token)) return@launch
+                android.util.Log.i("VisionNativePreview", "metadata_elapsed_ms=" + (android.os.SystemClock.elapsedRealtime() - focusStartedMs) + " count=" + candidates.size)
+                if (!eligible(token)) {
+                    android.util.Log.d("VisionNativePreview", "focus_lost_after_metadata")
+                    return@launch
+                }
                 if (candidates.isEmpty()) {
                     TvCrashDiagnostics.stage("trailer_native_no_candidates")
                     return@launch
@@ -209,6 +225,7 @@ internal class FocusTrailerPreview(
                 nativePreparation = async { prepareNativeCandidate() }
                 delay((focusDelay - (android.os.SystemClock.elapsedRealtime() - started)).coerceAtLeast(0L))
                 if (!eligible(token) || !prefs.getBoolean("VISION_NATIVE_TRAILER",false)) {
+                    android.util.Log.d("VisionNativePreview", "focus_delay_rejected hasFocus=" + root.hasFocus() + " window=" + root.hasWindowFocus() + " attached=" + root.isAttachedToWindow + " lifecycle=" + owner?.lifecycle?.currentState)
                     nativePreparation?.cancel()
                     return@launch
                 }
@@ -306,7 +323,12 @@ internal class FocusTrailerPreview(
                 canvas.drawRect(l,t,r,bot,paint)
             }
             val l=b.left.toFloat(); val t=b.top.toFloat(); val r=b.right.toFloat(); val bot=b.bottom.toFloat()
-            band(l,t,l+x,bot,l,t,l+x,t)
+            // Both axes end in the exact Home catalog background (#141C25).
+            // Transparencies compound smoothly at the lower-left corner instead
+            // of producing separate opaque rectangles or contrasting trim.
+            val y = b.height() * 0.28f
+            band(l,t,r,bot,l,t,l+x,t)
+            band(l,t,r,bot,l,bot,l,bot-y)
             paint.shader = null
         }
         override fun setAlpha(alpha: Int) { paint.alpha=alpha; invalidateSelf() }
@@ -398,10 +420,11 @@ internal class FocusTrailerPreview(
         val available = row.width - row.paddingLeft - row.paddingRight
         val width = TrailerPreviewPolicy.expandedWidth(root.width,gap)
         val height = root.height
-        if (width > available || height < dp(206)) { stop(false); return }
+        android.util.Log.d("VisionNativePreview", "grid_begin left=" + root.left + " top=" + root.top + " w=$width available=$available height=$height rowH=" + row.height)
+        if (width > available || height < dp(206)) { android.util.Log.d("VisionNativePreview", "grid_size_rejected"); stop(false); return }
         val endX = TrailerPreviewPolicy.previewLeft(root.left,root.width,gap,row.paddingLeft,row.width-row.paddingRight)
         val y = root.top
-        if (y < 0 || y + height > row.height) { stop(false); return }
+        if (y < 0 || y + height > row.height) { android.util.Log.d("VisionNativePreview", "grid_y_rejected"); stop(false); return }
         val startX = root.left
         val startWidth = root.width
         val layer = makeFrame()
@@ -415,6 +438,7 @@ internal class FocusTrailerPreview(
         // the middle and last. Mount the frame in the actual view hierarchy.
         val host = row.parent as? ConstraintLayout
         if (host != null && (y < row.paddingTop || y + height > row.height - row.paddingBottom)) {
+            android.util.Log.d("VisionNativePreview", "grid_padding_rejected")
             stop(false); return
         }
         attachedGridHost = host
@@ -466,6 +490,7 @@ internal class FocusTrailerPreview(
                 private var cancelled = false
                 override fun onAnimationCancel(animation: android.animation.Animator) { cancelled = true }
                 override fun onAnimationEnd(animation: android.animation.Animator) {
+                    android.util.Log.d("VisionNativePreview", "grid_anim_end cancelled=$cancelled eligible=" + eligible(token) + " frameW=" + layer.width + " expected=$width")
                     if (!cancelled && eligible(token)) startPlayer(id,token) else if (!cancelled) stop(false)
                 }
             })
@@ -559,13 +584,17 @@ internal class FocusTrailerPreview(
     }
 
     private fun startPlayer(id: String, token: Int) {
-        if (!eligible(token) || !visibleEnough(root)) { stop(true); return }
+        if (!eligible(token) || !visibleEnough(root)) {
+            android.util.Log.d("VisionNativePreview", "start_rejected eligible=" + eligible(token) + " visible=" + visibleEnough(root))
+            stop(true); return
+        }
         val origin = "https://${root.context.packageName}"
         val audio = prefs.getBoolean(TrailerPreviewPolicy.AUDIO,true)
         val wide = prefs.getBoolean(TrailerPreviewPolicy.WIDE,false)
         val captions = prefs.getBoolean(TrailerPreviewPolicy.CAPTIONS,false)
         val preparation = nativePreparation
         if (preparation != null && nativeMedia == null) {
+            android.util.Log.d("VisionNativePreview", "player_waiting_for_local_or_authorized_media")
             // The official WebView must never be selected just because native
             // extraction is still pending or failed. The poster frame remains
             // expanded with artwork; the featured image stays until playback.
@@ -594,6 +623,7 @@ internal class FocusTrailerPreview(
         }
         if (nativeMedia != null) {
             TvCrashDiagnostics.stage("trailer_native_start")
+            android.util.Log.d("VisionNativePreview", "player_starting")
             val media = nativeMedia ?: return stop(false)
             val started = android.os.SystemClock.elapsedRealtime()
             val ok = NativeTrailerSafety.recover({ logNativeFailure("start", it) }) {
@@ -610,15 +640,47 @@ internal class FocusTrailerPreview(
                 val exo = ExoPlayer.Builder(root.context).build()
                 nativePlayer = exo
                 exo.setVideoTextureView(video)
+                fun applyNativeCrop() {
+                    if (nativePlayer !== exo || generation != token) return
+                    val size = exo.videoSize
+                    if (size.width <= 0 || size.height <= 0 || video.width <= 0 || video.height <= 0) return
+                    val sourceAspect = size.width.toFloat() * size.pixelWidthHeightRatio / size.height
+                    val viewportAspect = video.width.toFloat() / video.height
+                    if (!sourceAspect.isFinite() || sourceAspect <= 0f || viewportAspect <= 0f) return
+                    val fill = sourceAspect / viewportAspect
+                    val overscan = 1.03f
+                    val scaleX = maxOf(1f, fill)*overscan
+                    val scaleY = maxOf(1f, 1f/fill)*overscan
+                    video.setTransform(android.graphics.Matrix().apply {
+                        setScale(scaleX,scaleY,video.width/2f,video.height/2f)
+                    })
+                }
+                video.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> applyNativeCrop() }
                 nativeHasRenderedFrame = false
                 exo.volume = 0f
                 val listener = object : Player.Listener {
+                    override fun onVideoSizeChanged(videoSize: androidx.media3.common.VideoSize) { applyNativeCrop() }
+                    override fun onTracksChanged(tracks: androidx.media3.common.Tracks) {
+                        if (nativePlayer !== exo || generation != token || nativeHasRenderedFrame) return
+                        val audioTrack = tracks.groups.any { it.type == androidx.media3.common.C.TRACK_TYPE_AUDIO && it.isSelected }
+                        val videoTrack = tracks.groups.any { it.type == androidx.media3.common.C.TRACK_TYPE_VIDEO && it.isSelected }
+                        // A known audio-only source cannot ever render a video frame.
+                        // Refuse it immediately, silently, rather than waiting up to 10s.
+                        if (audioTrack && !videoTrack) {
+                            nativeRejectedAudioOnlyMuted = exo.volume == 0f
+                            exo.volume = 0f
+                            android.util.Log.w("VisionNativePreview", "audio_only_rejected_before_render muted=$nativeRejectedAudioOnlyMuted")
+                            finishNative(token, exo, failed = true)
+                        }
+                    }
                     override fun onPlayerError(error: PlaybackException) {
                         logNativeFailure("playback", error)
                         finishNative(token, exo, failed = true)
                     }
                     override fun onPlaybackStateChanged(state: Int) {
                         if (nativePlayer !== exo) return
+                        android.util.Log.d("VisionNativePreview", "native_state=$state surface=" + video.isAvailable +
+                            " size=" + video.width + "x" + video.height + " rendered=$nativeHasRenderedFrame")
                         if (!eligible(token)) { finishNative(token, exo); return }
                         if (state == Player.STATE_ENDED) {
                             finishNative(token, exo, failed = !nativeHasRenderedFrame, completed = nativeHasRenderedFrame)
@@ -631,13 +693,16 @@ internal class FocusTrailerPreview(
                             nativeStartup?.cancel()
                             nativeStartup = null
                             val rendered = NativeTrailerSafety.recover({ logNativeFailure("first_frame", it) }) {
+                                applyNativeCrop()
                                 placeholder?.let { content.removeView(it) }
                                 placeholder = null
                                 nativeHasRenderedFrame = true
                                 exo.volume = TrailerPreviewPolicy.nativeAudioVolume(audio, nativeHasRenderedFrame)
                                 setFeaturedBackdropBlur(true)
+                                val now = android.os.SystemClock.elapsedRealtime()
                                 android.util.Log.i("VisionNativePreview", "first_frame_ms=" +
-                                    (android.os.SystemClock.elapsedRealtime() - started))
+                                    (now - started) + " focus_to_frame_ms=" + (now - focusStartedMs))
+                                if (nativeProgress?.isActive != true) watchNativeProgress(token, exo)
                                 true
                             }
                             if (rendered != true) finishNative(token, exo, failed = true)
@@ -649,6 +714,7 @@ internal class FocusTrailerPreview(
                 nativeStartup = owner?.lifecycleScope?.launch {
                     delay(10000L)
                     if (generation == token && nativePlayer === exo) {
+                        android.util.Log.w("VisionNativePreview", "startup_timeout_before_render")
                         finishNative(token, exo, failed = true)
                     }
                 }
@@ -661,8 +727,31 @@ internal class FocusTrailerPreview(
                     val audioSource = factory.createMediaSource(MediaItem.fromUri(audioUrl))
                     exo.setMediaSource(MergingMediaSource(true, true, videoSource, audioSource))
                 }
-                exo.prepare()
-                exo.play()
+                // A TextureView added to a moving/expanding card may not have a
+                // real surface yet. Start the existing media only after its surface
+                // and layout are ready; never play audio against a missing video view.
+                val lifecycleOwner = owner ?: return stop(false)
+                nativeSurfaceWait = lifecycleOwner.lifecycleScope.launch {
+                    val surfaceReady = withTimeoutOrNull(2000L) {
+                        while (generation == token && nativePlayer === exo && eligible(token) &&
+                            (!video.isAvailable || video.width <= 0 || video.height <= 0)) delay(16L)
+                        generation == token && nativePlayer === exo && eligible(token) &&
+                            video.isAvailable && video.width > 0 && video.height > 0
+                    } == true
+                    if (generation != token || nativePlayer !== exo) return@launch
+                    if (!surfaceReady) {
+                        android.util.Log.w("VisionNativePreview", "surface_not_ready_restore_artwork")
+                        finishNative(token, exo)
+                        return@launch
+                    }
+                    android.util.Log.d("VisionNativePreview", "surface_ready size=" + video.width + "x" + video.height)
+                    val prepared = NativeTrailerSafety.recover({ logNativeFailure("prepare", it) }) {
+                        exo.prepare()
+                        exo.play()
+                        true
+                    }
+                    if (prepared != true) finishNative(token, exo, failed = true)
+                }
                 true
             }
             if (ok != true) {
@@ -779,7 +868,53 @@ internal class FocusTrailerPreview(
         }
     }
 
+    /** Monitor only this active player after a rendered frame. Avoid any new source
+     * request: one bounded recovery on the same media, then restore artwork. */
+    private fun watchNativeProgress(token: Int, exo: ExoPlayer) {
+        nativeProgress?.cancel()
+        nativeProgress = owner?.lifecycleScope?.launch {
+            var lastPosition = exo.currentPosition
+            var lastAdvance = android.os.SystemClock.elapsedRealtime()
+            var recoveryAttempted = false
+            while (generation == token && nativePlayer === exo) {
+                delay(500L)
+                if (generation != token || nativePlayer !== exo) break
+                if (!eligible(token)) { finishNative(token, exo); break }
+                val state = exo.playbackState
+                if (state == Player.STATE_ENDED) break
+                val now = android.os.SystemClock.elapsedRealtime()
+                val position = exo.currentPosition
+                if (!exo.playWhenReady || kotlin.math.abs(position - lastPosition) >= 100L) {
+                    lastPosition = position
+                    lastAdvance = now
+                    continue
+                }
+                if (now - lastAdvance < 8000L) continue
+                if (!recoveryAttempted) {
+                    recoveryAttempted = true
+                    android.util.Log.w("VisionNativePreview", "post_frame_stall_detected state=$state; bounded same-media recovery")
+                    val recovered = NativeTrailerSafety.recover({ logNativeFailure("stall_recovery", it) }) {
+                        if (state == Player.STATE_IDLE) exo.prepare()
+                        else if (exo.isCurrentMediaItemSeekable) exo.seekTo(position)
+                        exo.play()
+                        true
+                    }
+                    if (recovered != true) { finishNative(token, exo); break }
+                    lastAdvance = now
+                } else {
+                    android.util.Log.w("VisionNativePreview", "post_frame_stall_restore_artwork")
+                    finishNative(token, exo)
+                    break
+                }
+            }
+        }
+    }
+
     private fun releaseNative() {
+        nativeSurfaceWait?.cancel()
+        nativeSurfaceWait = null
+        nativeProgress?.cancel()
+        nativeProgress = null
         nativeStartup?.cancel()
         nativeStartup = null
         val exo = nativePlayer
@@ -803,6 +938,7 @@ internal class FocusTrailerPreview(
         if (stopping) return
         stopping = true
         try {
+        if (nativePlayer != null || frame != null) android.util.Log.d("VisionNativePreview", "preview_stop rendered=$nativeHasRenderedFrame focus=" + root.hasFocus() + " window=" + root.hasWindowFocus() + " lifecycle=" + owner?.lifecycle?.currentState)
         val token = ++generation
         job?.cancel(); job = null
         nativePreparation?.cancel(); nativePreparation = null
@@ -870,9 +1006,13 @@ internal class FocusTrailerPreview(
             stopping = false
         }
     }
-    override fun onPause(owner: LifecycleOwner) { stop(false) }
+    override fun onPause(owner: LifecycleOwner) {
+        if (nativePlayer != null || frame != null) android.util.Log.d("VisionNativePreview", "preview_lifecycle_pause")
+        stop(false)
+    }
     override fun onViewAttachedToWindow(v: View) { if (root.hasFocus()) onFocus(true) }
     override fun onViewDetachedFromWindow(v: View) {
+        if (nativePlayer != null || frame != null) android.util.Log.d("VisionNativePreview", "preview_view_detached")
         stop(false)
         owner?.lifecycle?.removeObserver(this); owner = null
     }

@@ -10,10 +10,13 @@ internal object ItalianTrailerPolicy {
     private val videoKey = Regex("^[A-Za-z0-9_-]{11}$")
     fun isItalian(video: TMDb3.Video): Boolean {
         val name = video.name.orEmpty().lowercase(java.util.Locale.ITALIAN)
-        if (name.contains("sottotitol") || name.contains("sub ita") || name.contains("sub-it")) return false
+            .replace(Regex("[^\\p{L}\\p{N}]+"), " ").trim()
+        if (name.contains("sottotitol") || name.contains("sub ita") || name.contains("sub it") ||
+            name.contains("subtitles italian")) return false
         if (video.iso639.equals("it",ignoreCase=true)) return true
         return name.contains("trailer italiano") || name.contains("trailer in italiano") ||
-            name.contains("trailer ufficiale italiano") || name.contains("doppiato in italiano")
+            name.contains("trailer ufficiale italiano") || name.contains("doppiato in italiano") ||
+            Regex("\\btrailer(?: ufficiale)? ita\\b").containsMatchIn(name)
     }
 
     private fun languageRank(video: TMDb3.Video): Int = when {
@@ -66,18 +69,27 @@ internal object ItalianTrailerPolicy {
             catch (e: CancellationException) { throw e }
             catch (_: Exception) { emptyList() }
 
-        val combined = safeLoad(4000L) { load("it-IT") } + candidates
-        val italianCount = orderedVideos(combined).count(::isItalian)
-        if (italianCount >= TrailerPreviewPolicy.MAX_TRAILER_CANDIDATES) return previewOrdered(combined)
-        val budget = if (italianCount > 0) 1800L else 4000L
-        val extra = coroutineScope {
-            val english = async { safeLoad(budget) { load("en-US") } }
-            val original = async { safeLoad(budget) {
+        return coroutineScope {
+            // Metadata only: requests are independent. Ranking intentionally waits
+            // for the Italian attempt; foreign responses never take precedence.
+            val italian = async { safeLoad(4000L) { load("it-IT") } }
+            val english = async { safeLoad(4000L) { load("en-US") } }
+            val original = async { safeLoad(4000L) {
                 val locale = originalLocale(loadOriginalLanguage())
                 if (locale == null) emptyList() else load(locale)
             } }
-            english.await() + original.await()
+            val combined = italian.await() + candidates
+            val italianCount = orderedVideos(combined).count(::isItalian)
+            if (italianCount >= TrailerPreviewPolicy.MAX_TRAILER_CANDIDATES) {
+                english.cancel(); original.cancel()
+                return@coroutineScope previewOrdered(combined)
+            }
+            val budget = if (italianCount > 0) 1800L else 4000L
+            val extra = withTimeoutOrNull(budget) { english.await() + original.await() }
+                ?: ((if (english.isCompleted) english.await() else emptyList()) +
+                    (if (original.isCompleted) original.await() else emptyList()))
+            english.cancel(); original.cancel()
+            previewOrdered(combined + extra)
         }
-        return previewOrdered(combined + extra)
     }
 }
