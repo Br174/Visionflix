@@ -8,6 +8,7 @@ on:
       - '.github/workflows/diagnose-lab218-poster-position.yml'
 permissions:
   contents: read
+  actions: read
 jobs:
   compare-poster-positions:
     runs-on: ubuntu-latest
@@ -20,6 +21,16 @@ jobs:
           java-version: '17'
       - uses: gradle/actions/setup-gradle@v4
       - run: chmod +x ./gradlew
+      - name: Retrieve previous local diagnostic report
+        uses: actions/download-artifact@v4
+        with:
+          name: lab218-local-poster-position-diagnosis
+          run-id: 51491439503
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/prior-position-report
+      - name: Inspect previous local featured failure
+        run: |
+          find "$RUNNER_TEMP/prior-position-report" -type f -name 'logcat-*localNativeFeaturedRendersAndRestores*' -exec grep -E 'VisionNativePreview|TvCrashDiagnostics|MediaCodec|ExoPlayer' {} \; || true
       - name: Local-only Android 9 preview position comparison
         shell: bash
         run: |
@@ -74,6 +85,7 @@ jobs:
           ./gradlew :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class="$RUNTIME_CLASSES" --stacktrace
           runtime_status=$?
           adb logcat -d -s VisionNativePreview TvCrashDiagnostics > "$RUNNER_TEMP/lab218-position.log" || true
+          cat "$RUNNER_TEMP/lab218-position.log" || true
           exit "$runtime_status"
       - name: Preserve local diagnostic reports
         if: always()
