@@ -203,6 +203,26 @@ class Lab218TvLivePreviewTest {
                     (live || exo.currentTracks.groups.any { it.type == androidx.media3.common.C.TRACK_TYPE_AUDIO && it.isSelected }) &&
                     (!audioOnlyFirst || ((field("nativePage") as? String)?.endsWith("AAAAAAAAAAA") == true && exo.volume == 1f))
             }
+            if (homeRow && !live) {
+                var firstPosition = 0L
+                scenario.onActivity {
+                    val exo = field("nativePlayer") as ExoPlayer
+                    val texture = field("nativeTexture") as android.view.TextureView
+                    assertNull("Artwork still covers a rendered video", field("placeholder"))
+                    assertTrue("Video surface is not attached", texture.isAttachedToWindow && texture.isShown)
+                    if (homePosition > 0) {
+                        assertSame("Grid video must be in the actual row host", row.parent, field("attachedGridHost"))
+                    }
+                    firstPosition = exo.currentPosition
+                }
+                awaitState("Video stopped advancing after artwork disappeared", 4000) {
+                    val exo = field("nativePlayer") as? ExoPlayer
+                    val texture = field("nativeTexture") as? android.view.TextureView
+                    exo != null && texture?.isAvailable == true && texture.isShown &&
+                        field("placeholder") == null && exo.isPlaying &&
+                        exo.currentPosition >= firstPosition + 300L
+                }
+            }
             scenario.onActivity {
                 val next = row.findViewHolderForAdapterPosition(if (homePosition == 5) 4 else homePosition + 1)!!.itemView
                 assertTrue("Fixture could not move focus", next.requestFocus())
