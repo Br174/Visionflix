@@ -16,6 +16,14 @@ case "$branch" in
     grep -Fxq 'ADDITIONAL_APPROVED_LAB=lab/vision-evolution-lab217-tv-native-crash-20261223' .motorlab/LAB_FIXED_DOWNLOADER_POLICY_V1.txt
     grep -Fxq 'LAB217_PUBLISH_TV_ONLY=true' .motorlab/LAB_AUTOPUBLISH_POLICY.txt
     expected_label="Vision Evolution";;
+  distribution/vision-evolution-lab218-tv-owner-683-20261224)
+    grep -Fxq 'OWNER_FIXED_TV_TEST_ONLY=true' .motorlab/LAB218_FIXED_OWNER_683.txt
+    grep -Fxq 'SOURCE_APP_HEAD=0655deeb324f874e321a02a82f50b61ea88b5b3b' .motorlab/LAB218_FIXED_OWNER_683.txt
+    grep -Fxq 'ORIGINAL_RUN=51498033051' .motorlab/LAB218_FIXED_OWNER_683.txt
+    grep -Fxq 'VERSION_CODE=683' .motorlab/LAB218_FIXED_OWNER_683.txt
+    test "$GITHUB_SHA" = "0655deeb324f874e321a02a82f50b61ea88b5b3b"
+    test "$run_id" = "51498033051"
+    expected_label="Vision Evolution";;
   *) exit 71;;
 esac
 grep -Fxq "AUTO_UPDATE_FIXED_LAB_URL=true" .motorlab/LAB_FIXED_DOWNLOADER_POLICY_V1.txt
@@ -32,6 +40,7 @@ grep -Fq "application-label:'$expected_label'" "$dir/apk-info.txt"
 code="$(grep -oE "versionCode='[0-9]+'" "$dir/apk-info.txt" | sed -n '1p' | cut -d"'" -f2)"
 [[ "$code" =~ ^[0-9]+$ ]] || { echo "::error::Invalid TV versionCode"; exit 73; }
 expected="$(sha256sum "$dir/$asset" | awk '{print $1}')"
+if [[ "$branch" == "distribution/vision-evolution-lab218-tv-owner-683-20261224" ]]; then test "$code" = 683; fi
 immutable="visionflix-lab-ci-$run_id"
 body="$(gh release view "$immutable" -R "$repo" --json body,isDraft,isPrerelease --jq '. | select(.isDraft == false and .isPrerelease == true) | .body')"
 grep -Fq "Source commit: $GITHUB_SHA." <<< "$body" || { echo "::error::Source prerelease provenance mismatch"; exit 74; }
@@ -43,13 +52,14 @@ cat > "$notes" <<EOF
 Verlezza Vision TV LAB channel. TEST ONLY, not MADRE or production.
 VERSION_CODE=$code
 VERIFIED_TV_SHA256=$expected
-SOURCE_BRANCH=$branch
+SOURCE_BRANCH=lab/vision-evolution-lab218-poster-host-20261224
 SOURCE_COMMIT=$GITHUB_SHA
 VERIFIED_RUN=https://github.com/$repo/actions/runs/$run_id
 IMMUTABLE_SOURCE=https://github.com/$repo/releases/tag/$immutable
 SIGNING_CERT_SHA256=$cert
 PERMANENT_URL=$url
 MUTABLE_TEST_CHANNEL=true
+OWNER_AUTHORIZED_TV_TEST_ONLY=true; LIVE_PLAYBACK_ACCEPTANCE=PENDING_DEVICE; LOCAL_RUNTIME_PASS; NOT_MADRE_OR_PRODUCTION
 HISTORIC_DOWNLOADER_CODES_UNCHANGED=3875230,4768904,3938567
 EOF
 old_id=""; incoming_id=""
