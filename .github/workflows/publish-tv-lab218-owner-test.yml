@@ -27,13 +27,13 @@ jobs:
       SCUDO_ARTIFACT_ID: '17724989633'
       SCUDO_ZIP_SHA: d8c3ee5ac99014edf47ea831eec0ae4cddeda8fee90c516dd70c208d6f67fd29
       SIGNER_SHA: ae10b6198ccb567386af37ad8b92d9ad40aa5bada469b8528811d447fc9612f6
-      SOURCE_DIR: ${{ runner.temp }}/lab-owner-input
     steps:
       - uses: actions/checkout@v4
       - name: Verify explicit owner trial scope and original CI success
         shell: bash
         run: |
           set -euo pipefail
+          echo "SOURCE_DIR=$RUNNER_TEMP/lab-owner-input" >> "$GITHUB_ENV"
           bash -n .github/scripts/publish-fixed-lab-downloader.sh
           grep -Fxq 'OWNER_FIXED_TV_TRIAL_ONLY=true' .motorlab/LAB218_FIXED_OWNER_TRIAL.txt
           grep -Fxq "SOURCE_APP_HEAD=$ORIGINAL_SHA" .motorlab/LAB218_FIXED_OWNER_TRIAL.txt
