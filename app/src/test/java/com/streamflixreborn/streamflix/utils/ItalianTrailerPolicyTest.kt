@@ -69,6 +69,31 @@ class ItalianTrailerPolicyTest {
             ItalianTrailerPolicy.ordered(listOf(japanese, english)).first())
     }
 
+    @Test fun italianMetadataAndFallbackRequestDoNotBlockEachOther() = kotlinx.coroutines.runBlocking {
+        val englishStarted = kotlinx.coroutines.CompletableDeferred<Unit>()
+        val found = ItalianTrailerPolicy.collectPreview(emptyList(), { "it" }) { locale ->
+            when (locale) {
+                "it-IT" -> if (kotlinx.coroutines.withTimeoutOrNull(500L) { englishStarted.await() } != null)
+                    listOf(video("Italian1234", "it")) else emptyList()
+                "en-US" -> {
+                    englishStarted.complete(Unit)
+                    listOf(video("English1234", "en"))
+                }
+                else -> emptyList()
+            }
+        }
+        assertEquals("https://www.youtube.com/watch?v=Italian1234", found.first())
+        assertTrue(found.any { it.endsWith("English1234") })
+    }
+
+    @Test fun italianArchiveTrailerNameMarkersWithoutConfusingSubtitles() {
+        val archive = video("Italian1234", null).copy(name="Film storico (1960) - Trailer ufficiale ITA")
+        val sub = video("Subtitle123", "it").copy(name="Trailer originale [SUB. ITA]")
+        assertTrue(ItalianTrailerPolicy.isItalian(archive))
+        assertFalse(ItalianTrailerPolicy.isItalian(sub))
+        assertEquals("https://www.youtube.com/watch?v=Italian1234", ItalianTrailerPolicy.select(listOf(sub, archive)))
+    }
+
     @Test fun boundedPreviewReservesOneOtherLanguageAfterEnglishCandidates() {
         val italian = video("Italian1234", "it")
         val english = (1..6).map { video("English000$it", "en") }
