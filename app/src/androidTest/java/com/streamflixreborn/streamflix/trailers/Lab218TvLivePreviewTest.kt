@@ -35,6 +35,28 @@ class Lab218TvLivePreviewTest {
     @Test fun localNativeUnavailableSourceRestoresPosterWithoutFallback() =
         exercisePreview(featured = false, live = false, unavailable = true)
 
+    @Test fun featuredFadeBlendsBothEdgesWithoutColorBars() {
+        val width = 400
+        val height = 220
+        val bitmap = android.graphics.Bitmap.createBitmap(width, height, android.graphics.Bitmap.Config.ARGB_8888)
+        val canvas = android.graphics.Canvas(bitmap)
+        val art = android.graphics.Color.rgb(180, 90, 60)
+        val shade = android.graphics.Color.rgb(20, 28, 37)
+        canvas.drawColor(art)
+        com.streamflixreborn.streamflix.utils.FocusTrailerPreview.FeaturedArtworkFade().apply {
+            setBounds(0, 0, width, height)
+            draw(canvas)
+        }
+        fun near(a: Int, b: Int): Boolean =
+            kotlin.math.abs(android.graphics.Color.red(a) - android.graphics.Color.red(b)) <= 3 &&
+            kotlin.math.abs(android.graphics.Color.green(a) - android.graphics.Color.green(b)) <= 3 &&
+            kotlin.math.abs(android.graphics.Color.blue(a) - android.graphics.Color.blue(b)) <= 3
+        assertTrue("Left edge must blend into the same background", near(bitmap.getPixel(0, height / 2), shade))
+        assertTrue("Bottom edge must blend into the same background", near(bitmap.getPixel(width - 1, height - 1), shade))
+        assertTrue("Right/upper video area must remain clear", near(bitmap.getPixel(width - 1, height / 4), art))
+        bitmap.recycle()
+    }
+
     private fun exercisePreview(featured: Boolean, live: Boolean, homeRow: Boolean = false,
                                 unavailable: Boolean = false, audioOnlyFirst: Boolean = false,
                                 homePosition: Int = 0) {
