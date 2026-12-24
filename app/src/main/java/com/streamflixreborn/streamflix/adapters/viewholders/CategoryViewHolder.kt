@@ -312,6 +312,9 @@ class CategoryViewHolder(
         binding.llDotsIndicator.layoutParams = dots
         val watch = binding.btnSwiperWatchNow.layoutParams as androidx.constraintlayout.widget.ConstraintLayout.LayoutParams
         watch.bottomMargin = if (native) dp(40) else dp(50)
+        // The tall hero expands the parent: keep the button anchored to the
+        // overview instead of letting the default 50% vertical bias pull it down.
+        watch.verticalBias = if (native) 0f else 0.5f
         binding.btnSwiperWatchNow.layoutParams = watch
         val rowParams = binding.root.layoutParams as? androidx.recyclerview.widget.RecyclerView.LayoutParams
         if (rowParams != null) {

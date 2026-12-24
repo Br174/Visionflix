@@ -70,11 +70,14 @@ class Lab218TvLivePreviewTest {
                 val referenceButtonTop = b.btnSwiperWatchNow.top
                 prefs.edit().putBoolean("VISION_NATIVE_TRAILER",true).commit()
                 method.invoke(holder,b); layout(b.root); layout(next.root)
-                assertTrue("Carousel title must move upward", b.tvCategoryTitle.top <= referenceTitleTop-dp(8))
-                assertTrue("Watch button must move upward", b.btnSwiperWatchNow.top <= referenceButtonTop-dp(8))
                 val margin = (b.root.layoutParams as androidx.recyclerview.widget.RecyclerView.LayoutParams).bottomMargin
                 val gap = activity.resources.getDimension(com.streamflixreborn.streamflix.R.dimen.home_spacing).toInt()*2
                 val postersTop = b.root.height + margin + gap + next.hgvCategory.top
+                android.util.Log.i("VisionNativePreview", "hero_geometry titleOld=$referenceTitleTop titleNew=" + b.tvCategoryTitle.top +
+                    " watchOld=$referenceButtonTop watchNew=" + b.btnSwiperWatchNow.top + " watchBottom=" + b.btnSwiperWatchNow.bottom +
+                    " heroBottom=" + b.ivSwiperFeatureArt.bottom + " postersTop=$postersTop rowMargin=$margin")
+                assertTrue("Carousel title must move upward", b.tvCategoryTitle.top <= referenceTitleTop-dp(8))
+                assertTrue("Watch button must move upward", b.btnSwiperWatchNow.top <= referenceButtonTop-dp(8))
                 assertTrue("Hero should extend slightly behind the first poster row", b.ivSwiperFeatureArt.bottom >= postersTop + dp(4))
                 assertTrue("Controls must remain above first posters", b.btnSwiperWatchNow.bottom < postersTop)
             }
