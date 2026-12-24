@@ -21,8 +21,13 @@ class Lab218TvLivePreviewTest {
     @Test fun localNativePosterExpandsThreeCardsAndRestores() =
         exercisePreview(featured = false, live = false, audioOnlyFirst = true)
 
-    @Test fun localNativeHomeRowExpandsThreeCardsAndRestores() =
-        exercisePreview(featured = false, live = false, homeRow = true)
+    @Test fun localNativeHomeRowExpandsThreeCardsAndRestores() {
+        // Mandatory existing Home regression now verifies every arrangement with
+        // the same local video and continued playback after removing the poster.
+        for (position in listOf(0, 3, 5)) {
+            exercisePreview(featured = false, live = false, homeRow = true, homePosition = position)
+        }
+    }
 
     @Test fun localNativeFeaturedRendersAndRestores() =
         exercisePreview(featured = true, live = false)
@@ -31,7 +36,8 @@ class Lab218TvLivePreviewTest {
         exercisePreview(featured = false, live = false, unavailable = true)
 
     private fun exercisePreview(featured: Boolean, live: Boolean, homeRow: Boolean = false,
-                                unavailable: Boolean = false, audioOnlyFirst: Boolean = false) {
+                                unavailable: Boolean = false, audioOnlyFirst: Boolean = false,
+                                homePosition: Int = 0) {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val policy = com.streamflixreborn.streamflix.utils.TrailerPreviewPolicy
         val scenario = androidx.test.core.app.ActivityScenario.launch(
@@ -136,17 +142,17 @@ class Lab218TvLivePreviewTest {
                         override fun onBindViewHolder(holder: androidx.recyclerview.widget.RecyclerView.ViewHolder, pos: Int) {}
                     }
                 }
-                layout.addView(row, androidx.constraintlayout.widget.ConstraintLayout.LayoutParams(0, dp(260)).apply {
+                layout.addView(row, androidx.constraintlayout.widget.ConstraintLayout.LayoutParams(if (homeRow) dp(600) else 0, dp(260)).apply {
                     startToStart = 0; endToEnd = 0; topToTop = 0
                 })
                 activity.setContentView(layout)
             }
             awaitState("Fixture has no laid-out and focused window", 12000) {
-                val card = row.findViewHolderForAdapterPosition(0)?.itemView
+                val card = row.findViewHolderForAdapterPosition(homePosition)?.itemView
                 card != null && card.width > 0 && card.hasWindowFocus()
             }
             scenario.onActivity {
-                root = row.findViewHolderForAdapterPosition(0)!!.itemView as androidx.constraintlayout.widget.ConstraintLayout
+                root = row.findViewHolderForAdapterPosition(homePosition)!!.itemView as androidx.constraintlayout.widget.ConstraintLayout
                 val poster = root.getChildAt(0) as android.widget.ImageView
                 originalWidth = root.width
                 val resolver: (String) -> NativeTrailerSelection.Media? = if (live) NativeTrailer::resolve else { page ->
@@ -167,11 +173,13 @@ class Lab218TvLivePreviewTest {
                     if (audioOnlyFirst) listOf("HOfdboHvshg","AAAAAAAAAAA") else listOf("HOfdboHvshg")
                 }
                 assertTrue("Fixture card could not obtain focus", root.requestFocus())
+                android.util.Log.i("VisionNativePreview", "Diagnostic homePosition=$homePosition left=${root.left} rowWidth=${row.width} cardWidth=${root.width}")
                 preview.onFocus(true)
             }
             if (!featured) awaitState("Poster never expanded to three cards", 11000) {
                 val frame = field("frame") as? android.widget.FrameLayout
-                frame != null && frame.width == 3 * originalWidth
+                frame != null && frame.width == 3 * originalWidth &&
+                    (homePosition == 0 || field("overlayRow") === row)
             }
             if (unavailable) {
                 awaitState("Unavailable source did not safely close preview", 8000) {
@@ -194,8 +202,28 @@ class Lab218TvLivePreviewTest {
                     (live || exo.currentTracks.groups.any { it.type == androidx.media3.common.C.TRACK_TYPE_AUDIO && it.isSelected }) &&
                     (!audioOnlyFirst || ((field("nativePage") as? String)?.endsWith("AAAAAAAAAAA") == true && exo.volume == 1f))
             }
+            if (homeRow && !live) {
+                var firstPosition = 0L
+                scenario.onActivity {
+                    val exo = field("nativePlayer") as ExoPlayer
+                    val texture = field("nativeTexture") as android.view.TextureView
+                    assertNull("Artwork still covers a rendered video", field("placeholder"))
+                    assertTrue("Video surface is not attached", texture.isAttachedToWindow && texture.isShown)
+                    if (homePosition > 0) {
+                        assertSame("Grid video must be in the actual row host", row.parent, field("attachedGridHost"))
+                    }
+                    firstPosition = exo.currentPosition
+                }
+                awaitState("Video stopped advancing after artwork disappeared", 4000) {
+                    val exo = field("nativePlayer") as? ExoPlayer
+                    val texture = field("nativeTexture") as? android.view.TextureView
+                    exo != null && texture?.isAvailable == true && texture.isShown &&
+                        field("placeholder") == null && exo.isPlaying &&
+                        exo.currentPosition >= firstPosition + 300L
+                }
+            }
             scenario.onActivity {
-                val next = row.findViewHolderForAdapterPosition(1)!!.itemView
+                val next = row.findViewHolderForAdapterPosition(if (homePosition == 5) 4 else homePosition + 1)!!.itemView
                 assertTrue("Fixture could not move focus", next.requestFocus())
             }
             awaitState("Native preview did not cancel and restore after focus moved", 5000) {

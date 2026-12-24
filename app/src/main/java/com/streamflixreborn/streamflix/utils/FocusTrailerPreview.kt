@@ -409,9 +409,11 @@ internal class FocusTrailerPreview(
         showPosterDuringExpansion()
         overlayRow = row
         row.addOnScrollListener(overlayScroll)
-        // Search has a real ConstraintLayout host. Attach the WebView's frame to it
-        // rather than a visual-only RecyclerView overlay, preserving the original card bounds.
-        val host = if (row.id == R.id.vgv_search_safe) row.parent as? ConstraintLayout else null
+        // The Home category and search both have a real ConstraintLayout host.
+        // A visual-only RecyclerView overlay cannot reliably render a TextureView:
+        // the identical local clip rendered in the first position but failed in
+        // the middle and last. Mount the frame in the actual view hierarchy.
+        val host = row.parent as? ConstraintLayout
         if (host != null && (y < row.paddingTop || y + height > row.height - row.paddingBottom)) {
             stop(false); return
         }
