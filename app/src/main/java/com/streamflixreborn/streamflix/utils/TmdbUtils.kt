@@ -30,38 +30,7 @@ object TmdbUtils {
         load: suspend (String) -> List<TMDb3.Video>
     ): List<String> {
         synchronized(previewTrailerCache) { previewTrailerCache[key] }?.let { return it }
-        val italian = try { load("it-IT") }
-        catch (e: kotlinx.coroutines.CancellationException) { throw e }
-        catch (_:Exception) { emptyList() }
-        var combined = italian + candidates.orEmpty()
-        // Obtain further metadata only when there are not enough usable Italian
-        // candidates. Italian stays first even if an earlier candidate fails.
-        val chosenItalian = ItalianTrailerPolicy.ordered(combined.filter(ItalianTrailerPolicy::isItalian))
-        if (chosenItalian.size < TrailerPreviewPolicy.MAX_TRAILER_CANDIDATES) {
-            val english = try {
-                if (chosenItalian.isNotEmpty()) kotlinx.coroutines.withTimeoutOrNull(1800) { load("en-US") }.orEmpty()
-                else load("en-US")
-            }
-            catch (e: kotlinx.coroutines.CancellationException) { throw e }
-            catch (_:Exception) { emptyList() }
-            combined += english
-        }
-        if (ItalianTrailerPolicy.ordered(combined).isEmpty()) {
-            val original = try { loadOriginalLanguage() }
-            catch (e: kotlinx.coroutines.CancellationException) { throw e }
-            catch (_:Exception) { null }
-            val locale = when (original?.lowercase(java.util.Locale.ROOT)) {
-                "ja" -> "ja-JP"; "ko" -> "ko-KR"; "fr" -> "fr-FR"; "es" -> "es-ES"
-                "de" -> "de-DE"; "zh" -> "zh-CN"; "pt" -> "pt-BR"
-                else -> original?.takeIf { it.matches(Regex("^[a-z]{2}$")) }
-            }
-            if (locale != null && locale !in setOf("it","en","it-IT","en-US")) {
-                combined += try { load(locale) }
-                catch (e: kotlinx.coroutines.CancellationException) { throw e }
-                catch (_:Exception) { emptyList() }
-            }
-        }
-        val chosen = ItalianTrailerPolicy.ordered(combined)
+        val chosen = ItalianTrailerPolicy.collectPreview(candidates.orEmpty(), loadOriginalLanguage, load)
         if (chosen.isNotEmpty()) synchronized(previewTrailerCache) { previewTrailerCache[key] = chosen }
         return chosen
     }

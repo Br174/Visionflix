@@ -42,4 +42,41 @@ class ItalianTrailerPolicyTest {
         assertEquals("https://www.youtube.com/watch?v=Italian1234",
             ItalianTrailerPolicy.select(listOf(video("English1234", "en"), video("Italian1234", "it", TMDb3.Video.VideoType.TEASER))))
     }
+
+    @Test fun englishAndOriginalRemainCandidatesEvenWhenItalianMetadataExists() = kotlinx.coroutines.runBlocking {
+        val queried = java.util.Collections.synchronizedList(mutableListOf<String>())
+        val found = ItalianTrailerPolicy.collectPreview(emptyList(), { "ja" }) { locale ->
+            queried.add(locale)
+            when (locale) {
+                "it-IT" -> listOf(video("Italian1234", "it"))
+                "en-US" -> listOf(video("English1234", "en"))
+                "ja-JP" -> listOf(video("Japanese123", "ja"))
+                else -> emptyList()
+            }
+        }
+        assertEquals(listOf("https://www.youtube.com/watch?v=Italian1234",
+            "https://www.youtube.com/watch?v=English1234",
+            "https://www.youtube.com/watch?v=Japanese123"), found)
+        assertEquals(setOf("it-IT", "en-US", "ja-JP"), queried.toSet())
+    }
+
+    @Test fun englishBeforeOtherForeignLanguageAndNoSubtitleFalsePositive() {
+        val english = video("English1234", "en")
+        val japanese = video("Japanese123", "ja").copy(publishedAt="2026-01-01")
+        val subtitled = video("Subtitle123", "it").copy(name="Trailer sottotitolato in italiano")
+        assertFalse(ItalianTrailerPolicy.isItalian(subtitled))
+        assertEquals("https://www.youtube.com/watch?v=English1234",
+            ItalianTrailerPolicy.ordered(listOf(japanese, english)).first())
+    }
+
+    @Test fun boundedPreviewReservesOneOtherLanguageAfterEnglishCandidates() {
+        val italian = video("Italian1234", "it")
+        val english = (1..6).map { video("English000$it", "en") }
+        val japanese = video("Japanese123", "ja")
+        val result = ItalianTrailerPolicy.previewOrdered(listOf(italian) + english + japanese)
+        assertEquals(6, result.size)
+        assertTrue(result.first().endsWith("Italian1234"))
+        assertTrue(result.last().endsWith("Japanese123"))
+    }
+
 }
