@@ -6,6 +6,9 @@ channel="visionflix-lab-current"; asset="Verlezza-Vision-TV.apk"
 url="https://github.com/$repo/releases/download/$channel/$asset"
 cert="ae10b6198ccb567386af37ad8b92d9ad40aa5bada469b8528811d447fc9612f6"
 test "$repo" = "Br174/Visionflix"
+owner_trial=false
+source_branch="$branch"
+trial_note=""
 case "$branch" in
   lab/visionflix-*) expected_label="Verlezza Vision";;
   lab/vision-evolution-lab213-20261222)
@@ -16,22 +19,43 @@ case "$branch" in
     grep -Fxq 'ADDITIONAL_APPROVED_LAB=lab/vision-evolution-lab217-tv-native-crash-20261223' .motorlab/LAB_FIXED_DOWNLOADER_POLICY_V1.txt
     grep -Fxq 'LAB217_PUBLISH_TV_ONLY=true' .motorlab/LAB_AUTOPUBLISH_POLICY.txt
     expected_label="Vision Evolution";;
+  distribution/vision-evolution-lab218-tv-owner-test-20261224)
+    # Explicit, single-artifact owner authorization. No automatic exception on LAB or main.
+    grep -Fxq 'OWNER_FIXED_TV_TRIAL_ONLY=true' .motorlab/LAB218_FIXED_OWNER_TRIAL.txt
+    grep -Fxq 'SOURCE_APP_HEAD=20429dd1a1187bf99e1f2a5c0d5057d92fbf88c7' .motorlab/LAB218_FIXED_OWNER_TRIAL.txt
+    grep -Fxq 'ORIGINAL_RUN=51480644357' .motorlab/LAB218_FIXED_OWNER_TRIAL.txt
+    grep -Fxq 'TV_SHA256=5d1683db9832e710c6e3b2fa61020e28aac2cedb9154f60ecea5406dbcd0ec20' .motorlab/LAB218_FIXED_OWNER_TRIAL.txt
+    test "$GITHUB_SHA" = "20429dd1a1187bf99e1f2a5c0d5057d92fbf88c7"
+    test "$run_id" = "51480644357"
+    expected_label="Vision Evolution"
+    owner_trial=true
+    source_branch="lab/vision-evolution-lab218-tv-native-preview-20261223"
+    trial_note="OWNER_AUTHORIZED_TV_TEST_ONLY=true; LIVE_PLAYBACK_ACCEPTANCE=PENDING_DEVICE; ONLINE_BLOCKED_PROVIDER_REFUSAL; NOT_MADRE_OR_PRODUCTION"
+    ;;
   *) exit 71;;
 esac
 grep -Fxq "AUTO_UPDATE_FIXED_LAB_URL=true" .motorlab/LAB_FIXED_DOWNLOADER_POLICY_V1.txt
 grep -Fxq "PROMOTE_MAIN_MADRE_PRODUCTION=false" .motorlab/LAB_FIXED_DOWNLOADER_POLICY_V1.txt
 grep -Fxq "PROTECTED_OLD_CODES=3875230,4768904,3938567" .motorlab/LAB_FIXED_DOWNLOADER_POLICY_V1.txt
-for file in "$asset" "Verlezza-Vision-Mobile.apk" "LAB-APK-SHA256SUMS.txt" "apk-info.txt" "signature-info.txt" "signing-mode.txt"; do
-  test -s "$dir/$file" || { echo "::error::Missing verified artifact $file"; exit 72; }
-done
+if [[ "$owner_trial" == true ]]; then
+  for file in "$asset" "LAB-APK-SHA256SUMS.txt" "apk-info.txt" "signature-info.txt"; do
+    test -s "$dir/$file" || { echo "::error::Missing verified owner trial artifact $file"; exit 72; }
+  done
+  test "$(sha256sum "$dir/$asset" | awk '{print $1}')" = "5d1683db9832e710c6e3b2fa61020e28aac2cedb9154f60ecea5406dbcd0ec20"
+else
+  for file in "$asset" "Verlezza-Vision-Mobile.apk" "LAB-APK-SHA256SUMS.txt" "apk-info.txt" "signature-info.txt" "signing-mode.txt"; do
+    test -s "$dir/$file" || { echo "::error::Missing verified artifact $file"; exit 72; }
+  done
+  grep -Fq "permanent-v1" "$dir/signing-mode.txt"
+fi
 (cd "$dir" && sha256sum --status -c LAB-APK-SHA256SUMS.txt)
 grep -Fq "$cert" "$dir/signature-info.txt"
-grep -Fq "permanent-v1" "$dir/signing-mode.txt"
 grep -Fq "package: name='com.br174.visionflix.tv.debug'" "$dir/apk-info.txt"
 grep -Fq "application-label:'$expected_label'" "$dir/apk-info.txt"
 code="$(grep -oE "versionCode='[0-9]+'" "$dir/apk-info.txt" | sed -n '1p' | cut -d"'" -f2)"
 [[ "$code" =~ ^[0-9]+$ ]] || { echo "::error::Invalid TV versionCode"; exit 73; }
 expected="$(sha256sum "$dir/$asset" | awk '{print $1}')"
+if [[ "$owner_trial" == true ]]; then test "$code" = 682; fi
 immutable="visionflix-lab-ci-$run_id"
 body="$(gh release view "$immutable" -R "$repo" --json body,isDraft,isPrerelease --jq '. | select(.isDraft == false and .isPrerelease == true) | .body')"
 grep -Fq "Source commit: $GITHUB_SHA." <<< "$body" || { echo "::error::Source prerelease provenance mismatch"; exit 74; }
@@ -43,13 +67,14 @@ cat > "$notes" <<EOF
 Verlezza Vision TV LAB channel. TEST ONLY, not MADRE or production.
 VERSION_CODE=$code
 VERIFIED_TV_SHA256=$expected
-SOURCE_BRANCH=$branch
+SOURCE_BRANCH=$source_branch
 SOURCE_COMMIT=$GITHUB_SHA
 VERIFIED_RUN=https://github.com/$repo/actions/runs/$run_id
 IMMUTABLE_SOURCE=https://github.com/$repo/releases/tag/$immutable
 SIGNING_CERT_SHA256=$cert
 PERMANENT_URL=$url
 MUTABLE_TEST_CHANNEL=true
+$trial_note
 HISTORIC_DOWNLOADER_CODES_UNCHANGED=3875230,4768904,3938567
 EOF
 old_id=""; incoming_id=""

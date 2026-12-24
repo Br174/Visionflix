@@ -1,0 +1,9 @@
+OWNER_FIXED_TV_TRIAL_ONLY=true
+OPERATION_ID=visionflix-lab218-tv-native-preview-20261223
+APPROVAL=Owner 2026-12-24 voice explicitly requested existing fixed code 6920196 for exact build 682 and will test physical TV himself despite online provider refusal.
+SOURCE_APP_HEAD=20429dd1a1187bf99e1f2a5c0d5057d92fbf88c7
+ORIGINAL_RUN=51480644357
+TV_ARTIFACT_ID=17726190376
+TV_SHA256=5d1683db9832e710c6e3b2fa61020e28aac2cedb9154f60ecea5406dbcd0ec20
+LIVE_PLAYBACK_ACCEPTANCE=PENDING_DEVICE
+NO_MAIN_MADRE_PRODUCTION=true
