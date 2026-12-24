@@ -78,6 +78,8 @@ internal class FocusTrailerPreview(
     private var nativeTexture: android.view.TextureView? = null
     private var nativeListener: Player.Listener? = null
     private var nativeStartup: Job? = null
+    private var nativeProgress: Job? = null
+    private var focusStartedMs = 0L
     private var nativeHasRenderedFrame = false
     private var nativeProviderBlocked = false
     private val nativeAttempted = mutableSetOf<String>()
@@ -102,7 +104,10 @@ internal class FocusTrailerPreview(
     private var savedForeground: android.graphics.drawable.Drawable? = null
     private val overlayScroll = object : RecyclerView.OnScrollListener() {
         override fun onScrolled(recyclerView: RecyclerView, dx: Int, dy: Int) {
-            if ((dx != 0 || dy != 0) && overlayRow === recyclerView) stop(false)
+            if ((dx != 0 || dy != 0) && overlayRow === recyclerView) {
+                android.util.Log.d("VisionNativePreview", "row_scroll_cancel dx=$dx dy=$dy")
+                stop(false)
+            }
         }
     }
     private var animator: ValueAnimator? = null
@@ -177,6 +182,7 @@ internal class FocusTrailerPreview(
         nativeCandidates = emptyList()
         nativeProviderBlocked = false
         val token = ++generation
+        focusStartedMs = android.os.SystemClock.elapsedRealtime()
         job = lifecycleOwner.lifecycleScope.launch {
             val focusDelay = TrailerPreviewPolicy.delayMillis(prefs.getInt(TrailerPreviewPolicy.DELAY,3000)).toLong()
             val nativeSelected = prefs.getBoolean("VISION_NATIVE_TRAILER",false)
@@ -198,7 +204,11 @@ internal class FocusTrailerPreview(
                 delay(debounce)
                 if (!eligible(token)) return@launch
                 candidates = findCandidates()
-                if (!eligible(token)) return@launch
+                android.util.Log.i("VisionNativePreview", "metadata_elapsed_ms=" + (android.os.SystemClock.elapsedRealtime() - focusStartedMs) + " count=" + candidates.size)
+                if (!eligible(token)) {
+                    android.util.Log.d("VisionNativePreview", "focus_lost_after_metadata")
+                    return@launch
+                }
                 if (candidates.isEmpty()) {
                     TvCrashDiagnostics.stage("trailer_native_no_candidates")
                     return@launch
@@ -564,7 +574,10 @@ internal class FocusTrailerPreview(
     }
 
     private fun startPlayer(id: String, token: Int) {
-        if (!eligible(token) || !visibleEnough(root)) { stop(true); return }
+        if (!eligible(token) || !visibleEnough(root)) {
+            android.util.Log.d("VisionNativePreview", "start_rejected eligible=" + eligible(token) + " visible=" + visibleEnough(root))
+            stop(true); return
+        }
         val origin = "https://${root.context.packageName}"
         val audio = prefs.getBoolean(TrailerPreviewPolicy.AUDIO,true)
         val wide = prefs.getBoolean(TrailerPreviewPolicy.WIDE,false)
@@ -641,8 +654,10 @@ internal class FocusTrailerPreview(
                                 nativeHasRenderedFrame = true
                                 exo.volume = TrailerPreviewPolicy.nativeAudioVolume(audio, nativeHasRenderedFrame)
                                 setFeaturedBackdropBlur(true)
+                                val now = android.os.SystemClock.elapsedRealtime()
                                 android.util.Log.i("VisionNativePreview", "first_frame_ms=" +
-                                    (android.os.SystemClock.elapsedRealtime() - started))
+                                    (now - started) + " focus_to_frame_ms=" + (now - focusStartedMs))
+                                if (nativeProgress?.isActive != true) watchNativeProgress(token, exo)
                                 true
                             }
                             if (rendered != true) finishNative(token, exo, failed = true)
@@ -784,7 +799,51 @@ internal class FocusTrailerPreview(
         }
     }
 
+    /** Monitor only this active player after a rendered frame. Avoid any new source
+     * request: one bounded recovery on the same media, then restore artwork. */
+    private fun watchNativeProgress(token: Int, exo: ExoPlayer) {
+        nativeProgress?.cancel()
+        nativeProgress = owner?.lifecycleScope?.launch {
+            var lastPosition = exo.currentPosition
+            var lastAdvance = android.os.SystemClock.elapsedRealtime()
+            var recoveryAttempted = false
+            while (generation == token && nativePlayer === exo) {
+                delay(500L)
+                if (generation != token || nativePlayer !== exo) break
+                if (!eligible(token)) { finishNative(token, exo); break }
+                val state = exo.playbackState
+                if (state == Player.STATE_ENDED) break
+                val now = android.os.SystemClock.elapsedRealtime()
+                val position = exo.currentPosition
+                if (!exo.playWhenReady || kotlin.math.abs(position - lastPosition) >= 100L) {
+                    lastPosition = position
+                    lastAdvance = now
+                    continue
+                }
+                if (now - lastAdvance < 8000L) continue
+                if (!recoveryAttempted) {
+                    recoveryAttempted = true
+                    android.util.Log.w("VisionNativePreview", "post_frame_stall_detected state=$state; bounded same-media recovery")
+                    val recovered = NativeTrailerSafety.recover({ logNativeFailure("stall_recovery", it) }) {
+                        if (state == Player.STATE_IDLE) exo.prepare()
+                        else if (exo.isCurrentMediaItemSeekable) exo.seekTo(position)
+                        exo.play()
+                        true
+                    }
+                    if (recovered != true) { finishNative(token, exo); break }
+                    lastAdvance = now
+                } else {
+                    android.util.Log.w("VisionNativePreview", "post_frame_stall_restore_artwork")
+                    finishNative(token, exo)
+                    break
+                }
+            }
+        }
+    }
+
     private fun releaseNative() {
+        nativeProgress?.cancel()
+        nativeProgress = null
         nativeStartup?.cancel()
         nativeStartup = null
         val exo = nativePlayer
