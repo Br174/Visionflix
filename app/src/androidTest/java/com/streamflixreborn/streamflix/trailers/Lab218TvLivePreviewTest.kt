@@ -248,16 +248,23 @@ class Lab218TvLivePreviewTest {
                 }
             }
             if (forceStall) {
-                // Impose a controlled near-zero playhead on a local fixture only,
-                // after the first frame; no network or external provider involved.
+                // Controlled local interruption after actual rendered video. Unlike
+                // lowering speed (which can complete naturally), stop leaves the player
+                // idle and the media prepared for a bounded recovery on the same source.
+                var interruptedPosition = 0L
                 scenario.onActivity {
                     val exo = field("nativePlayer") as ExoPlayer
                     assertTrue("Fixture must start playback before the simulated stall", exo.isPlaying)
-                    exo.setPlaybackSpeed(0.001f)
+                    interruptedPosition = exo.currentPosition
+                    exo.stop()
+                    assertEquals("Controlled player interruption did not enter idle", androidx.media3.common.Player.STATE_IDLE, exo.playbackState)
+                    assertTrue("Fixture must keep intent to play", exo.playWhenReady)
+                    assertTrue("Interrupted preview should still be displayed", preview.isShowing)
                 }
-                awaitState("Frozen preview never restored artwork or released player", 23000) {
-                    !preview.isShowing && field("nativePlayer") == null &&
-                        field("placeholder") == null && root.width == originalWidth
+                awaitState("Interrupted preview neither recovered nor restored artwork", 23000) {
+                    val exo = field("nativePlayer") as? ExoPlayer
+                    (exo != null && exo.isPlaying && exo.currentPosition > interruptedPosition + 100L) ||
+                        (!preview.isShowing && exo == null && field("placeholder") == null && root.width == originalWidth)
                 }
                 return
             }

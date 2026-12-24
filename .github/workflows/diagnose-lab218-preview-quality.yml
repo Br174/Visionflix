@@ -5,14 +5,19 @@ on:
       - diagnostic/vision-lab218-preview-quality-20261224
     paths:
       - 'app/src/androidTest/**'
+      - 'app/src/test/**'
+      - 'app/src/main/**'
       - '.github/workflows/diagnose-lab218-preview-quality.yml'
+concurrency:
+  group: vision-lab218-preview-quality-diagnostic
+  cancel-in-progress: true
 permissions:
   contents: read
   actions: read
 jobs:
   compare-poster-positions:
     runs-on: ubuntu-latest
-    timeout-minutes: 18
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -72,11 +77,15 @@ jobs:
           NATIVE_TEST_CLASS=com.streamflixreborn.streamflix.trailers.Lab218TvLivePreviewTest
           RUNTIME_CLASSES="com.streamflixreborn.streamflix.trailers.Lab217TvRuntimeTest,$NATIVE_TEST_CLASS#localNativeHomeRowExpandsThreeCardsAndRestores,$NATIVE_TEST_CLASS#localNativePosterExpandsThreeCardsAndRestores,$NATIVE_TEST_CLASS#localNativeFeaturedRendersAndRestores,$NATIVE_TEST_CLASS#localNativeUnavailableSourceRestoresPosterWithoutFallback,$NATIVE_TEST_CLASS#featuredFadeBlendsBothEdgesWithoutColorBars,$NATIVE_TEST_CLASS#nativePreviewDoesNotRemainFrozenAfterFirstFrame"
           set +e
+          ./gradlew :app:testDebugUnitTest --tests '*ItalianTrailerPolicyTest' --tests '*TrailerPreviewPolicyTest' --stacktrace
+          unit_status=$?
+          echo "QUALITY_UNIT_STATUS=$unit_status"
           ./gradlew :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class="$RUNTIME_CLASSES" --stacktrace
           runtime_status=$?
           adb logcat -d -s VisionNativePreview TvCrashDiagnostics > "$RUNNER_TEMP/lab218-position.log" || true
           cat "$RUNNER_TEMP/lab218-position.log" || true
-          exit "$runtime_status"
+          echo "QUALITY_RUNTIME_STATUS=$runtime_status"
+          test "$unit_status" -eq 0 && test "$runtime_status" -eq 0
       - name: Preserve local diagnostic reports
         if: always()
         uses: actions/upload-artifact@v4
@@ -84,6 +93,7 @@ jobs:
           name: lab218-local-preview-quality-diagnosis
           path: |
             app/build/outputs/androidTest-results/connected
+            app/build/test-results/testDebugUnitTest
             ${{ runner.temp }}/lab218-emulator.log
             ${{ runner.temp }}/lab218-position.log
           if-no-files-found: warn
