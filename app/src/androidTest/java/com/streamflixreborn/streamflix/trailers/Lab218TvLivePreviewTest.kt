@@ -35,6 +35,9 @@ class Lab218TvLivePreviewTest {
     @Test fun localNativeUnavailableSourceRestoresPosterWithoutFallback() =
         exercisePreview(featured = false, live = false, unavailable = true)
 
+    @Test fun nativePreviewDoesNotRemainFrozenAfterFirstFrame() =
+        exercisePreview(featured = false, live = false, homeRow = true, forceStall = true)
+
     @Test fun featuredFadeBlendsBothEdgesWithoutColorBars() {
         val width = 400
         val height = 220
@@ -59,7 +62,7 @@ class Lab218TvLivePreviewTest {
 
     private fun exercisePreview(featured: Boolean, live: Boolean, homeRow: Boolean = false,
                                 unavailable: Boolean = false, audioOnlyFirst: Boolean = false,
-                                homePosition: Int = 0) {
+                                homePosition: Int = 0, forceStall: Boolean = false) {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val policy = com.streamflixreborn.streamflix.utils.TrailerPreviewPolicy
         val scenario = androidx.test.core.app.ActivityScenario.launch(
@@ -243,6 +246,20 @@ class Lab218TvLivePreviewTest {
                         field("placeholder") == null && exo.isPlaying &&
                         exo.currentPosition >= firstPosition + 300L
                 }
+            }
+            if (forceStall) {
+                // Impose a controlled near-zero playhead on a local fixture only,
+                // after the first frame; no network or external provider involved.
+                scenario.onActivity {
+                    val exo = field("nativePlayer") as ExoPlayer
+                    assertTrue("Fixture must start playback before the simulated stall", exo.isPlaying)
+                    exo.setPlaybackSpeed(0.001f)
+                }
+                awaitState("Frozen preview never restored artwork or released player", 23000) {
+                    !preview.isShowing && field("nativePlayer") == null &&
+                        field("placeholder") == null && root.width == originalWidth
+                }
+                return
             }
             scenario.onActivity {
                 val next = row.findViewHolderForAdapterPosition(if (homePosition == 5) 4 else homePosition + 1)!!.itemView
