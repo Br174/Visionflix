@@ -81,6 +81,7 @@ internal class FocusTrailerPreview(
     private var nativeProgress: Job? = null
     private var focusStartedMs = 0L
     private var nativeHasRenderedFrame = false
+    private var nativeRejectedAudioOnlyMuted = false
     private var nativeProviderBlocked = false
     private val nativeAttempted = mutableSetOf<String>()
     private var nativeCandidates = emptyList<String>()
@@ -184,6 +185,7 @@ internal class FocusTrailerPreview(
         nativeAttempted.clear()
         nativeCandidates = emptyList()
         nativeProviderBlocked = false
+        nativeRejectedAudioOnlyMuted = false
         val token = ++generation
         focusStartedMs = android.os.SystemClock.elapsedRealtime()
         job = lifecycleOwner.lifecycleScope.launch {
@@ -591,6 +593,7 @@ internal class FocusTrailerPreview(
         val captions = prefs.getBoolean(TrailerPreviewPolicy.CAPTIONS,false)
         val preparation = nativePreparation
         if (preparation != null && nativeMedia == null) {
+            android.util.Log.d("VisionNativePreview", "player_waiting_for_local_or_authorized_media")
             // The official WebView must never be selected just because native
             // extraction is still pending or failed. The poster frame remains
             // expanded with artwork; the featured image stays until playback.
@@ -619,6 +622,7 @@ internal class FocusTrailerPreview(
         }
         if (nativeMedia != null) {
             TvCrashDiagnostics.stage("trailer_native_start")
+            android.util.Log.d("VisionNativePreview", "player_starting")
             val media = nativeMedia ?: return stop(false)
             val started = android.os.SystemClock.elapsedRealtime()
             val ok = NativeTrailerSafety.recover({ logNativeFailure("start", it) }) {
@@ -655,6 +659,19 @@ internal class FocusTrailerPreview(
                 exo.volume = 0f
                 val listener = object : Player.Listener {
                     override fun onVideoSizeChanged(videoSize: androidx.media3.common.VideoSize) { applyNativeCrop() }
+                    override fun onTracksChanged(tracks: androidx.media3.common.Tracks) {
+                        if (nativePlayer !== exo || generation != token || nativeHasRenderedFrame) return
+                        val audioTrack = tracks.groups.any { it.type == androidx.media3.common.C.TRACK_TYPE_AUDIO && it.isSelected }
+                        val videoTrack = tracks.groups.any { it.type == androidx.media3.common.C.TRACK_TYPE_VIDEO && it.isSelected }
+                        // A known audio-only source cannot ever render a video frame.
+                        // Refuse it immediately, silently, rather than waiting up to 10s.
+                        if (audioTrack && !videoTrack) {
+                            nativeRejectedAudioOnlyMuted = exo.volume == 0f
+                            exo.volume = 0f
+                            android.util.Log.w("VisionNativePreview", "audio_only_rejected_before_render muted=$nativeRejectedAudioOnlyMuted")
+                            finishNative(token, exo, failed = true)
+                        }
+                    }
                     override fun onPlayerError(error: PlaybackException) {
                         logNativeFailure("playback", error)
                         finishNative(token, exo, failed = true)
@@ -694,6 +711,7 @@ internal class FocusTrailerPreview(
                 nativeStartup = owner?.lifecycleScope?.launch {
                     delay(10000L)
                     if (generation == token && nativePlayer === exo) {
+                        android.util.Log.w("VisionNativePreview", "startup_timeout_before_render")
                         finishNative(token, exo, failed = true)
                     }
                 }

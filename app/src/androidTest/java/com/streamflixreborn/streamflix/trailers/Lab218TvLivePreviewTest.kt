@@ -265,7 +265,8 @@ class Lab218TvLivePreviewTest {
             if (audioOnlyFirst) awaitState("Audio-only candidate must never become audible", 12000) {
                 val player = field("nativePlayer") as? ExoPlayer
                 val page = field("nativePage") as? String
-                player != null && page?.endsWith("HOfdboHvshg") == true && player.volume == 0f
+                field("nativeRejectedAudioOnlyMuted") == true ||
+                    (player != null && page?.endsWith("HOfdboHvshg") == true && player.volume == 0f)
             }
             awaitState("No native rendered frame in actual preview; inspect VisionNativePreview logs", 30000) {
                 val exo = field("nativePlayer") as? ExoPlayer
@@ -275,6 +276,9 @@ class Lab218TvLivePreviewTest {
                     (!featured || field("backdropBlurred") == true) &&
                     (live || exo.currentTracks.groups.any { it.type == androidx.media3.common.C.TRACK_TYPE_AUDIO && it.isSelected }) &&
                     (!audioOnlyFirst || ((field("nativePage") as? String)?.endsWith("AAAAAAAAAAA") == true && exo.volume == 1f))
+            }
+            if (audioOnlyFirst && !live) scenario.onActivity {
+                assertEquals("Audio-only source must be rejected silently before fallback", true, field("nativeRejectedAudioOnlyMuted"))
             }
             if (homeRow && !live) {
                 var firstPosition = 0L
