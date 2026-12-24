@@ -165,6 +165,10 @@ class HomeTvFragment : Fragment() {
                 stateRestorationPolicy = RecyclerView.Adapter.StateRestorationPolicy.PREVENT_WHEN_EMPTY
             }
             setItemSpacing(resources.getDimension(R.dimen.home_spacing).toInt() * 2)
+            if (androidx.preference.PreferenceManager.getDefaultSharedPreferences(requireContext())
+                    .getBoolean("VISION_NATIVE_TRAILER",false)) {
+                setPadding(paddingLeft,0,paddingRight,paddingBottom)
+            }
         }
 
         binding.root.requestFocus()

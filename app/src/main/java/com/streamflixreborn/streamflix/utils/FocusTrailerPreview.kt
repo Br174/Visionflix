@@ -78,6 +78,10 @@ internal class FocusTrailerPreview(
     private var nativeTexture: android.view.TextureView? = null
     private var nativeListener: Player.Listener? = null
     private var nativeStartup: Job? = null
+    private var nativeHasRenderedFrame = false
+    private var nativeProviderBlocked = false
+    private val nativeAttempted = mutableSetOf<String>()
+    private var nativeCandidates = emptyList<String>()
     private var nativePreparation: Deferred<Pair<String,NativeTrailerSelection.Media>?>? = null
     private var nativeWait: Job? = null
     private var stopping = false
@@ -169,6 +173,9 @@ internal class FocusTrailerPreview(
         nativeWait?.cancel(); nativeWait = null
         nativeMedia = null
         nativePage = null
+        nativeAttempted.clear()
+        nativeCandidates = emptyList()
+        nativeProviderBlocked = false
         val token = ++generation
         job = lifecycleOwner.lifecycleScope.launch {
             val focusDelay = TrailerPreviewPolicy.delayMillis(prefs.getInt(TrailerPreviewPolicy.DELAY,3000)).toLong()
@@ -187,7 +194,7 @@ internal class FocusTrailerPreview(
                 // Debounce focus movement, then overlap extraction with the existing
                 // user-selected focus delay. Do not start playback until that delay ends.
                 val started = android.os.SystemClock.elapsedRealtime()
-                val debounce = minOf(focusDelay, 500L)
+                val debounce = minOf(focusDelay, 180L)
                 delay(debounce)
                 if (!eligible(token)) return@launch
                 candidates = findCandidates()
@@ -198,26 +205,19 @@ internal class FocusTrailerPreview(
                 }
                 // A valid trailer identity, not a fully extracted media URL, unlocks
                 // the existing preview layout. Keep extraction cancellable and bounded.
-                nativePreparation = async {
-                    withTimeoutOrNull(12000) {
-                        NativeTrailerSafety.firstPlayable(candidates) { candidate ->
-                            ensureActive()
-                            val page = "https://www.youtube.com/watch?v=$candidate"
-                            NativeTrailerSafety.recover({ logNativeFailure("resolve", it) }) {
-                                runInterruptible(Dispatchers.IO) { nativeResolver(page) }?.let { page to it }
-                            }
-                        }
-                    }
-                }
+                nativeCandidates = candidates
+                nativePreparation = async { prepareNativeCandidate() }
                 delay((focusDelay - (android.os.SystemClock.elapsedRealtime() - started)).coerceAtLeast(0L))
                 if (!eligible(token) || !prefs.getBoolean("VISION_NATIVE_TRAILER",false)) {
                     nativePreparation?.cancel()
                     return@launch
                 }
             } else {
-                delay(focusDelay)
+                val started = android.os.SystemClock.elapsedRealtime()
+                delay(minOf(focusDelay, 180L))
                 if (!eligible(token)) return@launch
                 candidates = findCandidates()
+                delay((focusDelay - (android.os.SystemClock.elapsedRealtime() - started)).coerceAtLeast(0L))
                 if (prefs.getBoolean("VISION_NATIVE_TRAILER",false)) return@launch
             }
             if (!eligible(token)) return@launch
@@ -299,7 +299,7 @@ internal class FocusTrailerPreview(
         private val shade = Color.rgb(20,28,37)
         override fun draw(canvas: android.graphics.Canvas) {
             val b = bounds
-            val x = b.width() * 0.27f
+            val x = b.width() * TrailerPreviewPolicy.FEATURED_FADE_FRACTION
             if (x <= 0f || b.height() <= 0) return
             fun band(l: Float,t: Float,r: Float,bot: Float,x0: Float,y0: Float,x1: Float,y1: Float) {
                 paint.shader = android.graphics.LinearGradient(x0,y0,x1,y1,shade,shade and 0x00FFFFFF,android.graphics.Shader.TileMode.CLAMP)
@@ -332,7 +332,7 @@ internal class FocusTrailerPreview(
             }
             clipChildren = false
             clipToPadding = false
-            elevation = dp(8).toFloat()
+            elevation = if (featured && prefs.getBoolean("VISION_NATIVE_TRAILER",false)) 0f else dp(8).toFloat()
         }
         // Inner trim is OUTSIDE the YouTube viewport. The player itself is not masked,
         // clipped or covered; its official branding and UI remain intact.
@@ -353,14 +353,14 @@ internal class FocusTrailerPreview(
     }
 
     private fun showPosterDuringExpansion() {
-        if (featured) return // Keep faded artwork visible until the official player appears.
+        if (featured && !prefs.getBoolean("VISION_NATIVE_TRAILER",false)) return // Official player remains uncovered.
         val content = frameContent ?: return
         placeholder = ImageView(root.context).apply {
             val art = poster.drawable
             setImageDrawable(art?.constantState?.newDrawable()?.mutate() ?: art)
-            scaleType = ImageView.ScaleType.FIT_CENTER
+            scaleType = if (featured) ImageView.ScaleType.CENTER_CROP else ImageView.ScaleType.FIT_CENTER
             isFocusable = false
-            roundPoster(this)
+            if (!featured) roundPoster(this)
             content.addView(this,FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,ViewGroup.LayoutParams.MATCH_PARENT))
         }
     }
@@ -369,7 +369,7 @@ internal class FocusTrailerPreview(
         return frame ?: makeFrame().also { f ->
             frame = f
             showPosterDuringExpansion()
-            root.addView(f,ConstraintLayout.LayoutParams(0,if(featured) TrailerPreviewPolicy.featuredVideoHeight(root.height,poster.height) else root.height).apply {
+            root.addView(f,ConstraintLayout.LayoutParams(0,if(featured && prefs.getBoolean("VISION_NATIVE_TRAILER",false)) poster.height else if(featured) TrailerPreviewPolicy.featuredVideoHeight(root.height,poster.height) else root.height).apply {
                 startToStart = if (featured) poster.id else ConstraintLayout.LayoutParams.PARENT_ID
                 endToEnd = if (featured) poster.id else ConstraintLayout.LayoutParams.PARENT_ID
                 topToTop = if (featured) poster.id else ConstraintLayout.LayoutParams.PARENT_ID
@@ -515,6 +515,47 @@ internal class FocusTrailerPreview(
         })
     }
 
+    private suspend fun prepareNativeCandidate(): Pair<String,NativeTrailerSelection.Media>? =
+        withTimeoutOrNull(12000) {
+            NativeTrailerSafety.firstPlayable(nativeCandidates.filterNot { it in nativeAttempted }) { candidate ->
+                kotlin.coroutines.coroutineContext.ensureActive()
+                if (nativeProviderBlocked) return@firstPlayable null
+                nativeAttempted.add(candidate)
+                val page = "https://www.youtube.com/watch?v=$candidate"
+                NativeTrailerSafety.recover({ error ->
+                    nativeProviderBlocked = generateSequence(error) { it.cause }.take(8).any {
+                        it.javaClass.simpleName == "SignInConfirmNotBotException"
+                    }
+                    logNativeFailure("resolve", error)
+                }) {
+                    runInterruptible(Dispatchers.IO) { nativeResolver(page) }?.let { page to it }
+                }
+            }
+        }
+
+    private fun retryNativeAfterFailure(token: Int) {
+        if (!eligible(token) || nativeProviderBlocked || nativeCandidates.none { it !in nativeAttempted } ||
+            !prefs.getBoolean("VISION_NATIVE_TRAILER",false)) {
+            stop(false); return
+        }
+        val content = frameContent
+        val oldTexture = nativeTexture
+        releaseNative()
+        oldTexture?.let { content?.removeView(it) }
+        nativeMedia = null
+        nativePage = null
+        nativeHasRenderedFrame = false
+        nativePreparation?.cancel()
+        nativeWait?.cancel()
+        nativeWait = null
+        setFeaturedBackdropBlur(false)
+        if (placeholder == null) showPosterDuringExpansion()
+        val lifecycleOwner = owner ?: return stop(false)
+        val nextId = nativeCandidates.first { it !in nativeAttempted }
+        nativePreparation = lifecycleOwner.lifecycleScope.async { prepareNativeCandidate() }
+        startPlayer(nextId,token)
+    }
+
     private fun startPlayer(id: String, token: Int) {
         if (!eligible(token) || !visibleEnough(root)) { stop(true); return }
         val origin = "https://${root.context.packageName}"
@@ -538,7 +579,8 @@ internal class FocusTrailerPreview(
                 if (result == null) {
                     TvCrashDiagnostics.stage("trailer_native_no_playable_stream")
                     android.util.Log.w("VisionNativePreview", "Native preparation returned no playable stream")
-                    stop(false)
+                    nativeWait = null
+                    retryNativeAfterFailure(token)
                     return@launch
                 }
                 nativePage = result.first
@@ -555,6 +597,7 @@ internal class FocusTrailerPreview(
             val ok = NativeTrailerSafety.recover({ logNativeFailure("start", it) }) {
                 attachCardFrame()
                 val content = frameContent ?: return stop(false)
+                if (featured) content.foreground = FeaturedArtworkFade()
                 val video = android.view.TextureView(root.context).apply {
                     isFocusable = false
                     isClickable = false
@@ -565,7 +608,8 @@ internal class FocusTrailerPreview(
                 val exo = ExoPlayer.Builder(root.context).build()
                 nativePlayer = exo
                 exo.setVideoTextureView(video)
-                exo.volume = if (audio) 1f else 0f
+                nativeHasRenderedFrame = false
+                exo.volume = 0f
                 val listener = object : Player.Listener {
                     override fun onPlayerError(error: PlaybackException) {
                         logNativeFailure("playback", error)
@@ -575,7 +619,7 @@ internal class FocusTrailerPreview(
                         if (nativePlayer !== exo) return
                         if (!eligible(token)) { finishNative(token, exo); return }
                         if (state == Player.STATE_ENDED) {
-                            finishNative(token, exo, completed = true)
+                            finishNative(token, exo, failed = !nativeHasRenderedFrame, completed = nativeHasRenderedFrame)
                         }
                     }
                     override fun onRenderedFirstFrame() {
@@ -587,6 +631,8 @@ internal class FocusTrailerPreview(
                             val rendered = NativeTrailerSafety.recover({ logNativeFailure("first_frame", it) }) {
                                 placeholder?.let { content.removeView(it) }
                                 placeholder = null
+                                nativeHasRenderedFrame = true
+                                exo.volume = TrailerPreviewPolicy.nativeAudioVolume(audio, nativeHasRenderedFrame)
                                 setFeaturedBackdropBlur(true)
                                 android.util.Log.i("VisionNativePreview", "first_frame_ms=" +
                                     (android.os.SystemClock.elapsedRealtime() - started))
@@ -619,7 +665,7 @@ internal class FocusTrailerPreview(
             }
             if (ok != true) {
                 nativePage?.let(NativeTrailer::invalidate)
-                stop(false)
+                retryNativeAfterFailure(token)
             }
             return
         }
@@ -721,9 +767,13 @@ internal class FocusTrailerPreview(
         // after that callback returns, and never close a newer preview.
         root.post {
             if (generation != token || nativePlayer !== exo) return@post
-            if (failed) nativePage?.let(NativeTrailer::invalidate)
-            if (completed && featured) featuredCompleted = true
-            stop(completed)
+            if (failed) {
+                nativePage?.let(NativeTrailer::invalidate)
+                retryNativeAfterFailure(token)
+            } else {
+                if (completed && featured) featuredCompleted = true
+                stop(completed)
+            }
         }
     }
 
@@ -757,6 +807,10 @@ internal class FocusTrailerPreview(
         nativeWait?.cancel(); nativeWait = null
         nativeMedia = null
         nativePage = null
+        nativeHasRenderedFrame = false
+        nativeProviderBlocked = false
+        nativeAttempted.clear()
+        nativeCandidates = emptyList()
         releaseNative()
         animator?.cancel(); animator = null
         NativeTrailerSafety.recover({ logNativeFailure("restore_backdrop", it) }) {

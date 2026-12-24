@@ -263,7 +263,52 @@ class CategoryViewHolder(
         })
     }
 
+    private fun layoutNativeFeatured(binding: ContentCategorySwiperTvBinding) {
+        val native = androidx.preference.PreferenceManager.getDefaultSharedPreferences(context)
+            .getBoolean("VISION_NATIVE_TRAILER",false)
+        val density = context.resources.displayMetrics.density
+        fun dp(value: Int) = (value * density).toInt()
+        val art = binding.ivSwiperFeatureArt
+        val params = art.layoutParams as androidx.constraintlayout.widget.ConstraintLayout.LayoutParams
+        params.startToStart = if (native) R.id.guideline_backdrop else R.id.guideline1
+        params.endToEnd = 0
+        params.topToTop = if (native) 0 else R.id.tv_swiper_title
+        params.marginStart = if (native) 0 else dp(12)
+        params.marginEnd = if (native) 0 else dp(20)
+        art.layoutParams = params
+        art.foreground = if (native) com.streamflixreborn.streamflix.utils.FocusTrailerPreview.FeaturedArtworkFade() else null
+        // Text stays above the native image only; never overlay the official iframe.
+        val controls = listOf(binding.tvCategoryTitle,binding.tvSwiperTitle,binding.tvSwiperTvShowLastEpisode,
+            binding.tvSwiperQuality,binding.tvSwiperReleased,binding.ivSwiperRatingIcon,binding.tvSwiperRating,
+            binding.tvSwiperOverview,binding.btnSwiperWatchNow,binding.pbSwiperProgress,binding.llDotsIndicator)
+        controls.forEach { it.translationZ = if (native) dp(2).toFloat() else 0f }
+        val dots = binding.llDotsIndicator.layoutParams as androidx.constraintlayout.widget.ConstraintLayout.LayoutParams
+        if (native) {
+            dots.topToBottom = R.id.pb_swiper_progress
+            dots.startToStart = R.id.btn_swiper_watch_now
+            dots.endToEnd = -1
+            dots.bottomToBottom = -1
+        } else {
+            dots.topToBottom = R.id.iv_swiper_feature_art
+            dots.startToStart = R.id.iv_swiper_feature_art
+            dots.endToEnd = R.id.iv_swiper_feature_art
+            dots.bottomToBottom = 0
+        }
+        binding.llDotsIndicator.layoutParams = dots
+        val watch = binding.btnSwiperWatchNow.layoutParams as androidx.constraintlayout.widget.ConstraintLayout.LayoutParams
+        watch.bottomMargin = if (native) dp(65) else dp(50)
+        binding.btnSwiperWatchNow.layoutParams = watch
+        val rowParams = binding.root.layoutParams as? androidx.recyclerview.widget.RecyclerView.LayoutParams
+        if (rowParams != null) {
+            // The following row is drawn over just the lower edge of the native hero.
+            // Account for Home's 20dp row gap, category title and its 16dp margin.
+            rowParams.bottomMargin = if (native) -dp(65) else 0
+            binding.root.layoutParams = rowParams
+        }
+    }
+
     private fun displayTvSwiper(binding: ContentCategorySwiperTvBinding) {
+        layoutNativeFeatured(binding)
         binding.tvCategoryTitle.text = category.name
         val selected = category.list.getOrNull(category.selectedIndex) as? Show ?: return
 

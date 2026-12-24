@@ -47,6 +47,13 @@ class TrailerPreviewPolicyTest {
     assertEquals(listOf("abcdefghijk", "12345678901", "ABCDEFGHIJK"),
         TrailerPreviewPolicy.trailerCandidates(listOf("abcdefghijk","bad","abcdefghijk","12345678901"), "ABCDEFGHIJK"))
   }
+  @Test fun nativeAudioRequiresRenderedVideoAndMoreValidCandidatesAreAllowed() {
+    assertEquals(0f, TrailerPreviewPolicy.nativeAudioVolume(true, false), 0f)
+    assertEquals(1f, TrailerPreviewPolicy.nativeAudioVolume(true, true), 0f)
+    assertEquals(0f, TrailerPreviewPolicy.nativeAudioVolume(false, true), 0f)
+    assertEquals(6, TrailerPreviewPolicy.trailerCandidates((1..10).map { "%011d".format(it) }, null).size)
+    assertEquals(0.46f, TrailerPreviewPolicy.FEATURED_FADE_FRACTION, 0f)
+  }
   @Test fun onlyOfficialVideoIds() {
     assertEquals("abcdefghijk", TrailerPreviewPolicy.videoId("https://www.youtube.com/watch?v=abcdefghijk"))
     assertNull(TrailerPreviewPolicy.videoId("https://www.youtube.com.example.org/watch?v=abcdefghijk"))

@@ -19,7 +19,7 @@ class Lab218TvLivePreviewTest {
         exercisePreview(featured = true, live = true)
 
     @Test fun localNativePosterExpandsThreeCardsAndRestores() =
-        exercisePreview(featured = false, live = false)
+        exercisePreview(featured = false, live = false, audioOnlyFirst = true)
 
     @Test fun localNativeHomeRowExpandsThreeCardsAndRestores() =
         exercisePreview(featured = false, live = false, homeRow = true)
@@ -31,7 +31,7 @@ class Lab218TvLivePreviewTest {
         exercisePreview(featured = false, live = false, unavailable = true)
 
     private fun exercisePreview(featured: Boolean, live: Boolean, homeRow: Boolean = false,
-                                unavailable: Boolean = false) {
+                                unavailable: Boolean = false, audioOnlyFirst: Boolean = false) {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val policy = com.streamflixreborn.streamflix.utils.TrailerPreviewPolicy
         val scenario = androidx.test.core.app.ActivityScenario.launch(
@@ -72,7 +72,7 @@ class Lab218TvLivePreviewTest {
             preview.javaClass.getDeclaredField(name).apply { isAccessible = true }.get(preview)
         try {
             prefs.edit().putBoolean(policy.ENABLED, true).putInt(policy.DELAY, 1000)
-                .putBoolean(policy.AUDIO, false).putBoolean("VISION_NATIVE_TRAILER", true).commit()
+                .putBoolean(policy.AUDIO, audioOnlyFirst).putBoolean("VISION_NATIVE_TRAILER", true).commit()
             // MainTvActivity requests landscape; wait for its recreated window before installing
             // the fixture, otherwise the test may keep a detached row from the first Activity.
             val stableEnd = android.os.SystemClock.elapsedRealtime() + 15000
@@ -149,11 +149,13 @@ class Lab218TvLivePreviewTest {
                 root = row.findViewHolderForAdapterPosition(0)!!.itemView as androidx.constraintlayout.widget.ConstraintLayout
                 val poster = root.getChildAt(0) as android.widget.ImageView
                 originalWidth = root.width
-                val resolver: (String) -> NativeTrailerSelection.Media? = if (live) NativeTrailer::resolve else { _ ->
+                val resolver: (String) -> NativeTrailerSelection.Media? = if (live) NativeTrailer::resolve else { page ->
                     // Keep the source pending long enough to prove the layout actually expands
                     // before media resolution; then return a local clip or a controlled miss.
                     Thread.sleep(2200)
-                    localClip?.let { NativeTrailerSelection.Media(android.net.Uri.fromFile(it).toString(),
+                    if (audioOnlyFirst && page.endsWith("HOfdboHvshg")) {
+                        NativeTrailerSelection.Media(android.net.Uri.fromFile(requireNotNull(localAudio)).toString(), null)
+                    } else localClip?.let { NativeTrailerSelection.Media(android.net.Uri.fromFile(it).toString(),
                         localAudio?.let { audio -> android.net.Uri.fromFile(audio).toString() }) }
                 }
                 preview = com.streamflixreborn.streamflix.utils.FocusTrailerPreview(
@@ -161,7 +163,9 @@ class Lab218TvLivePreviewTest {
                     featuredBackdrop = backdrop, nativeResolver = resolver)
                 cleanupPreview = preview
                 root.setOnFocusChangeListener { _, focused -> preview.onFocus(focused) }
-                preview.bindCandidates("licensed-sintel-test", true) { listOf("HOfdboHvshg") }
+                preview.bindCandidates("licensed-sintel-test", true) {
+                    if (audioOnlyFirst) listOf("HOfdboHvshg","AAAAAAAAAAA") else listOf("HOfdboHvshg")
+                }
                 assertTrue("Fixture card could not obtain focus", root.requestFocus())
                 preview.onFocus(true)
             }
@@ -176,13 +180,19 @@ class Lab218TvLivePreviewTest {
                 }
                 return
             }
+            if (audioOnlyFirst) awaitState("Audio-only candidate must never become audible", 12000) {
+                val player = field("nativePlayer") as? ExoPlayer
+                val page = field("nativePage") as? String
+                player != null && page?.endsWith("HOfdboHvshg") == true && player.volume == 0f
+            }
             awaitState("No native rendered frame in actual preview; inspect VisionNativePreview logs", 30000) {
                 val exo = field("nativePlayer") as? ExoPlayer
                 val texture = field("nativeTexture") as? android.view.TextureView
                 exo != null && texture?.isAvailable == true && field("nativeStartup") == null &&
                     exo.isPlaying && exo.currentPosition > 0 && field("player") == null &&
                     (!featured || field("backdropBlurred") == true) &&
-                    (live || exo.currentTracks.groups.any { it.type == androidx.media3.common.C.TRACK_TYPE_AUDIO && it.isSelected })
+                    (live || exo.currentTracks.groups.any { it.type == androidx.media3.common.C.TRACK_TYPE_AUDIO && it.isSelected }) &&
+                    (!audioOnlyFirst || ((field("nativePage") as? String)?.endsWith("AAAAAAAAAAA") == true && exo.volume == 1f))
             }
             scenario.onActivity {
                 val next = row.findViewHolderForAdapterPosition(1)!!.itemView

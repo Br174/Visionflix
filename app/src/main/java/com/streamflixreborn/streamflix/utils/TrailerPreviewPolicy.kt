@@ -10,6 +10,9 @@ internal object TrailerPreviewPolicy {
     const val NEXT = "VISION_TRAILER_NEXT"
     const val WIDE = "VISION_TRAILER_WIDE"
     const val POSTER_HEIGHT = "VISION_POSTER_HEIGHT"
+    const val FEATURED_FADE_FRACTION = 0.46f
+    const val MAX_TRAILER_CANDIDATES = 6
+    fun nativeAudioVolume(audioEnabled: Boolean, renderedFrame: Boolean): Float = if (audioEnabled && renderedFrame) 1f else 0f
     fun cardType(base: String, genres: List<String>, genreIds: List<String>, live: Boolean = false): String {
         if (live) return "TV"
         val names = genres.map { it.trim().lowercase(java.util.Locale.ROOT) }
@@ -48,7 +51,7 @@ internal object TrailerPreviewPolicy {
         id.toIntOrNull()?.takeIf { it > 0 && provider?.startsWith("TMDb (", ignoreCase = true) == true }
 
     fun trailerCandidates(ids: List<String>, fallback: String?): List<String> =
-        (ids + listOfNotNull(fallback)).filter { it.matches(Regex("[A-Za-z0-9_-]{11}")) }.distinct().take(3)
+        (ids + listOfNotNull(fallback)).filter { it.matches(Regex("[A-Za-z0-9_-]{11}")) }.distinct().take(MAX_TRAILER_CANDIDATES)
 
     fun videoId(url: String?): String? {
         val uri = runCatching { URI(url ?: return null) }.getOrNull() ?: return null
