@@ -164,7 +164,10 @@ internal class FocusTrailerPreview(
     }
 
     fun onFocus(focused: Boolean) {
-        if (!focused) { stop(true); return }
+        if (!focused) {
+            if (job?.isActive == true || frame != null) android.util.Log.d("VisionNativePreview", "active_focus_lost window=" + root.hasWindowFocus() + " shown=" + root.isShown)
+            stop(true); return
+        }
         if (!enabledOnHome || !prefs.getBoolean(TrailerPreviewPolicy.ENABLED,true) ||
             (featured && featuredCompleted)) return
         if (job?.isActive == true || player != null || frame != null) return
@@ -219,6 +222,7 @@ internal class FocusTrailerPreview(
                 nativePreparation = async { prepareNativeCandidate() }
                 delay((focusDelay - (android.os.SystemClock.elapsedRealtime() - started)).coerceAtLeast(0L))
                 if (!eligible(token) || !prefs.getBoolean("VISION_NATIVE_TRAILER",false)) {
+                    android.util.Log.d("VisionNativePreview", "focus_delay_rejected hasFocus=" + root.hasFocus() + " window=" + root.hasWindowFocus() + " attached=" + root.isAttachedToWindow + " lifecycle=" + owner?.lifecycle?.currentState)
                     nativePreparation?.cancel()
                     return@launch
                 }
@@ -413,10 +417,11 @@ internal class FocusTrailerPreview(
         val available = row.width - row.paddingLeft - row.paddingRight
         val width = TrailerPreviewPolicy.expandedWidth(root.width,gap)
         val height = root.height
-        if (width > available || height < dp(206)) { stop(false); return }
+        android.util.Log.d("VisionNativePreview", "grid_begin left=" + root.left + " top=" + root.top + " w=$width available=$available height=$height rowH=" + row.height)
+        if (width > available || height < dp(206)) { android.util.Log.d("VisionNativePreview", "grid_size_rejected"); stop(false); return }
         val endX = TrailerPreviewPolicy.previewLeft(root.left,root.width,gap,row.paddingLeft,row.width-row.paddingRight)
         val y = root.top
-        if (y < 0 || y + height > row.height) { stop(false); return }
+        if (y < 0 || y + height > row.height) { android.util.Log.d("VisionNativePreview", "grid_y_rejected"); stop(false); return }
         val startX = root.left
         val startWidth = root.width
         val layer = makeFrame()
@@ -430,6 +435,7 @@ internal class FocusTrailerPreview(
         // the middle and last. Mount the frame in the actual view hierarchy.
         val host = row.parent as? ConstraintLayout
         if (host != null && (y < row.paddingTop || y + height > row.height - row.paddingBottom)) {
+            android.util.Log.d("VisionNativePreview", "grid_padding_rejected")
             stop(false); return
         }
         attachedGridHost = host
@@ -481,6 +487,7 @@ internal class FocusTrailerPreview(
                 private var cancelled = false
                 override fun onAnimationCancel(animation: android.animation.Animator) { cancelled = true }
                 override fun onAnimationEnd(animation: android.animation.Animator) {
+                    android.util.Log.d("VisionNativePreview", "grid_anim_end cancelled=$cancelled eligible=" + eligible(token) + " frameW=" + layer.width + " expected=$width")
                     if (!cancelled && eligible(token)) startPlayer(id,token) else if (!cancelled) stop(false)
                 }
             })

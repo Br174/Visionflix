@@ -75,7 +75,7 @@ jobs:
           RABBITSTREAM_SOURCE_API=
           EOF
           NATIVE_TEST_CLASS=com.streamflixreborn.streamflix.trailers.Lab218TvLivePreviewTest
-          RUNTIME_CLASSES="com.streamflixreborn.streamflix.trailers.Lab217TvRuntimeTest,$NATIVE_TEST_CLASS#localNativeHomeRowExpandsThreeCardsAndRestores,$NATIVE_TEST_CLASS#localNativePosterExpandsThreeCardsAndRestores,$NATIVE_TEST_CLASS#localNativeFeaturedRendersAndRestores,$NATIVE_TEST_CLASS#localNativeUnavailableSourceRestoresPosterWithoutFallback,$NATIVE_TEST_CLASS#featuredFadeBlendsBothEdgesWithoutColorBars,$NATIVE_TEST_CLASS#nativePreviewDoesNotRemainFrozenAfterFirstFrame"
+          RUNTIME_CLASSES="com.streamflixreborn.streamflix.trailers.Lab217TvRuntimeTest,$NATIVE_TEST_CLASS#localNativeHomeRowExpandsThreeCardsAndRestores,$NATIVE_TEST_CLASS#localNativePosterExpandsThreeCardsAndRestores,$NATIVE_TEST_CLASS#localNativeFeaturedRendersAndRestores,$NATIVE_TEST_CLASS#localNativeUnavailableSourceRestoresPosterWithoutFallback,$NATIVE_TEST_CLASS#featuredFadeBlendsBothEdgesWithoutColorBars,$NATIVE_TEST_CLASS#nativePreviewDoesNotRemainFrozenAfterFirstFrame,$NATIVE_TEST_CLASS#localNativeVideoUsesAspectPreservingCrop,$NATIVE_TEST_CLASS#nativeFeaturedLayoutRaisesTextAndOverlapsFirstRow"
           set +e
           ./gradlew :app:testDebugUnitTest --tests '*ItalianTrailerPolicyTest' --tests '*TrailerPreviewPolicyTest' --stacktrace
           unit_status=$?
