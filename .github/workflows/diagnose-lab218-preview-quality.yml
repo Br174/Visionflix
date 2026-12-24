@@ -76,6 +76,10 @@ jobs:
           EOF
           NATIVE_TEST_CLASS=com.streamflixreborn.streamflix.trailers.Lab218TvLivePreviewTest
           RUNTIME_CLASSES="com.streamflixreborn.streamflix.trailers.Lab217TvRuntimeTest,$NATIVE_TEST_CLASS#localNativeHomeRowExpandsThreeCardsAndRestores,$NATIVE_TEST_CLASS#localNativePosterExpandsThreeCardsAndRestores,$NATIVE_TEST_CLASS#localNativeFeaturedRendersAndRestores,$NATIVE_TEST_CLASS#localNativeUnavailableSourceRestoresPosterWithoutFallback,$NATIVE_TEST_CLASS#featuredFadeBlendsBothEdgesWithoutColorBars,$NATIVE_TEST_CLASS#nativePreviewDoesNotRemainFrozenAfterFirstFrame,$NATIVE_TEST_CLASS#localNativeVideoUsesAspectPreservingCrop,$NATIVE_TEST_CLASS#nativeFeaturedLayoutRaisesTextAndOverlapsFirstRow"
+          # Preserve the full local fixture trace as it happens, rather than only
+          # the tail after a long suite (the emulator log buffer can rotate).
+          adb logcat -v threadtime -s VisionNativePreview TvCrashDiagnostics > "$RUNNER_TEMP/lab218-quality-stream.log" &
+          LOGCAT_PID=$!
           set +e
           ./gradlew :app:testDebugUnitTest --tests '*ItalianTrailerPolicyTest' --tests '*TrailerPreviewPolicyTest' --stacktrace
           unit_status=$?
@@ -83,7 +87,8 @@ jobs:
           ./gradlew :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class="$RUNTIME_CLASSES" --stacktrace
           runtime_status=$?
           adb logcat -d -s VisionNativePreview TvCrashDiagnostics > "$RUNNER_TEMP/lab218-position.log" || true
-          cat "$RUNNER_TEMP/lab218-position.log" || true
+          kill "$LOGCAT_PID" 2>/dev/null || true
+          cat "$RUNNER_TEMP/lab218-quality-stream.log" || true
           echo "QUALITY_RUNTIME_STATUS=$runtime_status"
           test "$unit_status" -eq 0 && test "$runtime_status" -eq 0
       - name: Preserve local diagnostic reports
@@ -96,5 +101,6 @@ jobs:
             app/build/test-results/testDebugUnitTest
             ${{ runner.temp }}/lab218-emulator.log
             ${{ runner.temp }}/lab218-position.log
+            ${{ runner.temp }}/lab218-quality-stream.log
           if-no-files-found: warn
           retention-days: 7

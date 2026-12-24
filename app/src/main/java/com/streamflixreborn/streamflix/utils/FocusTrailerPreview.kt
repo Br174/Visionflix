@@ -635,9 +635,26 @@ internal class FocusTrailerPreview(
                 val exo = ExoPlayer.Builder(root.context).build()
                 nativePlayer = exo
                 exo.setVideoTextureView(video)
+                fun applyNativeCrop() {
+                    if (nativePlayer !== exo || generation != token) return
+                    val size = exo.videoSize
+                    if (size.width <= 0 || size.height <= 0 || video.width <= 0 || video.height <= 0) return
+                    val sourceAspect = size.width.toFloat() * size.pixelWidthHeightRatio / size.height
+                    val viewportAspect = video.width.toFloat() / video.height
+                    if (!sourceAspect.isFinite() || sourceAspect <= 0f || viewportAspect <= 0f) return
+                    val fill = sourceAspect / viewportAspect
+                    val overscan = 1.03f
+                    val scaleX = maxOf(1f, fill)*overscan
+                    val scaleY = maxOf(1f, 1f/fill)*overscan
+                    video.setTransform(android.graphics.Matrix().apply {
+                        setScale(scaleX,scaleY,video.width/2f,video.height/2f)
+                    })
+                }
+                video.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> applyNativeCrop() }
                 nativeHasRenderedFrame = false
                 exo.volume = 0f
                 val listener = object : Player.Listener {
+                    override fun onVideoSizeChanged(videoSize: androidx.media3.common.VideoSize) { applyNativeCrop() }
                     override fun onPlayerError(error: PlaybackException) {
                         logNativeFailure("playback", error)
                         finishNative(token, exo, failed = true)
@@ -656,6 +673,7 @@ internal class FocusTrailerPreview(
                             nativeStartup?.cancel()
                             nativeStartup = null
                             val rendered = NativeTrailerSafety.recover({ logNativeFailure("first_frame", it) }) {
+                                applyNativeCrop()
                                 placeholder?.let { content.removeView(it) }
                                 placeholder = null
                                 nativeHasRenderedFrame = true
