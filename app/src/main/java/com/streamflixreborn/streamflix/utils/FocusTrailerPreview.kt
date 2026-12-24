@@ -306,7 +306,12 @@ internal class FocusTrailerPreview(
                 canvas.drawRect(l,t,r,bot,paint)
             }
             val l=b.left.toFloat(); val t=b.top.toFloat(); val r=b.right.toFloat(); val bot=b.bottom.toFloat()
-            band(l,t,l+x,bot,l,t,l+x,t)
+            // Both axes end in the exact Home catalog background (#141C25).
+            // Transparencies compound smoothly at the lower-left corner instead
+            // of producing separate opaque rectangles or contrasting trim.
+            val y = b.height() * 0.28f
+            band(l,t,r,bot,l,t,l+x,t)
+            band(l,t,r,bot,l,bot,l,bot-y)
             paint.shader = null
         }
         override fun setAlpha(alpha: Int) { paint.alpha=alpha; invalidateSelf() }
