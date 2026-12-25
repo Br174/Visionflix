@@ -242,10 +242,32 @@ jobs:
             done
           fi
           export RUNTIME_CLASSES RUN_LIVE_NATIVE
+          if [ "$RUN_LIVE_NATIVE" = 0 ]; then
+            # The deterministic suite uses only local synthetic media. Make the
+            # disposable emulator truly offline before installing/starting the
+            # app, so unrelated app startup services cannot open remote dialogs.
+            # The explicitly authorized online-media suite above is unchanged.
+            adb shell settings put global airplane_mode_on 1
+            adb shell am broadcast -a android.intent.action.AIRPLANE_MODE --ez state true
+            adb shell svc wifi disable
+            adb shell svc data disable
+            offline=0
+            for i in $(seq 1 15); do
+              if adb shell dumpsys connectivity | tr -d '\r' | grep -E 'Active default network: (none|null)' >/dev/null; then
+                offline=1
+                break
+              fi
+              sleep 1
+            done
+            adb shell dumpsys connectivity | grep -i 'Active default network' || true
+            test "$offline" -eq 1
+            echo "LOCAL_PREVIEW_EMULATOR_OFFLINE=VERIFIED"
+          fi
           set +e
           ./gradlew :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class="$RUNTIME_CLASSES" --stacktrace
           runtime_status=$?
-          adb logcat -d -s VisionNativePreview TvCrashDiagnostics > "$RUNNER_TEMP/lab218-native-preview.log" || true
+          adb logcat -d -s VisionNativePreview TvCrashDiagnostics WebviewResolver > "$RUNNER_TEMP/lab218-native-preview.log" || true
+          cat "$RUNNER_TEMP/lab218-native-preview.log" || true
           set -e
           # A deliberate owner-authorized private TV device trial is not release acceptance.
           # The evidence classifier refuses every local failure and any unproven online failure.
