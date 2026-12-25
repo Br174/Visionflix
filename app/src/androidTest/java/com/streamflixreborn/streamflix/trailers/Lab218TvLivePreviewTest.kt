@@ -26,6 +26,7 @@ class Lab218TvLivePreviewTest {
             .remove("CURRENT_PROVIDER").commit())
         assertNull("Local preview fixture must not load a remote catalogue",
             com.streamflixreborn.streamflix.utils.UserPreferences.currentProvider)
+        // The signed local-only CI additionally removes external connectivity before launching the app.
         android.util.Log.i("VisionNativePreview", "local_fixture_no_catalogue=true")
     }
     @org.junit.After fun restoreFixturePreferences() {

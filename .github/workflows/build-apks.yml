@@ -247,10 +247,13 @@ jobs:
             # disposable emulator truly offline before installing/starting the
             # app, so unrelated app startup services cannot open remote dialogs.
             # The explicitly authorized online-media suite above is unchanged.
-            adb shell settings put global airplane_mode_on 1
-            adb shell am broadcast -a android.intent.action.AIRPLANE_MODE --ez state true
+            # Use supported shell controls only; Android 9 rejects manually
+            # broadcasting the protected AIRPLANE_MODE action.
             adb shell svc wifi disable
             adb shell svc data disable
+            if adb shell cmd connectivity help 2>&1 | grep -F 'airplane-mode' >/dev/null; then
+              adb shell cmd connectivity airplane-mode enable
+            fi
             offline=0
             for i in $(seq 1 15); do
               if adb shell dumpsys connectivity | tr -d '\r' | grep -E 'Active default network: (none|null)' >/dev/null; then
