@@ -37,7 +37,7 @@ android {
     defaultConfig {
         applicationId appLayout == "tv" ? "com.br174.visionflix.tv" : "com.streamflixreborn.streamflix"
         minSdk 21
-        if (appLayout == "tv") testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
+        testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         targetSdk 35
         versionCode ciVersionCode ?: 161
         versionName ciVersionName ?: "1.7.232"

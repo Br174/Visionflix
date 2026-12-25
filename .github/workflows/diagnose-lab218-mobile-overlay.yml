@@ -1,0 +1,119 @@
+name: Vision LAB218 mobile poster overlay diagnosis
+on:
+  push:
+    branches:
+      - diagnostic/vision-lab218-mobile-overlay-20261226
+    paths:
+      - 'app/src/androidTest/**'
+      - 'app/src/test/**'
+      - 'app/src/main/**'
+      - '.github/workflows/diagnose-lab218-mobile-overlay.yml'
+concurrency:
+  group: vision-lab218-mobile-overlay-diagnostic
+  cancel-in-progress: true
+permissions:
+  contents: read
+  actions: read
+jobs:
+  mobile-poster-overlay:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+      - run: chmod +x ./gradlew
+      - name: Local-only Android 9 mobile trailer overlay regression
+        shell: bash
+        run: |
+          set -euo pipefail
+          # Some hosted runner images do not preinstall FFmpeg. Use the runner's
+          # distribution package only to generate our synthetic fixture.
+          if ! command -v ffmpeg >/dev/null 2>&1; then
+            sudo apt-get update -qq
+            sudo apt-get install -y --no-install-recommends ffmpeg
+          fi
+          command -v ffmpeg
+          test -e /dev/kvm
+          sudo chown "$USER" /dev/kvm
+          export ANDROID_HOME="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          export ANDROID_SDK_ROOT="$ANDROID_HOME"
+          SDKMANAGER="$(find -L "$ANDROID_HOME/cmdline-tools" -type f -path '*/bin/sdkmanager' | sort -V | tail -1)"
+          test -x "$SDKMANAGER"
+          AVDMANAGER="$(dirname "$SDKMANAGER")/avdmanager"
+          test -x "$AVDMANAGER"
+          export PATH="$ANDROID_HOME/platform-tools:$(dirname "$SDKMANAGER"):$PATH"
+          "$SDKMANAGER" --sdk_root="$ANDROID_HOME" "emulator" "system-images;android-28;google_apis;x86_64"
+          export ANDROID_USER_HOME="$RUNNER_TEMP/vision-lab217-user"
+          export ANDROID_AVD_HOME="$RUNNER_TEMP/vision-lab217-avds"
+          mkdir -p "$ANDROID_USER_HOME" "$ANDROID_AVD_HOME"
+          AVD_PATH="$ANDROID_AVD_HOME/vision_lab217.avd"
+          "$AVDMANAGER" create avd --force --name vision_lab217 --path "$AVD_PATH" --package "system-images;android-28;google_apis;x86_64" <<< no
+          test -s "$AVD_PATH/config.ini"
+          # Some cmdline-tools versions write the discovery ini to a different
+          # Android user directory. Pin the emulator's discovery file to the
+          # exact, verified AVD config that avdmanager created above.
+          printf 'avd.ini.encoding=UTF-8\npath=%s\ntarget=android-28\n' "$AVD_PATH" > "$ANDROID_AVD_HOME/vision_lab217.ini"
+          "$ANDROID_HOME/emulator/emulator" -list-avds | grep -Fx vision_lab217
+          adb start-server
+          "$ANDROID_HOME/emulator/emulator" -avd vision_lab217 -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -memory 2048 > "$RUNNER_TEMP/lab217-emulator.log" 2>&1 &
+          EMULATOR_PID=$!
+          trap 'status=$?; if [ "$status" -ne 0 ]; then tail -100 "$RUNNER_TEMP/lab217-emulator.log" || true; fi; adb emu kill || true; kill "$EMULATOR_PID" 2>/dev/null || true' EXIT
+          for i in $(seq 1 80); do
+            kill -0 "$EMULATOR_PID" || { echo "::error::Android emulator exited before ADB"; exit 91; }
+            if adb get-state 2>/dev/null | grep -Fxq device; then break; fi
+            sleep 3
+          done
+          adb get-state | grep -Fx device
+          for i in $(seq 1 90); do
+            if [ "$(adb shell getprop sys.boot_completed | tr -d '\r')" = 1 ]; then break; fi
+            sleep 3
+          done
+          test "$(adb shell getprop sys.boot_completed | tr -d '\r')" = 1
+          test "$(adb shell getprop ro.build.version.sdk | tr -d '\r')" = 28
+          adb shell input keyevent 82
+          cat > local.properties <<'EOF'
+          APP_LAYOUT=mobile
+          TMDB_API_KEY=dummy
+          SUBDL_API_KEY=dummy
+          RABBITSTREAM_SOURCE_API=
+          EOF
+          # Generate only our own synthetic pixels and silence, no remote media.
+          ffmpeg -hide_banner -loglevel error -y -f lavfi -i testsrc2=size=480x270:rate=24 -f lavfi -i anullsrc=r=44100:cl=mono -t 20 -c:v libx264 -pix_fmt yuv420p -profile:v baseline -preset fast -b:v 500k -maxrate 500k -bufsize 1000k -c:a aac -b:a 32k -movflags +faststart app/src/androidTest/assets/lab218-synthetic-long.mp4
+          adb shell svc wifi disable
+          adb shell svc data disable
+          if adb shell cmd connectivity help 2>&1 | grep -F 'airplane-mode' >/dev/null; then
+            adb shell cmd connectivity airplane-mode enable
+          fi
+          offline=0
+          for i in $(seq 1 15); do
+            if adb shell dumpsys connectivity | tr -d '\r' | grep -E 'Active default network: (none|null)' >/dev/null; then
+              offline=1
+              break
+            fi
+            sleep 1
+          done
+          test "$offline" -eq 1
+          echo "LOCAL_PREVIEW_EMULATOR_OFFLINE=VERIFIED"
+          set +e
+          ./gradlew :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.streamflixreborn.streamflix.trailers.Lab218MobilePosterPreviewTest --stacktrace
+          runtime_status=$?
+          adb logcat -d -s VisionNativePreview TvCrashDiagnostics > "$RUNNER_TEMP/lab218-position.log" || true
+          echo "MOBILE_OVERLAY_RUNTIME_STATUS=$runtime_status"
+          exit "$runtime_status"
+      - name: Preserve local diagnostic reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: lab218-mobile-overlay-diagnosis
+          path: |
+            app/build/outputs/androidTest-results/connected
+            app/build/test-results/testDebugUnitTest
+            ${{ runner.temp }}/lab218-emulator.log
+            ${{ runner.temp }}/lab218-position.log
+            ${{ runner.temp }}/lab218-quality-stream.log
+          if-no-files-found: warn
+          retention-days: 7
