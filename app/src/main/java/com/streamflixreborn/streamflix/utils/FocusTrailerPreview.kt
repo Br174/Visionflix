@@ -316,7 +316,7 @@ internal class FocusTrailerPreview(
         private val shade = Color.rgb(20,28,37)
         override fun draw(canvas: android.graphics.Canvas) {
             val b = bounds
-            val x = b.width() * TrailerPreviewPolicy.FEATURED_FADE_FRACTION
+            val x = b.width() * maxOf(TrailerPreviewPolicy.FEATURED_FADE_FRACTION, 0.68f)
             if (x <= 0f || b.height() <= 0) return
             fun band(l: Float,t: Float,r: Float,bot: Float,x0: Float,y0: Float,x1: Float,y1: Float) {
                 paint.shader = android.graphics.LinearGradient(x0,y0,x1,y1,shade,shade and 0x00FFFFFF,android.graphics.Shader.TileMode.CLAMP)
@@ -326,7 +326,7 @@ internal class FocusTrailerPreview(
             // Both axes end in the exact Home catalog background (#141C25).
             // Transparencies compound smoothly at the lower-left corner instead
             // of producing separate opaque rectangles or contrasting trim.
-            val y = b.height() * 0.28f
+            val y = b.height() * 0.42f
             band(l,t,r,bot,l,t,l+x,t)
             band(l,t,r,bot,l,bot,l,bot-y)
             paint.shader = null
@@ -648,7 +648,9 @@ internal class FocusTrailerPreview(
                     val viewportAspect = video.width.toFloat() / video.height
                     if (!sourceAspect.isFinite() || sourceAspect <= 0f || viewportAspect <= 0f) return
                     val fill = sourceAspect / viewportAspect
-                    val overscan = 1.03f
+                    // Expanded format deliberately applies a modest central crop, not stretch.
+                    // The hero always fills its larger backdrop. Encoded bars can vary by clip.
+                    val overscan = if (wide || featured) 1.12f else 1.03f
                     val scaleX = maxOf(1f, fill)*overscan
                     val scaleY = maxOf(1f, 1f/fill)*overscan
                     video.setTransform(android.graphics.Matrix().apply {
@@ -876,6 +878,8 @@ internal class FocusTrailerPreview(
             var lastPosition = exo.currentPosition
             var lastAdvance = android.os.SystemClock.elapsedRealtime()
             var recoveryAttempted = false
+            var bufferStarted = 0L
+            var lastBuffered = exo.bufferedPosition
             while (generation == token && nativePlayer === exo) {
                 delay(500L)
                 if (generation != token || nativePlayer !== exo) break
@@ -884,12 +888,39 @@ internal class FocusTrailerPreview(
                 if (state == Player.STATE_ENDED) break
                 val now = android.os.SystemClock.elapsedRealtime()
                 val position = exo.currentPosition
+                if (state == Player.STATE_BUFFERING && exo.playWhenReady) {
+                    if (bufferStarted == 0L) {
+                        bufferStarted = now
+                        android.util.Log.d("VisionNativePreview", "rebuffer_started buffered_ms=" + exo.totalBufferedDuration)
+                    }
+                    val buffered = exo.bufferedPosition
+                    if (buffered > lastBuffered + 100L) lastAdvance = now
+                    lastBuffered = buffered
+                    // A healthy rebuffer needs data, not a seek that discards it.
+                    // Give loading a bounded chance, then restore the poster rather
+                    // than loop indefinitely or fetch a different source.
+                    if (now - lastAdvance >= 12000L || now - bufferStarted >= 30000L) {
+                        android.util.Log.w("VisionNativePreview", "rebuffer_timeout_restore_artwork")
+                        finishNative(token, exo)
+                        break
+                    }
+                    continue
+                }
+                if (bufferStarted != 0L) {
+                    android.util.Log.i("VisionNativePreview", "rebuffer_elapsed_ms=" + (now - bufferStarted))
+                    bufferStarted = 0L
+                    lastAdvance = now
+                }
+                lastBuffered = exo.bufferedPosition
                 if (!exo.playWhenReady || kotlin.math.abs(position - lastPosition) >= 100L) {
                     lastPosition = position
                     lastAdvance = now
                     continue
                 }
-                if (now - lastAdvance < 8000L) continue
+                // The controlled idle interruption is recoverable immediately;
+                // do not display a frozen image for eight seconds first.
+                val stallLimit = if (state == Player.STATE_IDLE) 1800L else 4000L
+                if (now - lastAdvance < stallLimit) continue
                 if (!recoveryAttempted) {
                     recoveryAttempted = true
                     android.util.Log.w("VisionNativePreview", "post_frame_stall_detected state=$state; bounded same-media recovery")
