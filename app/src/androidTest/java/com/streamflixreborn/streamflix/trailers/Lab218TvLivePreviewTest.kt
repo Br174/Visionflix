@@ -9,13 +9,32 @@ import org.junit.runner.RunWith
 
 @RunWith(AndroidJUnit4::class)
 class Lab218TvLivePreviewTest {
-    private var previousUpdateCheck = true
-    @org.junit.Before fun isolateLocalPlaybackFromUpdateDialogs() {
-        previousUpdateCheck = com.streamflixreborn.streamflix.utils.UserPreferences.updateCheckEnabled
-        com.streamflixreborn.streamflix.utils.UserPreferences.updateCheckEnabled = false
+    private lateinit var fixturePrefs: android.content.SharedPreferences
+    private var previousUpdateCheck: Boolean? = null
+    private var previousProviderName: String? = null
+    @org.junit.Before fun isolateLocalPlaybackFromUnrelatedHomeAndUpdateDialogs() {
+        // Only on the disposable instrumentation device. Do not select or load a
+        // catalogue while exercising synthetic local media in an isolated view.
+        // Restore the exact preferences; no change to production security or focus rules.
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        fixturePrefs = context.getSharedPreferences(
+            context.packageName + ".preferences", android.content.Context.MODE_PRIVATE)
+        previousUpdateCheck = if (fixturePrefs.contains("UPDATE_CHECK_ENABLED"))
+            fixturePrefs.getBoolean("UPDATE_CHECK_ENABLED", true) else null
+        previousProviderName = fixturePrefs.getString("CURRENT_PROVIDER", null)
+        check(fixturePrefs.edit().putBoolean("UPDATE_CHECK_ENABLED", false)
+            .remove("CURRENT_PROVIDER").commit())
+        assertNull("Local preview fixture must not load a remote catalogue",
+            com.streamflixreborn.streamflix.utils.UserPreferences.currentProvider)
     }
-    @org.junit.After fun restoreUpdateCheck() {
-        com.streamflixreborn.streamflix.utils.UserPreferences.updateCheckEnabled = previousUpdateCheck
+    @org.junit.After fun restoreFixturePreferences() {
+        if (!::fixturePrefs.isInitialized) return
+        val edit = fixturePrefs.edit()
+        previousUpdateCheck?.let { edit.putBoolean("UPDATE_CHECK_ENABLED", it) }
+            ?: edit.remove("UPDATE_CHECK_ENABLED")
+        previousProviderName?.let { edit.putString("CURRENT_PROVIDER", it) }
+            ?: edit.remove("CURRENT_PROVIDER")
+        check(edit.commit())
     }
     // Public, CC BY 3.0 official Sintel trailer (© Blender Foundation | www.sintel.org).
     // Only the test fixture selects this source; no change to the production source catalog.
