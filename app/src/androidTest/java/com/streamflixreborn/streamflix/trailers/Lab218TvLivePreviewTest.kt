@@ -9,6 +9,14 @@ import org.junit.runner.RunWith
 
 @RunWith(AndroidJUnit4::class)
 class Lab218TvLivePreviewTest {
+    private var previousUpdateCheck = true
+    @org.junit.Before fun isolateLocalPlaybackFromUpdateDialogs() {
+        previousUpdateCheck = com.streamflixreborn.streamflix.utils.UserPreferences.updateCheckEnabled
+        com.streamflixreborn.streamflix.utils.UserPreferences.updateCheckEnabled = false
+    }
+    @org.junit.After fun restoreUpdateCheck() {
+        com.streamflixreborn.streamflix.utils.UserPreferences.updateCheckEnabled = previousUpdateCheck
+    }
     // Public, CC BY 3.0 official Sintel trailer (© Blender Foundation | www.sintel.org).
     // Only the test fixture selects this source; no change to the production source catalog.
     // These are actual FocusTrailerPreview paths, not replacements with a standalone player.
@@ -43,6 +51,9 @@ class Lab218TvLivePreviewTest {
 
     @Test fun expandedFormatActuallyAddsProportionalCrop() =
         exercisePreview(featured = false, live = false, homeRow = true, checkZoom = true, wideFormat = true)
+
+    @Test fun localNativeBufferInterruptionResumesSamePlayer() =
+        exercisePreview(featured = false, live = false, homeRow = true, throttle = true)
 
     @Test fun nativeFeaturedLayoutRaisesTextAndOverlapsFirstRow() {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
@@ -169,13 +180,13 @@ class Lab218TvLivePreviewTest {
 
     private fun exercisePreview(featured: Boolean, live: Boolean, homeRow: Boolean = false,
                                 unavailable: Boolean = false, audioOnlyFirst: Boolean = false,
-                                homePosition: Int = 0, forceStall: Boolean = false, checkZoom: Boolean = false, wideFormat: Boolean = false) {
+                                homePosition: Int = 0, forceStall: Boolean = false, checkZoom: Boolean = false, wideFormat: Boolean = false, throttle: Boolean = false) {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val policy = com.streamflixreborn.streamflix.utils.TrailerPreviewPolicy
         val scenario = androidx.test.core.app.ActivityScenario.launch(
             com.streamflixreborn.streamflix.activities.main.MainTvActivity::class.java)
         var host: androidx.constraintlayout.widget.ConstraintLayout? = null
-        val localAudio = if (live || unavailable) null else java.io.File.createTempFile(
+        val localAudio = if (live || unavailable || throttle) null else java.io.File.createTempFile(
             "lab218-audio-", ".m4a", instrumentation.targetContext.cacheDir).apply {
             instrumentation.context.assets.open("lab218-synthetic-audio.m4a").use { input ->
                 outputStream().use { input.copyTo(it) }
@@ -185,10 +196,11 @@ class Lab218TvLivePreviewTest {
         var originalWidth = 0
         val localClip = if (live || unavailable) null else java.io.File.createTempFile(
             "lab218-preview-", ".mp4", instrumentation.targetContext.cacheDir).apply {
-            instrumentation.context.assets.open("lab217-synthetic-preview.mp4").use { input ->
+            instrumentation.context.assets.open(if (throttle) "lab218-synthetic-long.mp4" else "lab217-synthetic-preview.mp4").use { input ->
                 outputStream().use { input.copyTo(it) }
             }
         }
+        val localServer = if (throttle) PausedLocalClip(requireNotNull(localClip).readBytes()) else null
         lateinit var row: androidx.recyclerview.widget.RecyclerView
         lateinit var root: androidx.constraintlayout.widget.ConstraintLayout
         lateinit var preview: com.streamflixreborn.streamflix.utils.FocusTrailerPreview
@@ -293,7 +305,7 @@ class Lab218TvLivePreviewTest {
                     Thread.sleep(2200)
                     if (audioOnlyFirst && page.endsWith("HOfdboHvshg")) {
                         NativeTrailerSelection.Media(android.net.Uri.fromFile(requireNotNull(localAudio)).toString(), null)
-                    } else localClip?.let { NativeTrailerSelection.Media(android.net.Uri.fromFile(it).toString(),
+                    } else localClip?.let { NativeTrailerSelection.Media(localServer?.url ?: android.net.Uri.fromFile(it).toString(),
                         localAudio?.let { audio -> android.net.Uri.fromFile(audio).toString() }) }
                 }
                 preview = com.streamflixreborn.streamflix.utils.FocusTrailerPreview(
@@ -375,6 +387,30 @@ class Lab218TvLivePreviewTest {
                     if (wideFormat) assertTrue("Expanded format must increase crop, preserving aspect", minOf(sx, sy) >= 1.10f)
                 }
             }
+            if (throttle) {
+                val server = requireNotNull(localServer)
+                var stalledPosition = 0L
+                var samePlayer: ExoPlayer? = null
+                awaitState("Synthetic network pause did not produce actual rebuffer", 14000) {
+                    val exo = field("nativePlayer") as? ExoPlayer
+                    if (exo != null && exo.playbackState == androidx.media3.common.Player.STATE_BUFFERING &&
+                        exo.currentPosition >= 500L && field("nativeHasRenderedFrame") == true) {
+                        stalledPosition = exo.currentPosition
+                        samePlayer = exo
+                        true
+                    } else false
+                }
+                check(stalledPosition > 0L)
+                android.util.Log.i("VisionNativePreview", "local_rebuffer_at_ms=$stalledPosition")
+                server.resume()
+                awaitState("Same player did not advance after synthetic network resumed", 7000) {
+                    val exo = field("nativePlayer") as? ExoPlayer
+                    exo === samePlayer && exo != null && exo.isPlaying &&
+                        exo.currentPosition > stalledPosition + 500L && field("placeholder") == null
+                }
+                android.util.Log.i("VisionNativePreview", "local_rebuffer_resumed_same_player=true")
+                return
+            }
             if (forceStall) {
                 // Controlled local interruption after actual rendered video. Unlike
                 // lowering speed (which can complete naturally), stop leaves the player
@@ -410,6 +446,7 @@ class Lab218TvLivePreviewTest {
                 host?.let { (it.parent as? android.view.ViewGroup)?.removeView(it) }
             }
             scenario.close()
+            localServer?.close()
             localClip?.delete()
             localAudio?.delete()
             val edit = prefs.edit()
@@ -423,4 +460,52 @@ class Lab218TvLivePreviewTest {
             edit.commit()
         }
     }
+    /** Loopback-only synthetic media fixture. Initial burst permits playback;
+     * withholding the remaining bytes simulates a temporary transport pause. */
+    private class PausedLocalClip(private val bytes: ByteArray) : java.io.Closeable {
+        private val sock = java.net.ServerSocket(0, 2, java.net.InetAddress.getByName("127.0.0.1"))
+        private val gate = java.util.concurrent.CountDownLatch(1)
+        val url = "http://127.0.0.1:" + sock.localPort + "/synthetic.mp4"
+        private val worker = kotlin.concurrent.thread(isDaemon = true, name = "vision-local-clip") {
+            while (!sock.isClosed) {
+                try {
+                    sock.accept().use { client ->
+                        client.soTimeout = 5000
+                        val reader = client.getInputStream().bufferedReader(Charsets.US_ASCII)
+                        if (reader.readLine() == null) return@use
+                        var offset = 0
+                        var ranged = false
+                        while (true) {
+                            val line = reader.readLine() ?: break
+                            if (line.isEmpty()) break
+                            if (line.startsWith("Range: bytes=", ignoreCase = true)) {
+                                ranged = true
+                                offset = line.substringAfter("=").substringBefore("-").toIntOrNull() ?: 0
+                            }
+                        }
+                        val out = client.getOutputStream()
+                        if (offset !in bytes.indices) {
+                            out.write(("HTTP/1.1 416 Range Not Satisfiable\r\nConnection: close\r\nContent-Range: bytes */" + bytes.size + "\r\n\r\n").toByteArray())
+                            return@use
+                        }
+                        val status = if (ranged) "206 Partial Content" else "200 OK"
+                        val range = if (ranged) "Content-Range: bytes $offset-" + bytes.lastIndex + "/" + bytes.size + "\r\n" else ""
+                        out.write(("HTTP/1.1 $status\r\nContent-Type: video/mp4\r\nAccept-Ranges: bytes\r\n" +
+                            "Content-Length: " + (bytes.size - offset) + "\r\n" + range + "Connection: close\r\n\r\n").toByteArray())
+                        val split = bytes.size * 3 / 10
+                        val firstEnd = maxOf(offset, split)
+                        if (firstEnd > offset) out.write(bytes, offset, firstEnd - offset)
+                        out.flush()
+                        if (gate.await(25, java.util.concurrent.TimeUnit.SECONDS)) {
+                            out.write(bytes, firstEnd, bytes.size - firstEnd)
+                            out.flush()
+                        }
+                    }
+                } catch (_: java.io.IOException) { if (sock.isClosed) break }
+            }
+        }
+        fun resume() { gate.countDown() }
+        override fun close() { gate.countDown(); sock.close(); worker.join(1000) }
+    }
+
 }
