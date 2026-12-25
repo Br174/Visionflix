@@ -24,6 +24,14 @@ case "$branch" in
     test "$GITHUB_SHA" = "cc600bcf9d1e6bee69a6a19c08e57f24ec0f0ac6"
     test "$run_id" = "51524878899"
     expected_label="Vision Evolution";;
+  distribution/vision-evolution-lab218-tv-owner-688-20261226)
+    grep -Fxq 'OWNER_FIXED_TV_TEST_ONLY=true' .motorlab/LAB218_FIXED_OWNER_688.txt
+    grep -Fxq 'SOURCE_APP_HEAD=e5baeb3be459e72957b1a560a803f5b474f43c49' .motorlab/LAB218_FIXED_OWNER_688.txt
+    grep -Fxq 'ORIGINAL_RUN=51796217915' .motorlab/LAB218_FIXED_OWNER_688.txt
+    grep -Fxq 'VERSION_CODE=688' .motorlab/LAB218_FIXED_OWNER_688.txt
+    test "$GITHUB_SHA" = "e5baeb3be459e72957b1a560a803f5b474f43c49"
+    test "$run_id" = "51796217915"
+    expected_label="Vision Evolution";;
   *) exit 71;;
 esac
 grep -Fxq "AUTO_UPDATE_FIXED_LAB_URL=true" .motorlab/LAB_FIXED_DOWNLOADER_POLICY_V1.txt
@@ -41,6 +49,9 @@ code="$(grep -oE "versionCode='[0-9]+'" "$dir/apk-info.txt" | sed -n '1p' | cut 
 [[ "$code" =~ ^[0-9]+$ ]] || { echo "::error::Invalid TV versionCode"; exit 73; }
 expected="$(sha256sum "$dir/$asset" | awk '{print $1}')"
 if [[ "$branch" == "distribution/vision-evolution-lab218-tv-owner-684-20261224" ]]; then test "$code" = 684; fi
+if [[ "$branch" == "distribution/vision-evolution-lab218-tv-owner-688-20261226" ]]; then test "$code" = 688; test "$expected" = "66a254295d005b6e8099df6bc7029621f96e00391dc738a77ddc22e8647c05cf"; fi
+source_branch="lab/vision-evolution-lab218-preview-quality-20261224"
+if [[ "$branch" == "distribution/vision-evolution-lab218-tv-owner-688-20261226" ]]; then source_branch="lab/vision-evolution-lab218-owner-carousel-20261225"; fi
 immutable="visionflix-lab-ci-$run_id"
 body="$(gh release view "$immutable" -R "$repo" --json body,isDraft,isPrerelease --jq '. | select(.isDraft == false and .isPrerelease == true) | .body')"
 grep -Fq "Source commit: $GITHUB_SHA." <<< "$body" || { echo "::error::Source prerelease provenance mismatch"; exit 74; }
@@ -52,7 +63,7 @@ cat > "$notes" <<EOF
 Verlezza Vision TV LAB channel. TEST ONLY, not MADRE or production.
 VERSION_CODE=$code
 VERIFIED_TV_SHA256=$expected
-SOURCE_BRANCH=lab/vision-evolution-lab218-preview-quality-20261224
+SOURCE_BRANCH=$source_branch
 SOURCE_COMMIT=$GITHUB_SHA
 VERIFIED_RUN=https://github.com/$repo/actions/runs/$run_id
 IMMUTABLE_SOURCE=https://github.com/$repo/releases/tag/$immutable

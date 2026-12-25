@@ -1,0 +1,171 @@
+name: Deliver verified LAB218 build688 TV on owner fixed code
+on:
+  push:
+    branches:
+      - distribution/vision-evolution-lab218-tv-owner-688-20261226
+    paths:
+      - .github/workflows/publish-tv-lab218-owner-688.yml
+permissions:
+  contents: write
+  actions: read
+concurrency:
+  group: visionflix-lab-fixed-downloader-channel
+  cancel-in-progress: false
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    if: github.repository == 'Br174/Visionflix' && github.ref == 'refs/heads/distribution/vision-evolution-lab218-tv-owner-688-20261226'
+    env:
+      GH_TOKEN: ${{ github.token }}
+      ORIGINAL_SHA: e5baeb3be459e72957b1a560a803f5b474f43c49
+      ORIGINAL_RUN: '51796217915'
+      ORIGINAL_BRANCH: lab/vision-evolution-lab218-owner-carousel-20261225
+      BUNDLE_ID: '17852603684'
+      BUNDLE_SHA: 67a16e5d72bc1e28d499339189d9bbd0497c257a05552ea58fcb15010d974d21
+      RUNTIME_ID: '17852699898'
+      RUNTIME_SHA: dbf5b2d06acaaac27e3de80a5c2ed773bcaa70087dda516153add7342da528c3
+      SCUDO_ID: '17853163045'
+      SCUDO_SHA: 8772d8c9e8d0615d9cc6b870204c093cf2763d223a65b56d5e7f1b534d0c6f2d
+      SIGNER_SHA: ae10b6198ccb567386af37ad8b92d9ad40aa5bada469b8528811d447fc9612f6
+      OLD_TV_SHA: 7142dc84300908330a43d541685620526175c8e6eb55f74eed1f99a4cee76518
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify owner scope and successful exact original CI
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo "SOURCE_DIR=$RUNNER_TEMP/lab-owner-input" >> "$GITHUB_ENV"
+          bash -n .github/scripts/publish-fixed-lab-downloader.sh
+          grep -Fxq 'OWNER_FIXED_TV_TEST_ONLY=true' .motorlab/LAB218_FIXED_OWNER_688.txt
+          grep -Fxq "SOURCE_APP_HEAD=$ORIGINAL_SHA" .motorlab/LAB218_FIXED_OWNER_688.txt
+          grep -Fxq "ORIGINAL_RUN=$ORIGINAL_RUN" .motorlab/LAB218_FIXED_OWNER_688.txt
+          grep -Fxq 'VERSION_CODE=688' .motorlab/LAB218_FIXED_OWNER_688.txt
+          grep -Fxq 'PREFERRED_USER_CODE=6920196' .motorlab/LAB_FIXED_DOWNLOADER_POLICY_V1.txt
+          grep -Fxq 'PROMOTE_MAIN_MADRE_PRODUCTION=false' .motorlab/LAB_FIXED_DOWNLOADER_POLICY_V1.txt
+          actual="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$ORIGINAL_RUN" --jq '.head_sha + " " + .head_branch + " " + (.conclusion // "")')"
+          test "$actual" = "$ORIGINAL_SHA $ORIGINAL_BRANCH success"
+          for entry in "$BUNDLE_ID:$BUNDLE_SHA" "$RUNTIME_ID:$RUNTIME_SHA" "$SCUDO_ID:$SCUDO_SHA"; do
+            aid="${entry%%:*}"; digest="${entry#*:}"
+            actual="$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$aid" --jq '.workflow_run.head_sha + " " + (.workflow_run.id|tostring) + " " + .digest + " " + (.expired|tostring)')"
+            test "$actual" = "$ORIGINAL_SHA $ORIGINAL_RUN sha256:$digest false"
+          done
+      - name: Download exact signed bundle and verify actual APK and test evidence
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$SOURCE_DIR" "$RUNNER_TEMP/owner-evidence"
+          for entry in "$BUNDLE_ID:$BUNDLE_SHA:bundle" "$RUNTIME_ID:$RUNTIME_SHA:runtime" "$SCUDO_ID:$SCUDO_SHA:scudo"; do
+            IFS=: read -r aid digest name <<< "$entry"
+            gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$aid/zip" > "$RUNNER_TEMP/owner-evidence/$name.zip"
+            echo "$digest  $RUNNER_TEMP/owner-evidence/$name.zip" | sha256sum -c -
+          done
+          unzip -q "$RUNNER_TEMP/owner-evidence/bundle.zip" -d "$SOURCE_DIR"
+          (cd "$SOURCE_DIR" && sha256sum -c LAB-APK-SHA256SUMS.txt)
+          grep -Fxq permanent-v1 "$SOURCE_DIR/signing-mode.txt"
+          python3 - "$RUNNER_TEMP/owner-evidence/runtime.zip" "$RUNNER_TEMP/owner-evidence/scudo.zip" <<'PY'
+          import sys,zipfile,json,xml.etree.ElementTree as ET
+          with zipfile.ZipFile(sys.argv[1]) as z:
+              results = [n for n in z.namelist() if n.endswith('lab218-device-trial-evidence.json')]
+              assert len(results)==1,results
+              e=json.loads(z.read(results[0]))
+              assert e['result']=='LOCAL_PASS' and e['trial_only'] is False
+              assert len(e['groups']['baseline'])==4 and all(e['groups']['baseline'].values())
+              assert len(e['groups']['local'])==4 and all(e['groups']['local'].values())
+              assert not e['groups']['live']
+          with zipfile.ZipFile(sys.argv[2]) as z:
+              results = [n for n in z.namelist() if n.endswith('ItalianTrailerPolicyTest.xml')]
+              assert len(results)==1
+              x=ET.fromstring(z.read(results[0]))
+              assert x.attrib['tests']=='12' and all(x.attrib.get(k)=='0' for k in ('failures','errors','skipped'))
+          PY
+          apksigner="$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort -V | tail -1)"
+          aapt="$(find "$ANDROID_HOME/build-tools" -type f -name aapt | sort -V | tail -1)"
+          test -x "$apksigner" && test -x "$aapt"
+          "$apksigner" verify --print-certs "$SOURCE_DIR/Verlezza-Vision-TV.apk" > "$SOURCE_DIR/signature-info.txt"
+          grep -Fq "$SIGNER_SHA" "$SOURCE_DIR/signature-info.txt"
+          "$aapt" dump badging "$SOURCE_DIR/Verlezza-Vision-TV.apk" > "$SOURCE_DIR/apk-info.txt"
+          grep -Fq "package: name='com.br174.visionflix.tv.debug' versionCode='688' versionName='1.7.759'" "$SOURCE_DIR/apk-info.txt"
+          grep -Fq "application-label:'Vision Evolution'" "$SOURCE_DIR/apk-info.txt"
+          test "$(sha256sum "$SOURCE_DIR/Verlezza-Vision-TV.apk" | awk '{print $1}')" = "66a254295d005b6e8099df6bc7029621f96e00391dc738a77ddc22e8647c05cf"
+          echo "TV_SHA=$(sha256sum "$SOURCE_DIR/Verlezza-Vision-TV.apk" | awk '{print $1}')" >> "$GITHUB_ENV"
+      - name: Verify the additional local diagnostic run and its exact tested app blobs
+        shell: bash
+        run: |
+          set -euo pipefail
+          diag_run=51781677006
+          diag_head=53b52991d096a9ed98d455f246b1def16c900cf7
+          diag_id=17847463148
+          diag_digest=51d462714b776ff7e42d0da1549b799a029d0baac758812e3d2b09aa08d4e36c
+          actual="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$diag_run" --jq '.head_sha + " " + (.conclusion // "")')"
+          test "$actual" = "$diag_head success"
+          actual="$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$diag_id" --jq '.workflow_run.head_sha + " " + (.workflow_run.id|tostring) + " " + .digest + " " + (.expired|tostring)')"
+          test "$actual" = "$diag_head $diag_run sha256:$diag_digest false"
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$diag_id/zip" > "$RUNNER_TEMP/owner-evidence/diagnostic.zip"
+          echo "$diag_digest  $RUNNER_TEMP/owner-evidence/diagnostic.zip" | sha256sum -c -
+          for path in \
+            app/src/main/java/com/streamflixreborn/streamflix/adapters/viewholders/CategoryViewHolder.kt \
+            app/src/main/java/com/streamflixreborn/streamflix/utils/FocusTrailerPreview.kt \
+            app/src/main/java/com/streamflixreborn/streamflix/utils/ItalianTrailerPolicy.kt \
+            app/src/main/java/com/streamflixreborn/streamflix/utils/TmdbUtils.kt; do
+            d="$(gh api "repos/$GITHUB_REPOSITORY/contents/$path?ref=$diag_head" --jq .sha)"
+            v="$(gh api "repos/$GITHUB_REPOSITORY/contents/$path?ref=$ORIGINAL_SHA" --jq .sha)"
+            test "$d" = "$v"
+          done
+          echo "DIAGNOSTIC_34_CHECKS_EXACT_APP_BLOBS=VERIFIED"
+      - name: Save immutable verified TV owner trial source
+        shell: bash
+        run: |
+          set -euo pipefail
+          immutable="visionflix-lab-ci-$ORIGINAL_RUN"
+          if ! gh release view "$immutable" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            cat > "$RUNNER_TEMP/owner-test-notes.txt" <<EOF
+          Vision Evolution 1.7.759, TV build 688. OWNER AUTHORIZED LAB TV TEST ONLY.
+          Source commit: $ORIGINAL_SHA.
+          Original build: https://github.com/$GITHUB_REPOSITORY/actions/runs/$ORIGINAL_RUN.
+          SHA-256: $TV_SHA.
+          Scudo360 and eight standard local runtime tests passed. Additional exact tested application blobs: 19 JVM + 15 Android9 local quality checks; real TV acceptance pending.
+          Physical TV acceptance pending. No new numeric code, no MADRE or production.
+          EOF
+            gh release create "$immutable" "$SOURCE_DIR/Verlezza-Vision-TV.apk" -R "$GITHUB_REPOSITORY" --target "$ORIGINAL_SHA" --prerelease --latest=false --title 'Vision Evolution LAB218 TV owner trial 688' --notes-file "$RUNNER_TEMP/owner-test-notes.txt"
+          fi
+          info="$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$immutable")"
+          jq -e --arg sha "sha256:$TV_SHA" --arg s "$ORIGINAL_SHA" '.draft == false and .prerelease == true and (.body | contains($s)) and any(.assets[]; .name == "Verlezza-Vision-TV.apk" and .digest == $sha)' <<< "$info"
+      - name: Verify old 684 and promote exact TV using existing rollback publisher
+        shell: bash
+        run: |
+          set -euo pipefail
+          previous="$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/visionflix-lab-current")"
+          jq -e --arg old "sha256:$OLD_TV_SHA" '(.body | contains("VERSION_CODE=684")) and any(.assets[]; .name=="Verlezza-Vision-TV.apk" and .digest==$old)' <<< "$previous"
+          env GITHUB_SHA="$ORIGINAL_SHA" GITHUB_RUN_ID="$ORIGINAL_RUN" bash .github/scripts/publish-fixed-lab-downloader.sh
+          result="$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/visionflix-lab-current")"
+          jq -e --arg new "sha256:$TV_SHA" --arg old "sha256:$OLD_TV_SHA" '(.body | contains("VERSION_CODE=688")) and any(.assets[]; .name=="Verlezza-Vision-TV.apk" and .digest==$new) and any(.assets[]; .name=="Verlezza-Vision-TV-PREV-684-51796217915.apk" and .digest==$old)' <<< "$result"
+      - name: Verify Downloader 6920196 against exact owner TV trial APK
+        shell: bash
+        run: |
+          set -euo pipefail
+          target="https://github.com/$GITHUB_REPOSITORY/releases/download/visionflix-lab-current/Verlezza-Vision-TV.apk"
+          downloaded="$RUNNER_TEMP/downloader-6920196.response"
+          curl --fail --location --retry 2 --max-time 120 --silent --show-error https://go.aftvnews.com/6920196 -o "$downloaded"
+          if [[ "$(sha256sum "$downloaded" | awk '{print $1}')" != "$TV_SHA" ]]; then
+            python3 - "$downloaded" "$target" <<'PY'
+          from html.parser import HTMLParser
+          from pathlib import Path
+          import sys
+          class Links(HTMLParser):
+              def __init__(self):
+                  super().__init__()
+                  self.hrefs = []
+              def handle_starttag(self, tag, attrs):
+                  if tag == 'a': self.hrefs.extend(v for k,v in attrs if k == 'href')
+          p=Links()
+          raw=Path(sys.argv[1]).read_text(encoding="utf-8")
+          p.feed(raw)
+          if sys.argv[2] not in p.hrefs or "Redirect" not in raw or "6920196" not in raw:
+              raise SystemExit("AFTVnews does not advertise the approved exact destination")
+          print("AFTVnews HTML link verified: " + sys.argv[2])
+          PY
+            curl --fail --location --retry 2 --max-time 120 --silent --show-error "$target" -o "$downloaded"
+          fi
+          test "$(sha256sum "$downloaded" | awk '{print $1}')" = "$TV_SHA"
+          echo "DOWNLOADER_6920196=VERIFIED build688 sha256=$TV_SHA LIVE_PLAYBACK_ACCEPTANCE=PENDING_DEVICE" | tee -a "$GITHUB_STEP_SUMMARY"
