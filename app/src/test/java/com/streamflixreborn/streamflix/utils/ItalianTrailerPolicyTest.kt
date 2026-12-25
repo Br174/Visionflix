@@ -94,6 +94,21 @@ class ItalianTrailerPolicyTest {
         assertEquals("https://www.youtube.com/watch?v=Italian1234", ItalianTrailerPolicy.select(listOf(sub, archive)))
     }
 
+    @Test fun variedItalianAudioMarkersAreRankedAboveEnglishButNotSubtitles() {
+        val english = video("English1234", "en")
+        for (marker in listOf("Trailer ITA ufficiale", "Trailer - versione italiana",
+            "Trailer in lingua italiana", "Italian trailer", "Trailer doppiato in italiano")) {
+            val italian = video("Italian1234", null).copy(name=marker)
+            assertTrue(marker, ItalianTrailerPolicy.isItalian(italian))
+            assertEquals(marker, "https://www.youtube.com/watch?v=Italian1234",
+                ItalianTrailerPolicy.select(listOf(english, italian)))
+        }
+        for (marker in listOf("Trailer originale con sottotitoli italiani", "Trailer ENG SUB ITA",
+            "Trailer with Italian subtitles", "Trailer [Italian CC]")) {
+            assertFalse(marker, ItalianTrailerPolicy.isItalian(video("Subtitle123", "it").copy(name=marker)))
+        }
+    }
+
     @Test fun boundedPreviewReservesOneOtherLanguageAfterEnglishCandidates() {
         val italian = video("Italian1234", "it")
         val english = (1..6).map { video("English000$it", "en") }

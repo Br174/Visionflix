@@ -41,6 +41,9 @@ class Lab218TvLivePreviewTest {
     @Test fun localNativeVideoUsesAspectPreservingCrop() =
         exercisePreview(featured = false, live = false, homeRow = true, checkZoom = true)
 
+    @Test fun expandedFormatActuallyAddsProportionalCrop() =
+        exercisePreview(featured = false, live = false, homeRow = true, checkZoom = true, wideFormat = true)
+
     @Test fun nativeFeaturedLayoutRaisesTextAndOverlapsFirstRow() {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val scenario = androidx.test.core.app.ActivityScenario.launch(
@@ -166,7 +169,7 @@ class Lab218TvLivePreviewTest {
 
     private fun exercisePreview(featured: Boolean, live: Boolean, homeRow: Boolean = false,
                                 unavailable: Boolean = false, audioOnlyFirst: Boolean = false,
-                                homePosition: Int = 0, forceStall: Boolean = false, checkZoom: Boolean = false) {
+                                homePosition: Int = 0, forceStall: Boolean = false, checkZoom: Boolean = false, wideFormat: Boolean = false) {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val policy = com.streamflixreborn.streamflix.utils.TrailerPreviewPolicy
         val scenario = androidx.test.core.app.ActivityScenario.launch(
@@ -191,7 +194,7 @@ class Lab218TvLivePreviewTest {
         lateinit var preview: com.streamflixreborn.streamflix.utils.FocusTrailerPreview
         var cleanupPreview: com.streamflixreborn.streamflix.utils.FocusTrailerPreview? = null
         val prefs = androidx.preference.PreferenceManager.getDefaultSharedPreferences(instrumentation.targetContext)
-        val keys = listOf(policy.ENABLED, policy.DELAY, policy.AUDIO, "VISION_NATIVE_TRAILER")
+        val keys = listOf(policy.ENABLED, policy.DELAY, policy.AUDIO, policy.WIDE, "VISION_NATIVE_TRAILER")
         val previous = prefs.all.filterKeys { it in keys }
         fun awaitState(message: String, timeout: Long, predicate: () -> Boolean) {
             val end = android.os.SystemClock.elapsedRealtime() + timeout
@@ -207,7 +210,7 @@ class Lab218TvLivePreviewTest {
             preview.javaClass.getDeclaredField(name).apply { isAccessible = true }.get(preview)
         try {
             prefs.edit().putBoolean(policy.ENABLED, true).putInt(policy.DELAY, 1000)
-                .putBoolean(policy.AUDIO, audioOnlyFirst).putBoolean("VISION_NATIVE_TRAILER", true).commit()
+                .putBoolean(policy.AUDIO, audioOnlyFirst).putBoolean(policy.WIDE, wideFormat).putBoolean("VISION_NATIVE_TRAILER", true).commit()
             // MainTvActivity requests landscape; wait for its recreated window before installing
             // the fixture, otherwise the test may keep a detached row from the first Activity.
             val stableEnd = android.os.SystemClock.elapsedRealtime() + 15000
@@ -369,6 +372,7 @@ class Lab218TvLivePreviewTest {
                     val displayedAspect = texture.width.toFloat() / texture.height * sx / sy
                     assertEquals("Crop must preserve source proportions", sourceAspect, displayedAspect, 0.06f)
                     assertTrue("Crop should cover viewport with slight overscan", sx >= 1.01f && sy >= 1.01f)
+                    if (wideFormat) assertTrue("Expanded format must increase crop, preserving aspect", minOf(sx, sy) >= 1.10f)
                 }
             }
             if (forceStall) {
@@ -385,7 +389,7 @@ class Lab218TvLivePreviewTest {
                     assertTrue("Fixture must keep intent to play", exo.playWhenReady)
                     assertTrue("Interrupted preview should still be displayed", preview.isShowing)
                 }
-                awaitState("Interrupted preview neither recovered nor restored artwork", 23000) {
+                awaitState("Interrupted preview remained frozen for over five seconds", 5500) {
                     val exo = field("nativePlayer") as? ExoPlayer
                     (exo != null && exo.isPlaying && exo.currentPosition > interruptedPosition + 100L) ||
                         (!preview.isShowing && exo == null && field("placeholder") == null && root.width == originalWidth)
