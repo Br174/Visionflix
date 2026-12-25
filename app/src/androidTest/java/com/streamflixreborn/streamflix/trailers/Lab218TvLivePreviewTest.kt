@@ -87,6 +87,61 @@ class Lab218TvLivePreviewTest {
         }
     }
 
+    @Test fun ownerCarouselLongTitleAndDescriptionNeverCoverFirstShelf() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val scenario = androidx.test.core.app.ActivityScenario.launch(
+            com.streamflixreborn.streamflix.activities.main.MainTvActivity::class.java)
+        val prefs = androidx.preference.PreferenceManager.getDefaultSharedPreferences(instrumentation.targetContext)
+        val previous = prefs.getBoolean("VISION_NATIVE_TRAILER",false)
+        try {
+            prefs.edit().putBoolean("VISION_NATIVE_TRAILER",true).commit()
+            scenario.onActivity { activity ->
+                val density = activity.resources.displayMetrics.density
+                fun dp(n:Int) = (n*density).toInt()
+                val parent = android.widget.FrameLayout(activity)
+                val b = com.streamflixreborn.streamflix.databinding.ContentCategorySwiperTvBinding.inflate(activity.layoutInflater, parent, false)
+                b.root.layoutParams = androidx.recyclerview.widget.RecyclerView.LayoutParams(-1,-2)
+                b.tvCategoryTitle.text = ""
+                b.tvSwiperTitle.text = "Avventura: il mistero dell'ultimo orizzonte"
+                b.tvSwiperQuality.text = "Film"
+                b.tvSwiperReleased.text = "2026"
+                b.tvSwiperRating.text = "7.6"
+                val description = "Gli esploratori attraversano una città sospesa tra luce e oscurità, incontrano nuovi amici e affrontano una minaccia che mette in pericolo la loro casa. Una lunga avventura porterà tutti i protagonisti a scoprire che cosa si cela oltre l'ultimo orizzonte, in un mondo che nessuno ha mai visto prima."
+                b.tvSwiperOverview.text = description
+                b.llDotsIndicator.addView(android.view.View(activity), android.widget.LinearLayout.LayoutParams(dp(8),dp(8)))
+                val holder = com.streamflixreborn.streamflix.adapters.viewholders.CategoryViewHolder(b)
+                val method = holder.javaClass.getDeclaredMethod("layoutNativeFeatured", b.javaClass).apply { isAccessible = true }
+                val next = com.streamflixreborn.streamflix.databinding.ItemCategoryTvBinding.inflate(activity.layoutInflater, parent, false)
+                next.tvCategoryTitle.text = "Continua a guardare"
+                val errors = mutableListOf<String>()
+                for (widthDp in listOf(960, 720)) {
+                    val width = android.view.View.MeasureSpec.makeMeasureSpec(dp(widthDp),android.view.View.MeasureSpec.EXACTLY)
+                    val height = android.view.View.MeasureSpec.makeMeasureSpec(dp(720),android.view.View.MeasureSpec.AT_MOST)
+                    fun layout(v:android.view.View) { v.measure(width,height);v.layout(0,0,v.measuredWidth,v.measuredHeight) }
+                    method.invoke(holder,b);layout(b.root);layout(next.root)
+                    val rowMargin = (b.root.layoutParams as androidx.recyclerview.widget.RecyclerView.LayoutParams).bottomMargin
+                    val gap = activity.resources.getDimension(com.streamflixreborn.streamflix.R.dimen.home_spacing).toInt()*2
+                    val shelfTitleTop = b.root.height + rowMargin + gap + next.tvCategoryTitle.top
+                    val shelfPostersTop = b.root.height + rowMargin + gap + next.hgvCategory.top
+                    val controlsBottom = maxOf(b.btnSwiperWatchNow.bottom,b.pbSwiperProgress.bottom,b.llDotsIndicator.bottom)
+                    val overviewLayout = b.tvSwiperOverview.layout
+                    val ellipsis = if (overviewLayout == null) -1 else (0 until overviewLayout.lineCount).sumOf { overviewLayout.getEllipsisCount(it) }
+                    val complete = overviewLayout != null && overviewLayout.lineCount > 0 && overviewLayout.getLineEnd(overviewLayout.lineCount-1) >= description.length && ellipsis == 0
+                    android.util.Log.i("VisionNativePreview","owner_carousel width=$widthDp titleX=${b.tvSwiperTitle.left} controlsBottom=$controlsBottom shelfTitleTop=$shelfTitleTop shelfPostersTop=$shelfPostersTop artTop=${b.ivSwiperFeatureArt.top} artBottom=${b.ivSwiperFeatureArt.bottom} ellipsis=$ellipsis complete=$complete")
+                    if (controlsBottom+dp(8)>shelfTitleTop) errors.add("$widthDp: controls overlap shelf title")
+                    if (b.tvSwiperTitle.left>dp(28) || b.tvSwiperOverview.left>dp(28)) errors.add("$widthDp: excessive sidebar gap")
+                    if (!complete) errors.add("$widthDp: description truncated")
+                    if (b.ivSwiperFeatureArt.top!=0 || b.ivSwiperFeatureArt.right!=b.root.width) errors.add("$widthDp: art does not reach top/right edge")
+                    if (b.ivSwiperFeatureArt.bottom<shelfPostersTop+dp(4)) errors.add("$widthDp: art does not extend behind posters")
+                }
+                assertTrue(errors.joinToString("; "), errors.isEmpty())
+            }
+        } finally {
+            prefs.edit().putBoolean("VISION_NATIVE_TRAILER",previous).commit()
+            scenario.close()
+        }
+    }
+
     @Test fun featuredFadeBlendsBothEdgesWithoutColorBars() {
         val width = 400
         val height = 220
