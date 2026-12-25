@@ -53,6 +53,7 @@ class CategoryViewHolder(
     private lateinit var category: Category
     private var featuredPreview: com.streamflixreborn.streamflix.utils.FocusTrailerPreview? = null
     private var featuredArtKey: String? = null
+    private val baselineOverviewTextPx = (_binding as? ContentCategorySwiperTvBinding)?.tvSwiperOverview?.textSize
 
     val childRecyclerView: RecyclerView?
         get() = when (_binding) {
@@ -160,8 +161,9 @@ class CategoryViewHolder(
     }
 
     private fun layoutNativeShelf(binding: ItemCategoryTvBinding) {
-        val native = androidx.preference.PreferenceManager.getDefaultSharedPreferences(context)
-            .getBoolean("VISION_NATIVE_TRAILER",false)
+        val native = context.toActivity()?.getCurrentFragment() is HomeTvFragment &&
+            androidx.preference.PreferenceManager.getDefaultSharedPreferences(context)
+                .getBoolean("VISION_NATIVE_TRAILER",false)
         val density = context.resources.displayMetrics.density
         fun dp(n:Int) = (n*density).toInt()
         val p = binding.tvCategoryTitle.layoutParams as androidx.constraintlayout.widget.ConstraintLayout.LayoutParams
@@ -311,7 +313,7 @@ class CategoryViewHolder(
             } else {
                 setLines(5)
                 ellipsize = android.text.TextUtils.TruncateAt.END
-                setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 14f)
+                baselineOverviewTextPx?.let { setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, it) }
             }
         }
         val guide = binding.root.findViewById<androidx.constraintlayout.widget.Guideline>(R.id.guideline_backdrop)

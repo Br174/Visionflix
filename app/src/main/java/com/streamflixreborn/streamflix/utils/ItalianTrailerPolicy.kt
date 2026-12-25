@@ -11,12 +11,15 @@ internal object ItalianTrailerPolicy {
     fun isItalian(video: TMDb3.Video): Boolean {
         val name = video.name.orEmpty().lowercase(java.util.Locale.ITALIAN)
             .replace(Regex("[^\\p{L}\\p{N}]+"), " ").trim()
-        if (name.contains("sottotitol") || name.contains("sub ita") || name.contains("sub it") ||
-            name.contains("subtitles italian")) return false
+        // Explicit subtitle/CC labels are never evidence of Italian audio, even
+        // if the locale returned by the catalog is Italian.
+        if (name.contains("sottotitol") ||
+            Regex("\\b(?:sub|subs|subtitle|subtitles|subtitled|cc)\\b").containsMatchIn(name)) return false
         if (video.iso639.equals("it",ignoreCase=true)) return true
         return name.contains("trailer italiano") || name.contains("trailer in italiano") ||
-            name.contains("trailer ufficiale italiano") || name.contains("doppiato in italiano") ||
-            Regex("\\btrailer(?: ufficiale)? ita\\b").containsMatchIn(name)
+            name.contains("trailer in lingua italiana") || name.contains("trailer ufficiale italiano") ||
+            name.contains("versione italiana") || name.contains("doppiato in italiano") ||
+            Regex("\\b(?:trailer|teaser)(?: ufficiale)? ita\\b|\\bitalian (?:trailer|teaser)\\b").containsMatchIn(name)
     }
 
     private fun languageRank(video: TMDb3.Video): Int = when {

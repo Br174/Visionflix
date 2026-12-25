@@ -21,17 +21,25 @@ object TmdbUtils {
 
     // Preview only: verify the metadata identity, then request the Italian videos separately.
     // Avoid loading credits/recommendations for every focused poster.
-    private val previewTrailerCache = object : LinkedHashMap<String,List<String>>(64,0.75f,true) {
-        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String,List<String>>?): Boolean = size > 100
+    private data class PreviewCacheEntry(val links: List<String>, val savedAtMs: Long)
+    private val previewTrailerCache = object : LinkedHashMap<String,PreviewCacheEntry>(64,0.75f,true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String,PreviewCacheEntry>?): Boolean = size > 100
     }
 
     private suspend fun bestPreview(
         key: String, candidates: List<TMDb3.Video>?, loadOriginalLanguage: suspend () -> String?,
         load: suspend (String) -> List<TMDb3.Video>
     ): List<String> {
-        synchronized(previewTrailerCache) { previewTrailerCache[key] }?.let { return it }
+        // A temporary Italian metadata failure must not permanently pin a
+        // foreign-language result. Keep short-lived successful identity cache.
+        val now = android.os.SystemClock.elapsedRealtime()
+        synchronized(previewTrailerCache) {
+            previewTrailerCache[key]?.takeIf { now - it.savedAtMs < 300_000L }?.links
+        }?.let { return it }
         val chosen = ItalianTrailerPolicy.collectPreview(candidates.orEmpty(), loadOriginalLanguage, load)
-        if (chosen.isNotEmpty()) synchronized(previewTrailerCache) { previewTrailerCache[key] = chosen }
+        if (chosen.isNotEmpty()) synchronized(previewTrailerCache) {
+            previewTrailerCache[key] = PreviewCacheEntry(chosen, android.os.SystemClock.elapsedRealtime())
+        }
         return chosen
     }
 
