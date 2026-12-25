@@ -316,7 +316,7 @@ internal class FocusTrailerPreview(
         private val shade = Color.rgb(20,28,37)
         override fun draw(canvas: android.graphics.Canvas) {
             val b = bounds
-            val x = b.width() * TrailerPreviewPolicy.FEATURED_FADE_FRACTION
+            val x = b.width() * maxOf(TrailerPreviewPolicy.FEATURED_FADE_FRACTION, 0.68f)
             if (x <= 0f || b.height() <= 0) return
             fun band(l: Float,t: Float,r: Float,bot: Float,x0: Float,y0: Float,x1: Float,y1: Float) {
                 paint.shader = android.graphics.LinearGradient(x0,y0,x1,y1,shade,shade and 0x00FFFFFF,android.graphics.Shader.TileMode.CLAMP)
@@ -326,7 +326,7 @@ internal class FocusTrailerPreview(
             // Both axes end in the exact Home catalog background (#141C25).
             // Transparencies compound smoothly at the lower-left corner instead
             // of producing separate opaque rectangles or contrasting trim.
-            val y = b.height() * 0.28f
+            val y = b.height() * 0.42f
             band(l,t,r,bot,l,t,l+x,t)
             band(l,t,r,bot,l,bot,l,bot-y)
             paint.shader = null

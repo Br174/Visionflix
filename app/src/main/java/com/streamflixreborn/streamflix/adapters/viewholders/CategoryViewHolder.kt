@@ -159,6 +159,20 @@ class CategoryViewHolder(
         }
     }
 
+    private fun layoutNativeShelf(binding: ItemCategoryTvBinding) {
+        val native = androidx.preference.PreferenceManager.getDefaultSharedPreferences(context)
+            .getBoolean("VISION_NATIVE_TRAILER",false)
+        val density = context.resources.displayMetrics.density
+        fun dp(n:Int) = (n*density).toInt()
+        val p = binding.tvCategoryTitle.layoutParams as androidx.constraintlayout.widget.ConstraintLayout.LayoutParams
+        p.marginStart = dp(if (native) 20 else 70)
+        binding.tvCategoryTitle.layoutParams = p
+        val grid = binding.hgvCategory
+        grid.setPaddingRelative(dp(if (native) 20 else 70),grid.paddingTop,grid.paddingEnd,grid.paddingBottom)
+        // The entire shelf, including its heading and first poster, stays above the hero.
+        binding.root.translationZ = if (native) dp(4).toFloat() else 0f
+    }
+
     private fun displayTvItem(
         binding: ItemCategoryTvBinding,
         onMovieClick: ((Movie) -> Unit)?,
@@ -166,6 +180,7 @@ class CategoryViewHolder(
         onMovieLongClick: ((Movie) -> Unit)?,
         onTvShowLongClick: ((TvShow) -> Unit)?,
     ) {
+        layoutNativeShelf(binding)
         binding.tvCategoryTitle.text = category.name
         binding.hgvCategory.apply {
             setRowHeight(ViewGroup.LayoutParams.WRAP_CONTENT)
@@ -275,10 +290,30 @@ class CategoryViewHolder(
             p.topMargin = dp(if (native) nativeDp else normalDp)
             view.layoutParams = p
         }
-        topMargin(binding.tvCategoryTitle,18,32)
-        topMargin(binding.tvSwiperTitle,12,20)
-        topMargin(binding.tvSwiperOverview,16,30)
-        topMargin(binding.btnSwiperWatchNow,16,30)
+        topMargin(binding.tvCategoryTitle,6,32)
+        topMargin(binding.tvSwiperTitle,8,20)
+        topMargin(binding.tvSwiperOverview,8,30)
+        topMargin(binding.btnSwiperWatchNow,10,30)
+        binding.root.minimumHeight = if (native) (context.resources.displayMetrics.heightPixels * 0.78f).toInt() else 0
+        val titleParams = binding.tvCategoryTitle.layoutParams as androidx.constraintlayout.widget.ConstraintLayout.LayoutParams
+        titleParams.marginStart = dp(if (native) 20 else 70)
+        binding.tvCategoryTitle.layoutParams = titleParams
+        val textGuide = binding.root.findViewById<androidx.constraintlayout.widget.Guideline>(R.id.guideline1)
+        val textGuideParams = textGuide.layoutParams as androidx.constraintlayout.widget.ConstraintLayout.LayoutParams
+        textGuideParams.guidePercent = if (native) 0.54f else 0.45f
+        textGuide.layoutParams = textGuideParams
+        binding.tvSwiperOverview.apply {
+            if (native) {
+                minLines = 0
+                maxLines = Int.MAX_VALUE
+                ellipsize = null
+                setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 14f)
+            } else {
+                setLines(5)
+                ellipsize = android.text.TextUtils.TruncateAt.END
+                setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 14f)
+            }
+        }
         val guide = binding.root.findViewById<androidx.constraintlayout.widget.Guideline>(R.id.guideline_backdrop)
         val guideParams = guide.layoutParams as androidx.constraintlayout.widget.ConstraintLayout.LayoutParams
         guideParams.guidePercent = if (native) 0.22f else 0.28f
@@ -288,6 +323,8 @@ class CategoryViewHolder(
         params.startToStart = if (native) R.id.guideline_backdrop else R.id.guideline1
         params.endToEnd = 0
         params.topToTop = if (native) 0 else R.id.tv_swiper_title
+        params.bottomToBottom = if (native) 0 else -1
+        params.dimensionRatio = if (native) null else "H,16:9"
         params.marginStart = if (native) 0 else dp(12)
         params.marginEnd = if (native) 0 else dp(20)
         art.layoutParams = params
@@ -311,7 +348,7 @@ class CategoryViewHolder(
         }
         binding.llDotsIndicator.layoutParams = dots
         val watch = binding.btnSwiperWatchNow.layoutParams as androidx.constraintlayout.widget.ConstraintLayout.LayoutParams
-        watch.bottomMargin = if (native) dp(40) else dp(50)
+        watch.bottomMargin = if (native) dp(126) else dp(50)
         // The tall hero expands the parent: keep the button anchored to the
         // overview instead of letting the default 50% vertical bias pull it down.
         watch.verticalBias = if (native) 0f else 0.5f
@@ -320,7 +357,7 @@ class CategoryViewHolder(
         if (rowParams != null) {
             // The following row is drawn over just the lower edge of the native hero.
             // Account for Home's 20dp row gap, category title and its 16dp margin.
-            rowParams.bottomMargin = if (native) -dp(95) else 0
+            rowParams.bottomMargin = if (native) -dp(78) else 0
             binding.root.layoutParams = rowParams
         }
     }
