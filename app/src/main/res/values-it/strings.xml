@@ -613,4 +613,8 @@
     <string name="vision_poster_height_summary">Regola la dimensione delle locandine nella home e nella ricerca TV.</string>
     <string name="vision_preview_captions">Sottotitoli dei trailer</string>
     <string name="vision_preview_captions_summary">Richiedi sottotitoli italiani quando disponibili. Le scritte incorporate nel video non si possono rimuovere.</string>
+    <string name="mobile_poster_trailer_play">Riproduci trailer</string>
+    <string name="mobile_poster_trailer_close">Chiudi trailer</string>
+    <string name="mobile_poster_trailer_missing">Trailer non disponibile</string>
+    <string name="mobile_poster_trailer_official_fallback">Nessuna fonte diretta autorizzata. Uso il lettore YouTube ufficiale.</string>
 </resources>

@@ -103,6 +103,7 @@ class MovieViewHolder(
     _binding.root
 ) {
 
+    private var mobilePreview: com.streamflixreborn.streamflix.utils.MobilePosterTrailer? = null
     private var focusPreview: com.streamflixreborn.streamflix.utils.FocusTrailerPreview? = null
     private val context = itemView.context
     private val database: AppDatabase
@@ -175,6 +176,7 @@ class MovieViewHolder(
 
     fun setItemSelected(selected: Boolean) {
         itemSelected = selected
+        mobilePreview?.setAllowed(!selected)
         when (_binding) {
             is ItemMovieGridMobileBinding -> {
                 _binding.root.isActivated = selected
@@ -330,9 +332,21 @@ class MovieViewHolder(
         }
     }
 
+
+    private fun bindMobileTrailer(root: View, poster: View, button: android.widget.ImageButton) {
+        val preview = mobilePreview ?: com.streamflixreborn.streamflix.utils.MobilePosterTrailer(root,poster,button).also { mobilePreview = it }
+        val model = movie
+        preview.bind(!itemSelected,com.streamflixreborn.streamflix.utils.TrailerPreviewPolicy.videoId(model.trailer)) {
+            com.streamflixreborn.streamflix.utils.TmdbUtils.moviePreviewTrailers(model)
+                .mapNotNull(com.streamflixreborn.streamflix.utils.TrailerPreviewPolicy::videoId)
+        }
+    }
+
     private fun displayMobileItem(binding: ItemMovieMobileBinding) {
+        bindMobileTrailer(binding.root,binding.ivMoviePoster,binding.btnPosterTrailer)
         binding.root.apply {
             setOnClickListener {
+                com.streamflixreborn.streamflix.utils.MobilePosterTrailer.stopActive()
                 onMovieClick?.let { listener ->
                     listener(movie)
                     return@setOnClickListener
@@ -357,6 +371,7 @@ class MovieViewHolder(
                 }
             }
             setOnLongClickListener {
+                com.streamflixreborn.streamflix.utils.MobilePosterTrailer.stopActive()
                 onMovieLongClick?.let { listener ->
                     listener(movie)
                     return@setOnLongClickListener true
@@ -517,12 +532,14 @@ class MovieViewHolder(
     }
 
     private fun displayGridMobileItem(binding: ItemMovieGridMobileBinding) {
+        bindMobileTrailer(binding.root,binding.ivMoviePoster,binding.btnPosterTrailer)
         binding.root.apply {
             alpha = 1f
             isActivated = itemSelected
             applyMobileSelection(this)
             setOnKeyListener { _, _, event -> onMovieKey?.invoke(movie, event) ?: false }
             setOnClickListener {
+                com.streamflixreborn.streamflix.utils.MobilePosterTrailer.stopActive()
                 onMovieClick?.let { listener ->
                     listener(movie)
                     return@setOnClickListener
@@ -538,6 +555,7 @@ class MovieViewHolder(
                 }
             }
             setOnLongClickListener {
+                com.streamflixreborn.streamflix.utils.MobilePosterTrailer.stopActive()
                 onMovieLongClick?.let { listener ->
                     listener(movie)
                     return@setOnLongClickListener true
