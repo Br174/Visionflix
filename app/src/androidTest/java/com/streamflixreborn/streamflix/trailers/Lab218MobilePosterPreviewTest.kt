@@ -119,7 +119,11 @@ class Lab218MobilePosterPreviewTest {
             }
             waitFor { second.rendered && second.playing && second.position>650 }
             scenario.onActivity {
-                secondButton.performClick()
+                val content=it.findViewById<FrameLayout>(android.R.id.content)
+                val expanded=content.getChildAt(content.childCount-1) as FrameLayout
+                val visibleClose=expanded.getChildAt(expanded.childCount-1) as android.widget.ImageButton
+                assertEquals(it.getString(R.string.mobile_poster_trailer_close),visibleClose.contentDescription)
+                assertTrue(visibleClose.performClick())
                 assertFalse(second.open)
                 assertEquals(it.getString(R.string.mobile_poster_trailer_play),secondButton.contentDescription)
                 firstButton.performClick()
@@ -150,6 +154,13 @@ class Lab218MobilePosterPreviewTest {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val app = instrumentation.targetContext
         val prefs = androidx.preference.PreferenceManager.getDefaultSharedPreferences(app)
+        val appPrefs = app.getSharedPreferences(app.packageName+".preferences",android.content.Context.MODE_PRIVATE)
+        val priorProvider = appPrefs.getString("CURRENT_PROVIDER",null)
+        val priorUpdate = if (appPrefs.contains("UPDATE_CHECK_ENABLED")) appPrefs.getBoolean("UPDATE_CHECK_ENABLED",true) else null
+        // The real ViewHolders observe a Room database scoped to the current provider.
+        // Launch without a catalogue, then select only a disposable TMDb namespace
+        // directly in the offline test fixture. Restore exact preferences afterward.
+        assertTrue(appPrefs.edit().remove("CURRENT_PROVIDER").putBoolean("UPDATE_CHECK_ENABLED",false).commit())
         val oldEnabled = prefs.getBoolean(com.streamflixreborn.streamflix.utils.TrailerPreviewPolicy.ENABLED,true)
         prefs.edit().putBoolean(com.streamflixreborn.streamflix.utils.TrailerPreviewPolicy.ENABLED,true).commit()
         val scenario = androidx.test.core.app.ActivityScenario.launch(
@@ -158,6 +169,9 @@ class Lab218MobilePosterPreviewTest {
             scenario.onActivity { activity ->
                 val host = FrameLayout(activity)
                 activity.setContentView(host)
+                assertTrue(appPrefs.edit().putString("CURRENT_PROVIDER","TMDb (it-IT)").commit())
+                assertEquals("TMDb (it-IT)",com.streamflixreborn.streamflix.utils.UserPreferences.currentProvider?.name)
+                com.streamflixreborn.streamflix.database.AppDatabase.resetInstance()
                 val movie = com.streamflixreborn.streamflix.databinding.ItemMovieGridMobileBinding.inflate(activity.layoutInflater,host,false)
                 val series = com.streamflixreborn.streamflix.databinding.ItemTvShowGridMobileBinding.inflate(activity.layoutInflater,host,false)
                 val movieHolder = com.streamflixreborn.streamflix.adapters.viewholders.MovieViewHolder(movie)
@@ -183,6 +197,11 @@ class Lab218MobilePosterPreviewTest {
             }
         } finally {
             scenario.close()
+            com.streamflixreborn.streamflix.database.AppDatabase.resetInstance()
+            val edit=appPrefs.edit()
+            priorProvider?.let { edit.putString("CURRENT_PROVIDER",it) } ?: edit.remove("CURRENT_PROVIDER")
+            priorUpdate?.let { edit.putBoolean("UPDATE_CHECK_ENABLED",it) } ?: edit.remove("UPDATE_CHECK_ENABLED")
+            assertTrue(edit.commit())
             prefs.edit().putBoolean(com.streamflixreborn.streamflix.utils.TrailerPreviewPolicy.ENABLED,oldEnabled).commit()
         }
     }
