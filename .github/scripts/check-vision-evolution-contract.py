@@ -7,9 +7,8 @@ tv=(root/'SearchTvFragment.kt').read_text()
 ui=(root/'AdvancedSearchUi.kt').read_text()
 save=(root/'SearchFilterPersistence.kt').read_text()
 vm=(root/'SearchViewModel.kt').read_text()
-# LAB213: Bruno approved three independent audio choices after real TV testing.
-# Replace the obsolete single-choice assertion with positive checks for all routes,
-# while preserving the strict Italian evidence tests below.
+# LAB219: verified Italian is the initial choice; deliberate neutral and original
+# language choices remain available. Require positive evidence for every route.
 model=(root.parent.parent/'providers'/'AdvancedSearch.kt').read_text()
 mobile=(root/'SearchMobileFragment.kt').read_text()
 assert 'ALL("Tutti"), YES("Audio italiano verificato"), NO("Lingua originale")' in model
@@ -17,11 +16,15 @@ assert 'requiresVerifiedItalian: Boolean get() = this == YES' in model
 assert 'AdvancedSearchFilters.ItalianFilter.entries.toList()' in tv
 assert 'AdvancedSearchFilters.ItalianFilter.entries.map { it.label }' in ui
 assert 'italian_choice_v2' in save
-assert 'ItalianFilter.ALL' in save and 'state.italian.name' in save
+assert 'val italian: AdvancedSearchFilters.ItalianFilter = AdvancedSearchFilters.ItalianFilter.YES' in save
+assert 'italian = enumValue("italian_choice_v3", AdvancedSearchFilters.ItalianFilter.values(), AdvancedSearchFilters.ItalianFilter.YES)' in save
+assert 'e.putString("italian_choice_v3", state.italian.name)' in save
+assert 'e.putString("italian_choice_v2", state.italian.name)' in save
 assert 'saved.italian.ordinal' in mobile
 assert 'if (advancedFilters.italian.requiresVerifiedItalian) movieGate.check' in vm
 assert 'else emit(result)' in vm
-assert 'italian = AdvancedSearchFilters.ItalianFilter.YES' not in vm
+assert 'advancedFilters = AdvancedSearchFilters(italian = AdvancedSearchFilters.ItalianFilter.YES)' in vm
+assert 'advancedFilters = normalizeFilters(filters)' in vm
 assert 'jumpDirectlyToSearch(currentPosition)' in tv
 assert 'return openFiltersFromResults()' in tv
 gate=(root/'ItalianMovieGate.kt').read_text()
@@ -37,7 +40,12 @@ assert int(report.attrib.get('tests',0)) >= 3
 assert int(report.attrib.get('failures',0)) == int(report.attrib.get('errors',0)) == 0
 # New behavior must be backed by passing JUnit cases rather than only text assertions.
 for cls,case in [('Lab150AdvancedFiltersTest','neutralAudioDoesNotForceItalianOrCountry'),
-                 ('Lab153NavigationTest','onePosterHasDirectRightShortcutButEmptyGridDoesNot')]:
+                 ('Lab153NavigationTest','onePosterHasDirectRightShortcutButEmptyGridDoesNot'),
+                 ('StrictItalianSearchPolicyTest','initialUserFilterIsVerifiedItalian'),
+                 ('StrictItalianSearchPolicyTest','originalCatalogueEvidenceDoesNotFollowTransientSelection'),
+                 ('WebChallengePresentationPolicyTest','fastVerificationDoesNotOpenWindow'),
+                 ('WebChallengePresentationPolicyTest','persistentVerificationRemainsVisibleToUser'),
+                 ('WebChallengePresentationPolicyTest','noChallengeOrMissingObservationDoesNotShow')]:
     records=list(Path('app/build/test-results/testDebugUnitTest').glob('*'+cls+'.xml'))
     assert records, cls+' JUnit missing'
     checked=ET.parse(records[0]).getroot()
