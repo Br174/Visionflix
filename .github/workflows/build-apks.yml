@@ -12,6 +12,8 @@ on:
       - '.motorlab/**'
       - 'MOTORLAB_PROJECT_HOOK.txt'
       - '.github/workflows/build-apks.yml'
+      # Fixed-channel control-only revisions reuse the already verified APK; future native edits still build.
+      - '.github/scripts/publish-fixed-lab-downloader.sh'
       - '.github/workflows/publish-tv-lab149.yml'
       - '.github/workflows/publish-tv-lab150.yml'
       - '.github/signing/**'
@@ -1600,8 +1602,14 @@ jobs:
           grep -Fq "ae10b6198ccb567386af37ad8b92d9ad40aa5bada469b8528811d447fc9612f6" /tmp/signature-info.txt
           tag="visionflix-lab-ci-${GITHUB_RUN_ID}"
           if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            echo "::error::Immutable LAB release tag already exists; refusing overwrite."
-            exit 75
+            # Reuse an identical immutable prerelease on retry; never overwrite it.
+            prior="$(gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json body,isDraft,isPrerelease --jq '. | select(.isDraft == false and .isPrerelease == true) | .body')"
+            grep -Fq "Source commit: $GITHUB_SHA." <<< "$prior"
+            mkdir -p "$RUNNER_TEMP/retry-immutable"
+            gh release download "$tag" --repo "$GITHUB_REPOSITORY" -p Verlezza-Vision-TV.apk -D "$RUNNER_TEMP/retry-immutable"
+            test "$(sha256sum "$RUNNER_TEMP/retry-immutable/Verlezza-Vision-TV.apk" | awk '{print $1}')" = "$(sha256sum /tmp/Verlezza-Vision-TV.apk | awk '{print $1}')"
+            echo "Immutable TV prerelease is identical; continuing existing fixed-channel verification."
+            exit 0
           fi
           cat > "$RUNNER_TEMP/visionflix-lab-release.md" <<EOF
           Verlezza Vision LAB verification-only build $APP_VERSION_NAME ($APP_VERSION_CODE).
