@@ -106,6 +106,7 @@ class Lab217TvRuntimeTest {
             }
             repeat(2) {
                 val ready = CountDownLatch(1)
+                val rendered = CountDownLatch(1)
                 var listener: Player.Listener? = null
                 instrumentation.runOnMainSync {
                     val exo = requireNotNull(player)
@@ -123,9 +124,11 @@ class Lab217TvRuntimeTest {
                         override fun onPlaybackStateChanged(state: Int) {
                             if (state == Player.STATE_READY) ready.countDown()
                         }
+                        override fun onRenderedFirstFrame() { rendered.countDown() }
                         override fun onPlayerError(error: PlaybackException) {
                             failure.set(error)
                             ready.countDown()
+                            rendered.countDown()
                         }
                     }
                     exo.addListener(requireNotNull(listener))
@@ -137,7 +140,12 @@ class Lab217TvRuntimeTest {
                     val exo = requireNotNull(player)
                     assertTrue(exo.currentTracks.groups.any { it.type == androidx.media3.common.C.TRACK_TYPE_AUDIO && it.isSelected })
                     assertEquals("Guard must restore the prior volume after track verification", 0.65f, exo.volume, 0.001f)
-                    exo.removeListener(requireNotNull(listener))
+                    exo.play()
+                }
+                assertTrue("Local movie did not render after source transition", rendered.await(15, TimeUnit.SECONDS))
+                assertNull(failure.get())
+                instrumentation.runOnMainSync {
+                    requireNotNull(player).removeListener(requireNotNull(listener))
                 }
             }
         } finally {

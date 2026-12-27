@@ -54,7 +54,7 @@ class Lab218TvLivePreviewTest {
         // Mandatory existing Home regression now verifies every arrangement with
         // the same local video and continued playback after removing the poster.
         for (position in listOf(0, 3, 5)) {
-            exercisePreview(featured = false, live = false, homeRow = true, homePosition = position)
+            exercisePreview(featured = false, live = false, homeRow = true, homePosition = position, audioEnabled = position != 3)
         }
     }
 
@@ -201,7 +201,7 @@ class Lab218TvLivePreviewTest {
 
     private fun exercisePreview(featured: Boolean, live: Boolean, homeRow: Boolean = false,
                                 unavailable: Boolean = false, audioOnlyFirst: Boolean = false,
-                                homePosition: Int = 0, forceStall: Boolean = false, checkZoom: Boolean = false, wideFormat: Boolean = false, throttle: Boolean = false) {
+                                homePosition: Int = 0, forceStall: Boolean = false, checkZoom: Boolean = false, wideFormat: Boolean = false, throttle: Boolean = false, audioEnabled: Boolean = !live) {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val policy = com.streamflixreborn.streamflix.utils.TrailerPreviewPolicy
         val scenario = androidx.test.core.app.ActivityScenario.launch(
@@ -243,7 +243,7 @@ class Lab218TvLivePreviewTest {
             preview.javaClass.getDeclaredField(name).apply { isAccessible = true }.get(preview)
         try {
             prefs.edit().putBoolean(policy.ENABLED, true).putInt(policy.DELAY, 1000)
-                .putBoolean(policy.AUDIO, audioOnlyFirst).putBoolean(policy.WIDE, wideFormat).putBoolean("VISION_NATIVE_TRAILER", true).commit()
+                .putBoolean(policy.AUDIO, audioEnabled).putBoolean(policy.WIDE, wideFormat).putBoolean("VISION_NATIVE_TRAILER", true).commit()
             // MainTvActivity requests landscape; wait for its recreated window before installing
             // the fixture, otherwise the test may keep a detached row from the first Activity.
             val stableEnd = android.os.SystemClock.elapsedRealtime() + 15000
@@ -366,7 +366,7 @@ class Lab218TvLivePreviewTest {
                     exo.isPlaying && exo.currentPosition > 0 && field("player") == null &&
                     (!featured || field("backdropBlurred") == true) &&
                     (live || (exo.currentTracks.groups.any { it.type == androidx.media3.common.C.TRACK_TYPE_AUDIO && it.isSelected } &&
-                        exo.volume == 1f && exo.audioAttributes.usage == androidx.media3.common.C.USAGE_MEDIA)) &&
+                        exo.volume == (if (audioEnabled) 1f else 0f) && exo.audioAttributes.usage == androidx.media3.common.C.USAGE_MEDIA)) &&
                     (!audioOnlyFirst || ((field("nativePage") as? String)?.endsWith("AAAAAAAAAAA") == true && exo.volume == 1f))
             }
             if (audioOnlyFirst && !live) scenario.onActivity {
