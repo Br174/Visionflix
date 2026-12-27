@@ -44,8 +44,10 @@ class PlayerViewModel(
     private var lookupJob: kotlinx.coroutines.Job? = null
     private var matches = java.util.concurrent.ConcurrentHashMap<String,com.streamflixreborn.streamflix.adapters.AppAdapter.Item>()
 
+    private val searchItalianCatalogues = com.streamflixreborn.streamflix.BuildConfig.APP_LAYOUT == "tv" &&
+        (videoType as? Video.Type.Movie)?.searchItalianCatalogues == true
     private val origin = UserPreferences.currentProvider
-    val italianCatalogueOrigin: Boolean get() = origin?.let {
+    val italianCatalogueOrigin: Boolean get() = searchItalianCatalogues || origin?.let {
         it !is com.streamflixreborn.streamflix.providers.TmdbProvider &&
             com.streamflixreborn.streamflix.fragments.search.StrictItalianSearchPolicy.italianCatalogue(it.language)
     } == true
@@ -63,7 +65,7 @@ class PlayerViewModel(
     internal fun recordConfirmedItalianAudio(server: Video.Server?) {
         val provider = origin ?: return
         val id = lastId ?: return
-        if (lastVideoType !is Video.Type.Movie || aggregate || externalOnly || server == null ||
+        if (searchItalianCatalogues || lastVideoType !is Video.Type.Movie || aggregate || externalOnly || server == null ||
             Lab202Scope.external(server) || WebSourceFallback.isFallbackPlaceholder(server)) return
         viewModelScope.launch(Dispatchers.IO) {
             com.streamflixreborn.streamflix.utils.Lab186AudioEvidenceStore.remember(
@@ -145,7 +147,7 @@ class PlayerViewModel(
     }
 
     private fun getServers(videoType: Video.Type, id: String, elsewhere: Boolean = false) {
-        externalOnly = elsewhere
+        externalOnly = elsewhere || searchItalianCatalogues
         webPlayerUrl=null
         outcomes.clear()
         lookupJob?.cancel()
@@ -159,6 +161,22 @@ class PlayerViewModel(
         _state.emit(State.LoadingServers)
 
         val provider = origin
+        if (searchItalianCatalogues) {
+            val candidates = try {
+                WebSourceFallback.fallbackPlaceholders(type = videoType, matches = found)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _state.emit(State.FailedLoadingServers(e))
+                return@launch
+            }
+            if (candidates.isEmpty()) {
+                _state.emit(State.FailedLoadingServers(Exception("Film non disponibile nei provider italiani.")))
+            } else {
+                _state.emit(State.SuccessLoadingServers(candidates))
+            }
+            return@launch
+        }
         if (provider == null) {
             _state.emit(State.FailedLoadingServers(Exception("Provider non disponibile")))
             return@launch

@@ -156,6 +156,11 @@ class PlayerTvFragment : Fragment() {
     private fun sourceFailure(reason: String) {
         if (!isAdded || view == null || sourceDialog?.isShowing == true) return
         lookupStatus(null)
+        if ((args.videoType as? Video.Type.Movie)?.searchItalianCatalogues == true) {
+            Toast.makeText(requireContext(), reason, Toast.LENGTH_LONG).show()
+            findNavController().navigateUp()
+            return
+        }
         val native = viewModel.canAsk
         val dialog = android.app.AlertDialog.Builder(requireContext())
             .setTitle(if (viewModel.externalOnly) "Altri provider" else viewModel.originLabel)

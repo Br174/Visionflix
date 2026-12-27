@@ -65,8 +65,10 @@ object WebSourceFallback {
             configuredProviders(excludeProviderName, targetLanguage = "it", refresh = false)
         else configuredProviders(excludeProviderName, refresh = false)
             .sortedBy { when (it.name) { "CB01" -> 0; "StreamingCommunity" -> 1; else -> 2 } }
-        val candidates = if (type == null) providers else coroutineScope {
-            providers.map { provider -> async(Dispatchers.IO) {
+        val movieSearch = type is Video.Type.Movie && type.searchItalianCatalogues
+        val sources = if (movieSearch) italianFilmProviders() else providers
+        val candidates = if (type == null) sources else coroutineScope {
+            sources.map { provider -> async(Dispatchers.IO) {
                 try {
                     findBestMatch(provider,type)?.let { item -> matches?.put(provider.name,item); provider }
                 } catch (e: kotlinx.coroutines.CancellationException) { throw e }
@@ -90,7 +92,8 @@ object WebSourceFallback {
         matches: Map<String,AppAdapter.Item> = emptyMap(),
     ): Video {
         val providerName = Uri.decode(placeholder.id.removePrefix(PLACEHOLDER_PREFIX))
-        val eligible = if (com.streamflixreborn.streamflix.BuildConfig.APP_LAYOUT == "tv" && videoType is Video.Type.Movie)
+        val eligible = if (videoType is Video.Type.Movie && videoType.searchItalianCatalogues) italianFilmProviders()
+        else if (com.streamflixreborn.streamflix.BuildConfig.APP_LAYOUT == "tv" && videoType is Video.Type.Movie)
             configuredProviders(targetLanguage = "it", refresh = false) else configuredProviders(refresh=false)
         val provider = eligible.firstOrNull { it.name == providerName }
             ?: throw Exception("Fonte alternativa non più disponibile: $providerName")
@@ -167,6 +170,12 @@ object WebSourceFallback {
         )
     }
 
+    private fun italianFilmProviders(): List<Provider> = Provider.providers.keys.filter { provider ->
+        provider !is TmdbProvider && provider !is IptvProvider && Provider.supportsMovies(provider) &&
+            com.streamflixreborn.streamflix.fragments.search.StrictItalianSearchPolicy.italianCatalogue(provider.language) &&
+            (provider !== AdaptiveCinemaProvider || AdaptiveCinemaProvider.available())
+    }
+
     suspend fun configuredProviders(
         excludeProviderName: String? = null,
         targetLanguage: String? = UserPreferences.currentProvider?.language,
@@ -204,6 +213,20 @@ object WebSourceFallback {
         val targetNormalized = normalizeTitle(clean)
 
         val results = withTimeoutOrNull(9_000L) { provider.search(clean, 1) }.orEmpty()
+        if (videoType is Video.Type.Movie && videoType.searchItalianCatalogues) {
+            return results.filterIsInstance<Movie>().firstOrNull { candidate ->
+                val candidateId = candidate.imdbId?.takeIf { it.isNotBlank() }
+                val requestedId = videoType.imdbId?.takeIf { it.isNotBlank() }
+                if (requestedId != null && candidateId != null) {
+                    requestedId == candidateId
+                } else {
+                    val titleMatches = targetNormalized.isNotEmpty() &&
+                        normalizeTitle(Lab201Playback.title(candidate.title)) == targetNormalized
+                    titleMatches && targetYear != null &&
+                        (candidate.released ?: provider.getMovie(candidate.id).released)?.get(Calendar.YEAR) == targetYear
+                }
+            }
+        }
         return results
             .filter {
                 when (videoType) {

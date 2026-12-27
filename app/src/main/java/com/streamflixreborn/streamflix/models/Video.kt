@@ -22,6 +22,7 @@ data class Video(
             val releaseDate: String,
             val poster: String,
             val imdbId: String?,
+            val searchItalianCatalogues: Boolean = false,
         ) : Type(), Serializable
 
         @Parcelize
