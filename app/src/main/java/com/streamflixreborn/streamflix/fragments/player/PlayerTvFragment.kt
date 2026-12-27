@@ -370,64 +370,15 @@ class PlayerTvFragment : Fragment() {
                     PlayerViewModel.State.LoadingServers -> lookupStatus(if (viewModel.externalOnly) "Ricerca su altri provider…" else viewModel.originLabel + "\nRicerca del video…")
                     is PlayerViewModel.State.SuccessLoadingServers -> {
                         lookupStatus(null)
-                        servers = state.servers
+                        // LAB219: never open a verification page automatically.
+                        // A challenge is not a playable source; do not request or bypass it.
+                        servers = state.servers.filterNot { isSerienStreamBypassUrl(it.id) }
                         triedServers.clear()
-
-                        val sToServer = servers.firstOrNull {
-                            isSerienStreamBypassUrl(it.id)
-                        }
-                        if (sToServer != null && !waitingForBypass && !bypassDone) {
-                            waitingForBypass = true
-
-                            val bypassUrl = buildSerienStreamBypassUrl()
-                            if (bypassUrl.isNullOrBlank()) {
-                                waitingForBypass = false
-                                Toast.makeText(
-                                    requireContext(),
-                                    "Unable to prepare TV bypass page.",
-                                    Toast.LENGTH_SHORT
-                                ).show()
-                                return@collect
-                            }
-
-                            val session = BypassSession(
-                                token = UUID.randomUUID().toString(),
-                                serverUrl = sToServer.id,
-                                bypassUrl = bypassUrl,
-                            )
-                            activeBypassSession = session
-
-                            val actualPort = startWebSocketServer()
-                            if (actualPort == -1) {
-                                clearBypassSession()
-                                Toast.makeText(
-                                    requireContext(),
-                                    "Unable to start TV bypass. Please try again.",
-                                    Toast.LENGTH_SHORT
-                                ).show()
-                                return@collect
-                            }
-
-                            val wsUrl = BypassWebSocketEndpointHelper.getAdvertisedWsUrl(actualPort)
-                                ?: return@collect
-
-                            val qrContent = "streamflix://resolve?ws=${Uri.encode(wsUrl)}&token=${Uri.encode(session.token)}"
-
-                            wsServer?.registerSession(
-                                session.token,
-                                JSONObject()
-                                    .put("url", session.bypassUrl)
-                                    .toString()
-                            )
-                            requireActivity().runOnUiThread {
-                                showQrDialog(qrContent)
-                                Log.d("Bypass", "Advertised WS URL: $wsUrl")
-                            }
-
+                        if (servers.isEmpty() && state.servers.isNotEmpty()) {
+                            Toast.makeText(requireContext(), "Sorgente non disponibile: verifica richiesta.", Toast.LENGTH_LONG).show()
+                            findNavController().navigateUp()
                             return@collect
                         }
-
-
 
                         val providerName = UserPreferences.currentProvider?.name ?: ""
                         val isTmdb = providerName.contains("TMDb", ignoreCase = true)
@@ -455,7 +406,7 @@ class PlayerTvFragment : Fragment() {
 
                         player.playlistMetadata = MediaMetadata.Builder()
                             .setTitle(state.toString())
-                            .setMediaServers(state.servers.map {
+                            .setMediaServers(servers.map {
                                 MediaServer(
                                     id = it.id,
                                     name = it.name,
@@ -463,12 +414,12 @@ class PlayerTvFragment : Fragment() {
                             })
                             .build()
                         binding.settings.setOnServerSelectedListener { server ->
-                            viewModel.getVideo(state.servers.find { server.id == it.id }!!)
+                            viewModel.getVideo(servers.find { server.id == it.id }!!)
                         }
-                        val preferredServer = state.servers.firstOrNull {
+                        val preferredServer = servers.firstOrNull {
                             it.name.equals(args.preferredServerName, ignoreCase = true)
                         }
-                        viewModel.getVideo(preferredServer ?: state.servers.first())
+                        viewModel.getVideo(preferredServer ?: servers.first())
 
                     }
                         is PlayerViewModel.State.FailedLoadingServers -> {
