@@ -1,6 +1,7 @@
 package com.streamflixreborn.streamflix.fragments.search
 
 import kotlin.math.abs
+import java.util.Locale
 import com.streamflixreborn.streamflix.providers.AdvancedSearchFilters
 
 /**
@@ -8,6 +9,26 @@ import com.streamflixreborn.streamflix.providers.AdvancedSearchFilters
  * Pure functions allow no-network regression checks before a signed Android build.
  */
 internal object Lab164SearchMatchPolicy {
+    /** Keep the complete query. Secondary searches may remove generic media
+     * words, but never expand a multiword title into unrelated single terms. */
+    fun queryVariants(rawQuery: String): List<String> {
+        val clean = rawQuery.trim().replace(Regex("""\s+"""), " ")
+        if (clean.isBlank()) return emptyList()
+        val generic = setOf("film", "films", "movie", "movies", "serie", "series", "tv",
+            "cartone", "cartoni", "cartoon", "cartoons", "animazione", "animation")
+        val words = clean.split(' ')
+        val core = words.filterNot { it.lowercase(Locale.ROOT) in generic }.joinToString(" ")
+        val variants = linkedSetOf(clean, core)
+        // Preserve the established bilingual full-phrase searches without
+        // introducing isolated generic words that match unrelated titles.
+        listOf("natale" to "Christmas", "christmas" to "Natale",
+            "pasqua" to "Easter", "easter" to "Pasqua").forEach { (from, to) ->
+            val translated = core.replace(Regex("\\b" + from + "\\b", RegexOption.IGNORE_CASE), to)
+            if (translated != core) variants += translated
+        }
+        return variants.filter { it.isNotBlank() }.distinctBy { it.lowercase(Locale.ROOT) }
+    }
+
     /**
      * Provider year may refer to a localized release, while TMDb stores the original.
      * Never merge unrelated remakes separated by decades or cross movie/TV boundaries.
@@ -93,3 +114,4 @@ internal object Lab164SearchMatchPolicy {
     fun canLoadGlobalMore(nextPage: Int, consecutiveEmptyPages: Int, filtered: Boolean): Boolean =
         nextPage < 15 && consecutiveEmptyPages < if (filtered) 4 else 2
 }
+

@@ -1226,15 +1226,18 @@ class SearchViewModel(database: AppDatabase, availabilityContext: Context? = nul
             AdvancedSearchFilters.SortFilter.POPULARITY -> "popularity.desc"
         }
 
+        val actorCreditsDeferred = actorId?.let { id ->
+            async { provider.getPeople(id, page = 1).filmography }
+        }
         if (query.isNotBlank()) {
-            val queryVariants = if (candidateSelection) buildQueryVariants(query).take(2)
-                else buildQueryVariants(query)
+            val queryVariants = if (candidateSelection) Lab164SearchMatchPolicy.queryVariants(query).take(2)
+                else Lab164SearchMatchPolicy.queryVariants(query)
             val pagesPerVariant = if (candidateSelection) 1
                 else if (queryVariants.size <= 2) 3 else 2
             val firstSearchPage = ((page - 1) * pagesPerVariant) + 1
-            val searchDeferred = queryVariants.flatMap { variant ->
+            val searchLoaders = queryVariants.flatMap { variant ->
                 (firstSearchPage until firstSearchPage + pagesPerVariant).map { tmdbPage ->
-                    async {
+                    suspend {
                         TMDb3.Search.multi(
                             query = variant,
                             page = tmdbPage,
@@ -1244,11 +1247,7 @@ class SearchViewModel(database: AppDatabase, availabilityContext: Context? = nul
                 }
             }
 
-            val actorCreditsDeferred = actorId?.let { id ->
-                async { provider.getPeople(id, page = 1).filmography }
-            }
-
-            val searchResults = searchDeferred.awaitAll().flatten()
+            val searchResults = Lab191SearchPolicy.metadataPages(searchLoaders)
             val actorCredits = actorCreditsDeferred?.await().orEmpty()
             val actorMovieIds = actorCredits.filterIsInstance<Movie>().mapTo(hashSetOf()) { it.id }
             val actorTvIds = actorCredits.filterIsInstance<TvShow>().mapTo(hashSetOf()) { it.id }
@@ -1419,9 +1418,9 @@ class SearchViewModel(database: AppDatabase, availabilityContext: Context? = nul
                 else if (Lab173TvCombinedFilterPolicy.needsBroaderCountryWindow(filters, query))
                     Lab173TvCombinedFilterPolicy.metadataPages(page)
                 else Lab154SearchPacing.metadataPages(page)
-            pages.map { discoverPage -> async {
+            Lab191SearchPolicy.metadataPages(pages.map { discoverPage -> suspend {
                 TMDb3.Discover.movie(params + ("page" to discoverPage.toString())).results
-            } }.awaitAll().flatten()
+            } })
         } else null
 
         val tvDeferred = if (includeTv) async {
@@ -1431,8 +1430,8 @@ class SearchViewModel(database: AppDatabase, availabilityContext: Context? = nul
                 "sort_by" to tvSort,
                 "include_adult" to "false",
             )
-            actorId?.let { params["with_cast"] = it }
-            directorId?.let { params["with_crew"] = it }
+            // TMDb Discover TV does not support movie-only cast/crew query parameters.
+            // Verify against the selected person’s TV credits below.
             platformProviderIds?.let {
                 params["watch_region"] = "IT"
                 params["with_watch_providers"] = it
@@ -1450,11 +1449,14 @@ class SearchViewModel(database: AppDatabase, availabilityContext: Context? = nul
                 else if (Lab173TvCombinedFilterPolicy.needsBroaderCountryWindow(filters, query))
                     Lab173TvCombinedFilterPolicy.metadataPages(page)
                 else Lab154SearchPacing.metadataPages(page)
-            pages.map { discoverPage -> async {
+            Lab191SearchPolicy.metadataPages(pages.map { discoverPage -> suspend {
                 TMDb3.Discover.tv(params + ("page" to discoverPage.toString())).results
-            } }.awaitAll().flatten()
+            } })
         } else null
 
+        val blankActorCredits = actorCreditsDeferred?.await().orEmpty()
+        val blankActorMovieIds = blankActorCredits.filterIsInstance<Movie>().mapTo(hashSetOf()) { it.id }
+        val blankActorTvIds = blankActorCredits.filterIsInstance<TvShow>().mapTo(hashSetOf()) { it.id }
         val blankDirectorDetails = directorDetailsDeferred?.await()
         val blankDirectorMovieIds = blankDirectorDetails?.movieCredits?.crew
             ?.filter { it.job.equals("Director", ignoreCase = true) }
@@ -1475,6 +1477,7 @@ class SearchViewModel(database: AppDatabase, availabilityContext: Context? = nul
                 ) || com.streamflixreborn.streamflix.providers.Lab190CollectionPolicy.matchesMovie(
                     filters.collection, movie.id, movie.title, movie.originalTitle, movie.releaseDate)
             }
+            .filter { actorId == null || it.id.toString() in blankActorMovieIds }
             .filter { directorId == null || it.id.toString() in blankDirectorMovieIds }
             .flatMap { movie ->
                 sourceTitleVariants(
@@ -1495,6 +1498,7 @@ class SearchViewModel(database: AppDatabase, availabilityContext: Context? = nul
         val tvItems = tvDeferred?.await().orEmpty()
             .asSequence()
             .filter { filters.acceptsGenreIds(it.genresIds, movie = false) }
+            .filter { actorId == null || it.id.toString() in blankActorTvIds }
             .filter { directorId == null || it.id.toString() in blankDirectorTvIds }
             .flatMap { tv ->
                 sourceTitleVariants(
@@ -1600,30 +1604,6 @@ class SearchViewModel(database: AppDatabase, availabilityContext: Context? = nul
             filters.dateTo?.take(4)?.toIntOrNull()
         )
     }
-
-    private fun buildQueryVariants(rawQuery: String): List<String> {
-        val clean = rawQuery.trim().replace(Regex("""\s+"""), " ")
-        if (clean.isBlank()) return emptyList()
-        val generic = setOf(
-            "film", "films", "movie", "movies", "serie", "series", "tv",
-            "cartone", "cartoni", "cartoon", "cartoons", "animazione", "animation",
-            "italia", "italy", "italiano", "italiana", "italiani", "italiane")
-        val words = clean.split(' ').filter { it.isNotBlank() }
-        val coreWords = words.filterNot { it.lowercase(Locale.ROOT) in generic }
-        val variants = linkedSetOf<String>()
-        variants += clean
-        val core = coreWords.joinToString(" ").trim()
-        if (core.length >= 2) variants += core
-        coreWords.filter { it.length >= 4 }.forEach { variants += it }
-        val low = core.lowercase(Locale.ROOT)
-        if ("natale" in low) { variants += core.replace(Regex("natale", RegexOption.IGNORE_CASE), "Christmas"); variants += "Christmas" }
-        if ("christmas" in low) variants += "Natale"
-        if ("pasqua" in low) variants += core.replace(Regex("pasqua", RegexOption.IGNORE_CASE), "Easter")
-        if ("easter" in low) variants += "Pasqua"
-        return variants.map { it.trim() }.filter { it.length >= 2 }
-            .distinctBy { it.lowercase(Locale.ROOT) }.take(6)
-    }
-
 
     // LAB182: Verify the titles actually returned by Italian providers.
     // Discover's first page is not a complete admissible-title set.
@@ -2217,3 +2197,4 @@ private fun AppAdapter.Item.searchIdentityKey(): String = when (this) {
     is People -> "people:$id"
     else -> "${this::class.java.name}:${hashCode()}"
 }
+

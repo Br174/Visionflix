@@ -35,4 +35,10 @@ class Lab171NativeGenrePolicyTest {
             listOf(Genre(id="action", name="Azione")),
             setOf(GenreFilter.WESTERN)).isEmpty())
     }
+    @Test fun incompleteNativeCoverageFallsBackInsteadOfDroppingRequestedGenre() {
+        assertTrue(Lab171NativeGenrePolicy.matchingNativeIds(
+            listOf(Genre(id="action", name="Azione")),
+            setOf(GenreFilter.ACTION, GenreFilter.WESTERN)).isEmpty())
+    }
 }
+

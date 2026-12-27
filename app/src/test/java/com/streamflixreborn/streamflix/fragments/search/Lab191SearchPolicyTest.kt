@@ -35,4 +35,30 @@ class Lab191SearchPolicyTest {
         assertTrue(Lab172NativeYearPolicy.matchesRange(year, null, 1980, 1989))
         assertFalse(Lab182SourceMatchPolicy.matchesTypedTitle("movie|film|$year", "movie|film|2020", "movie|film|2020"))
     }
+    @Test fun failedNativeCategoryUsesNormalCatalogue() = runBlocking {
+        assertNull(Lab191SearchPolicy.categoryOrFallback<Int> { throw java.io.IOException("category unavailable") })
+    }
+    @Test fun cancellationStillPropagates() {
+        try {
+            runBlocking { Lab191SearchPolicy.categoryOrFallback<Int> { throw CancellationException("stop") } }
+            fail("Cancellation swallowed")
+        } catch (_: CancellationException) {}
+    }
+    @Test fun failedMetadataPageKeepsSuccessfulPage() = runBlocking {
+        val pages: List<suspend () -> List<Int>> = listOf(
+            { listOf(11, 12) }, { throw java.io.IOException("page unavailable") }, { listOf(13) })
+        assertEquals(listOf(11, 12, 13), Lab191SearchPolicy.metadataPages(pages))
+    }
+    @Test fun allFailedMetadataPagesPropagateError() {
+        try {
+            runBlocking { Lab191SearchPolicy.metadataPages<Int>(listOf({ throw java.io.IOException("auth failure") })) }
+            fail("Failure hidden")
+        } catch (e: java.io.IOException) { assertEquals("auth failure", e.message) }
+    }
+    @Test fun textVariantsPreserveTitleAndDoNotSearchIndividualWords() {
+        assertEquals(listOf("film La vita è bella", "La vita è bella"), Lab164SearchMatchPolicy.queryVariants("  film La vita è bella "))
+        assertEquals(listOf("Inside Out"), Lab164SearchMatchPolicy.queryVariants("Inside Out"))
+        assertEquals(listOf("Natale in Italia", "Christmas in Italia"), Lab164SearchMatchPolicy.queryVariants("Natale in Italia"))
+    }
 }
+
