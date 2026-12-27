@@ -99,7 +99,7 @@ jobs:
           test "$offline" -eq 1
           echo "LOCAL_PREVIEW_EMULATOR_OFFLINE=VERIFIED"
           set +e
-          ./gradlew :app:testDebugUnitTest --tests '*StrictItalianSearchPolicyTest' --tests '*Lab186AudioEvidencePolicyTest' --tests '*Lab164SearchMatchPolicyTest' --tests '*Lab182SourceMatchPolicyTest' --tests '*Lab175ProviderIntegrationFixtureTest' --tests '*Lab166TvPlaybackRecoveryPolicyTest' --tests '*Lab185PlaybackFlowPolicyTest' --stacktrace
+          ./gradlew :app:testDebugUnitTest --tests '*AuthorizedItalianMovieRouteTest' --tests '*StrictItalianSearchPolicyTest' --tests '*Lab186AudioEvidencePolicyTest' --tests '*Lab164SearchMatchPolicyTest' --tests '*Lab182SourceMatchPolicyTest' --tests '*Lab175ProviderIntegrationFixtureTest' --tests '*Lab166TvPlaybackRecoveryPolicyTest' --tests '*Lab185PlaybackFlowPolicyTest' --stacktrace
           unit_status=$?
           ROOT_CLASS=com.streamflixreborn.streamflix.trailers
           CLASSES="$ROOT_CLASS.Lab217TvRuntimeTest,$ROOT_CLASS.Lab220TvFilmDiagnosticTest"
