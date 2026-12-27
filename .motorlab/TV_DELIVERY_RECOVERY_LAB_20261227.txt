@@ -9,3 +9,6 @@ PLAYER=detach old listener before release/reattach; safe error-code diagnosis; d
 KOTLIN_JUNIT_AND_ANDROID_CI=NOT_RUN
 PHYSICAL_PROVIDER_ACCEPTANCE=NOT_VERIFIED
 NEXT=Review exact diff, run existing Scudo360 and signed TV build; verify authorized playback first, then apply on registered TV work branch and verify fixed code. No new build/publish from this prep branch.
+PUBLISHER_RETRY=exact equal-version verified APK reuses existing channel; older preserved; equal version mismatched checksum denied; last-good digest checked before rename; metadata failure rollback path
+PUBLISHER_RETRY_LOCAL_MOCKS=3/3 PASS no release mutation: equal, mismatch, older
+PRIVATE_APP_CI=run52089372823 exact app commit04ec1fd254b6969354da6cc5296a20ab62fe0780; publisher second refinement is control-only, not an app source change

@@ -81,9 +81,17 @@ else
   old_notes="$(gh release view "$channel" -R "$repo" --json body,isDraft,isPrerelease --jq '. | select(.isDraft == false and .isPrerelease == true) | .body')"
   old_code="$(sed -n 's/^VERSION_CODE=//p' <<< "$old_notes" | sed -n '1p')"
   [[ "$old_code" =~ ^[0-9]+$ ]] || { echo "::error::Existing channel not recognized, refusing overwrite"; exit 76; }
-  if (( code <= old_code )); then
-    echo "[LAST_GOOD] Stable code $old_code is newer or equal, preserving"
+  if (( code < old_code )); then
+    echo "[LAST_GOOD] Stable code $old_code is newer, preserving"
     echo "updated=false" >> "$GITHUB_OUTPUT"
+    exit 0
+  fi
+  if (( code == old_code )); then
+    # Retrying the same verified release must not replace it or fail on version.
+    curl --fail --location --retry 2 --max-time 120 --silent --show-error "$url" --output "$RUNNER_TEMP/verified-current.apk"
+    test "$(sha256sum "$RUNNER_TEMP/verified-current.apk" | awk '{print $1}')" = "$expected" || { echo "::error::Existing equal-version APK has a different checksum"; exit 76; }
+    echo "updated=true" >> "$GITHUB_OUTPUT"
+    echo "[VERIFIED_FIXED_LAB_IDEMPOTENT] code=$code sha256=$expected"
     exit 0
   fi
   release_id="$(gh api "repos/$repo/releases/tags/$channel" --jq .id)"
@@ -100,6 +108,11 @@ else
     restored_id="$(gh api --paginate "repos/$repo/releases/$release_id/assets?per_page=100" --jq '.[] | select(.name == "Verlezza-Vision-TV.apk") | .id' | sed -n '1p')"
     [[ "$restored_id" =~ ^[0-9]+$ ]] || { echo "::error::Recovery upload unavailable"; exit 77; }
   else
+  old_sha="$(sed -n 's/^VERIFIED_TV_SHA256=//p' <<< "$old_notes" | sed -n '1p')"
+  [[ "$old_sha" =~ ^[0-9a-f]{64}$ ]] || { echo "::error::Existing channel checksum metadata missing"; exit 76; }
+  mkdir -p "$RUNNER_TEMP/last-good"
+  gh release download "$channel" -R "$repo" -p "$asset" -D "$RUNNER_TEMP/last-good"
+  test "$(sha256sum "$RUNNER_TEMP/last-good/$asset" | awk '{print $1}')" = "$old_sha" || { echo "::error::Last-good APK checksum mismatch; preserving existing channel"; exit 76; }
   incoming="Verlezza-Vision-TV-INCOMING-$run_id-${GITHUB_RUN_ATTEMPT:-1}.apk"
   cp "$dir/$asset" "$RUNNER_TEMP/$incoming"
   gh release upload "$channel" "$RUNNER_TEMP/$incoming" -R "$repo"
@@ -130,7 +143,14 @@ if [[ "$verified" != 1 ]]; then
   fi
   echo "::error::Permanent LAB URL checksum invalid; no new code announced"; exit 81
 fi
-gh release edit "$channel" -R "$repo" --title "Verlezza Vision LAB fixed channel ($code)" --notes-file "$notes" --prerelease --latest=false
+if ! gh release edit "$channel" -R "$repo" --title "Verlezza Vision LAB fixed channel ($code)" --notes-file "$notes" --prerelease --latest=false; then
+  if [[ -n "$old_id" && -n "$incoming_id" ]]; then
+    gh api -X PATCH "repos/$repo/releases/assets/$incoming_id" -f name="Verlezza-Vision-TV-FAILED-NOTES-$run_id.apk" --jq .name
+    gh api -X PATCH "repos/$repo/releases/assets/$old_id" -f name="$asset" --jq .name
+  fi
+  echo "::error::Channel receipt update failed; preserved or restored previous APK"
+  exit 82
+fi
 echo "updated=true" >> "$GITHUB_OUTPUT"
 echo "[VERIFIED_FIXED_LAB] code=$code sha256=$expected url=$url"
 { echo "### VERIFIED permanent LAB Downloader URL"; echo "$url"; echo "versionCode=$code sha256=$expected"; echo "Historic numeric codes unchanged"; } >> "$GITHUB_STEP_SUMMARY"
