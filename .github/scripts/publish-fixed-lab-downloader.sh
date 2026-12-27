@@ -16,6 +16,12 @@ case "$branch" in
     grep -Fxq 'ADDITIONAL_APPROVED_LAB=lab/vision-evolution-lab217-tv-native-crash-20261223' .motorlab/LAB_FIXED_DOWNLOADER_POLICY_V1.txt
     grep -Fxq 'LAB217_PUBLISH_TV_ONLY=true' .motorlab/LAB_AUTOPUBLISH_POLICY.txt
     expected_label="Vision Evolution";;
+  distribution/vision-evolution-lab220-tv-owner-694-20261227)
+    grep -Fxq 'OWNER_FIXED_TV_TEST_ONLY=true' .motorlab/LAB220_FIXED_OWNER_694.txt
+    grep -Fxq "SOURCE_APP_HEAD=$GITHUB_SHA" .motorlab/LAB220_FIXED_OWNER_694.txt
+    grep -Fxq "ORIGINAL_RUN=$run_id" .motorlab/LAB220_FIXED_OWNER_694.txt
+    grep -Fxq 'VERSION_CODE=694' .motorlab/LAB220_FIXED_OWNER_694.txt
+    expected_label="Vision Evolution";;
   *) exit 71;;
 esac
 grep -Fxq "AUTO_UPDATE_FIXED_LAB_URL=true" .motorlab/LAB_FIXED_DOWNLOADER_POLICY_V1.txt
@@ -31,6 +37,7 @@ grep -Fq "package: name='com.br174.visionflix.tv.debug'" "$dir/apk-info.txt"
 grep -Fq "application-label:'$expected_label'" "$dir/apk-info.txt"
 code="$(grep -oE "versionCode='[0-9]+'" "$dir/apk-info.txt" | sed -n '1p' | cut -d"'" -f2)"
 [[ "$code" =~ ^[0-9]+$ ]] || { echo "::error::Invalid TV versionCode"; exit 73; }
+if [[ "$branch" == "distribution/vision-evolution-lab220-tv-owner-694-20261227" ]]; then test "$code" = 694; fi
 expected="$(sha256sum "$dir/$asset" | awk '{print $1}')"
 immutable="visionflix-lab-ci-$run_id"
 body="$(gh release view "$immutable" -R "$repo" --json body,isDraft,isPrerelease --jq '. | select(.isDraft == false and .isPrerelease == true) | .body')"
