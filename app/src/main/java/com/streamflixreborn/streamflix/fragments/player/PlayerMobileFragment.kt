@@ -366,64 +366,53 @@ class PlayerMobileFragment : Fragment() {
                     PlayerViewModel.State.LoadingServers -> lookupStatus(if (viewModel.externalOnly) "Ricerca su altri provider…" else viewModel.originLabel + "\nRicerca del video…")
                     is PlayerViewModel.State.SuccessLoadingServers -> {
                         lookupStatus(null)
-                        servers = state.servers
+                        // LAB219: never open a verification page automatically.
+                        // A challenge is not a playable source; do not request or bypass it.
+                        servers = state.servers.filterNot { isSerienStreamBypassUrl(it.id) }
                         triedServers.clear()
-                        val sToServer = servers.firstOrNull {
-                            isSerienStreamBypassUrl(it.id)
+                        if (servers.isEmpty() && state.servers.isNotEmpty()) {
+                            Toast.makeText(requireContext(), "Sorgente non disponibile: verifica richiesta.", Toast.LENGTH_LONG).show()
+                            findNavController().navigateUp()
+                            return@collect
                         }
 
-                        if (sToServer != null && !waitingForBypass && !bypassDone) {
-                            val bypassUrl = buildSerienStreamBypassUrl()
-                            if (bypassUrl.isNullOrBlank()) {
-                                waitingForBypass = false
-                                Toast.makeText(requireContext(), "Unable to open s.to bypass page.", Toast.LENGTH_SHORT).show()
-                                return@collect
-                            }
+                        val providerName = UserPreferences.currentProvider?.name ?: ""
+                        val isTmdb = providerName.contains("TMDb", ignoreCase = true)
+                        val isAD = providerName.contains("AfterDark", ignoreCase = true)
 
-                            waitingForBypass = true
-                            bypassWebViewLauncher.launch(
-                                Intent(requireContext(), BypassWebViewActivity::class.java)
-                                    .putExtra(BypassWebViewActivity.EXTRA_URL, bypassUrl)
-                            )
-                        } else {
-                            val providerName = UserPreferences.currentProvider?.name ?: ""
-                            val isTmdb = providerName.contains("TMDb", ignoreCase = true)
-                            val isAD = providerName.contains("AfterDark", ignoreCase = true)
+                        if (servers.isEmpty()) {
+                            val message = if (isTmdb || isAD) {
+                                val langCode = providerName.substringAfter("(").substringBefore(")")
+                                val locale = Locale.forLanguageTag(langCode)
+                                val langDisplayName = locale.getDisplayLanguage(Locale.getDefault())
+                                    .replaceFirstChar { if (it.isLowerCase()) it.titlecase(Locale.getDefault()) else it.toString() }
 
-                            if (servers.isEmpty()) {
-                                val message = if (isTmdb || isAD) {
-                                    val langCode = providerName.substringAfter("(").substringBefore(")")
-                                    val locale = Locale.forLanguageTag(langCode)
-                                    val langDisplayName = locale.getDisplayLanguage(Locale.getDefault())
-                                        .replaceFirstChar { if (it.isLowerCase()) it.titlecase(Locale.getDefault()) else it.toString() }
-
-                                    if (isTmdb) getString(R.string.player_not_available_lang_message, langDisplayName)
-                                    else getString(R.string.player_retry_later_message)
-                                } else {
-                                    "Nessun server disponibile per questo titolo."
-                                }
-                                Toast.makeText(requireContext(), message, Toast.LENGTH_LONG).show()
-                                findNavController().navigateUp()
-                                return@collect
+                                if (isTmdb) getString(R.string.player_not_available_lang_message, langDisplayName)
+                                else getString(R.string.player_retry_later_message)
+                            } else {
+                                "Nessun server disponibile per questo titolo."
                             }
-
-                            player.playlistMetadata = MediaMetadata.Builder()
-                                .setTitle(state.toString())
-                                .setMediaServers(state.servers.map {
-                                    MediaServer(
-                                        id = it.id,
-                                        name = it.name,
-                                    )
-                                })
-                                .build()
-                            binding.settings.setOnServerSelectedListener { server ->
-                                viewModel.getVideo(state.servers.find { server.id == it.id }!!)
-                            }
-                            val preferredServer = state.servers.firstOrNull {
-                                it.name.equals(args.preferredServerName, ignoreCase = true)
-                            }
-                            viewModel.getVideo(preferredServer ?: state.servers.first())
+                            Toast.makeText(requireContext(), message, Toast.LENGTH_LONG).show()
+                            findNavController().navigateUp()
+                            return@collect
                         }
+
+                        player.playlistMetadata = MediaMetadata.Builder()
+                            .setTitle(state.toString())
+                            .setMediaServers(servers.map {
+                                MediaServer(
+                                    id = it.id,
+                                    name = it.name,
+                                )
+                            })
+                            .build()
+                        binding.settings.setOnServerSelectedListener { server ->
+                            viewModel.getVideo(servers.find { server.id == it.id }!!)
+                        }
+                        val preferredServer = servers.firstOrNull {
+                            it.name.equals(args.preferredServerName, ignoreCase = true)
+                        }
+                        viewModel.getVideo(preferredServer ?: servers.first())
 
                     }
 
