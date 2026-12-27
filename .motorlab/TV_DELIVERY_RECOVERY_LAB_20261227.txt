@@ -6,9 +6,14 @@ PUBLISHER=existing workflow, existing fixed publisher; explicit versioned approv
 PUBLISHER_LOCAL_TESTS=YAML parses; bash syntax valid; exact approved ref accepts; main,mother,candidate,unapproved LAB,wrong repository rejected
 METADATA=Italian TMDb search stays in the selected metadata catalogue; no assumption of Italian audio or playable rights; official country IT availability link restricted to HTTPS TMDb; no stream-bypass change
 PLAYER=detach old listener before release/reattach; safe error-code diagnosis; direct authorized catalogue still uses original player
-KOTLIN_JUNIT_AND_ANDROID_CI=NOT_RUN
+KOTLIN_JUNIT_AND_ANDROID_CI=PASS_run52089372823_job161064277000
 PHYSICAL_PROVIDER_ACCEPTANCE=NOT_VERIFIED
-NEXT=Review exact diff, run existing Scudo360 and signed TV build; verify authorized playback first, then apply on registered TV work branch and verify fixed code. No new build/publish from this prep branch.
+NEXT=TV695 signed artifact available, retain fixed TV694 until explicit trial-delivery decision on revised metadata fallback; actual licensed playback not certified. Reuse verified app blobs/artifact, do not rebuild merely for control-only publisher corrections.
 PUBLISHER_RETRY=exact equal-version verified APK reuses existing channel; older preserved; equal version mismatched checksum denied; last-good digest checked before rename; metadata failure rollback path
 PUBLISHER_RETRY_LOCAL_MOCKS=3/3 PASS no release mutation: equal, mismatch, older
 PRIVATE_APP_CI=run52089372823 exact app commit04ec1fd254b6969354da6cc5296a20ab62fe0780; publisher second refinement is control-only, not an app source change
+TV695_BUILD=695;1.7.766;run52089372823;job161064277000;Scudo360 cumulative and Quality PASS;Android9 local regression PASS;APK signature and package verified
+TV695_ARTIFACT=17968631528;artifact_zip_sha256=146b39f5a912ce825238efc4fab5a18a54df2a3732f79c8ebd703b7d3aa745c1;TV_APK_SHA256=5b0b20c72b1adae194a1b49941f28c7b3ae732380907aab34e33337a2ff82264;bytes=41204391
+TV695_DELIVERY=private_CI_only;library_save_rejected_storage_limit;fixed_channel_6920196_still_TV694_digest_d718b2460b24870060cb65eb6719b526ebf406b291442f2b4962316ded2205b8
+CORE_R44_CANDIDATE=db8aa45940584bf2453ae035068c5d420d925ef3;run52089591204;30_tests_pass;canonical_main_R43;no_fanout_or_production_deploy
+MOBILE_PROTECTED=lab/vision-evolution-lab219-mobile-20261227@a4cf2c934cf4d309c56998c180c0002e86870712
