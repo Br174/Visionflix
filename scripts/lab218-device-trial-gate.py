@@ -5,7 +5,7 @@ import argparse
 import json
 import xml.etree.ElementTree as ET
 
-BASE = {'nativePlayerRendersSyntheticVideoWithoutNetwork','repeatedNativePlayerCreationAndReleaseOnAndroid','newPipeEncodingActuallyWorksOnOldAndroid','repeatedPreviewStopRestoresLayout'}
+BASE = {'nativePlayerRendersSyntheticVideoWithoutNetwork','repeatedNativePlayerCreationAndReleaseOnAndroid','newPipeEncodingActuallyWorksOnOldAndroid','repeatedPreviewStopRestoresLayout','movieAudioGuardRestoresVolumeOnLocalSourceTransition'}
 LOCAL = {'localNativePosterExpandsThreeCardsAndRestores','localNativeHomeRowExpandsThreeCardsAndRestores','localNativeFeaturedRendersAndRestores','localNativeUnavailableSourceRestoresPosterWithoutFallback'}
 LIVE = {'liveNativePosterExpandsThreeCardsAndRestoresOnFocusChange','liveNativeFeaturedRendersAndRestoresOnFocusChange'}
 TRIAL_BRANCH = 'lab/vision-evolution-lab218-tv-native-preview-20261223'
@@ -56,7 +56,7 @@ if __name__ == '__main__':
     args = parser.parse_args()
     result = classify(args.root, args.branch, args.runtime_status, args.live_required, args.trial)
     args.output.write_text(json.dumps(result, indent=2) + '\n')
-    print('LAB217_ANDROID28_RUNTIME_PASS=4')
+    print(f'LAB217_ANDROID28_RUNTIME_PASS={len(BASE)}')
     print('LAB218_LOCAL_NATIVE_PREVIEW_PASS=4')
     print('LAB218_ONLINE_MEDIA_STATUS=' + result['result'])
     if result['result'] == 'LIVE_PASS':
