@@ -26,6 +26,7 @@ internal class ItalianMovieGate(private val context: Context?) {
         if (provider is IptvProvider && (BuildConfig.APP_LAYOUT != "tv" || item !is Movie)) return true
         val tv = BuildConfig.APP_LAYOUT == "tv"
         val italianSource = provider != null && provider !is TmdbProvider && StrictItalianSearchPolicy.italianCatalogue(provider.language)
+        if (tv && StrictItalianSearchPolicy.italianMetadataCatalogue(provider is TmdbProvider, provider?.language, confirmedOnly)) return true
         if (tv && !italianSource) return false
         val id = when (item) {
             is Movie -> item.id

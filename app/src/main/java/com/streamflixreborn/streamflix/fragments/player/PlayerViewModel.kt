@@ -165,7 +165,10 @@ class PlayerViewModel(
         }
 
         if (com.streamflixreborn.streamflix.BuildConfig.APP_LAYOUT == "tv" && videoType is Video.Type.Movie && !italianCatalogueOrigin) {
-            _state.emit(State.FailedLoadingServers(Exception("Selezionare un catalogo italiano autorizzato per riprodurre il film")))
+            val message = if (provider is com.streamflixreborn.streamflix.providers.TmdbProvider)
+                "TMDb offre informazioni, non un flusso video autorizzato. Apri Dove guardare in Italia nella scheda del film."
+            else "Questa fonte non è identificata come catalogo italiano."
+            _state.emit(State.FailedLoadingServers(Exception(message)))
             return@launch
         }
         var primaryError: Throwable? = null

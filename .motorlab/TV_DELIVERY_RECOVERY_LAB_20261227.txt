@@ -1,0 +1,11 @@
+VISION EVOLUTION — TV DELIVERY + METADATA/PLAYER RECOVERY LAB
+BASE_SOURCE_SHA=ce97112d78a3a6adddf1bb530c8d367dbb780a68
+SCOPE=Isolated preparation on 2026-12-27; do not activate publication until the user-approved TV source branch receives the verified candidate
+CURRENT_TV=694;Downloader=6920196;preserve current public channel and mobile branch
+PUBLISHER=existing workflow, existing fixed publisher; explicit versioned approved work ref rather than hardcoded LAB-number cases; same signing, immutable release and checksum; verification of fixed numeric destination for every actual update
+PUBLISHER_LOCAL_TESTS=YAML parses; bash syntax valid; exact approved ref accepts; main,mother,candidate,unapproved LAB,wrong repository rejected
+METADATA=Italian TMDb search stays in the selected metadata catalogue; no assumption of Italian audio or playable rights; official country IT availability link restricted to HTTPS TMDb; no stream-bypass change
+PLAYER=detach old listener before release/reattach; safe error-code diagnosis; direct authorized catalogue still uses original player
+KOTLIN_JUNIT_AND_ANDROID_CI=NOT_RUN
+PHYSICAL_PROVIDER_ACCEPTANCE=NOT_VERIFIED
+NEXT=Review exact diff, run existing Scudo360 and signed TV build; verify authorized playback first, then apply on registered TV work branch and verify fixed code. No new build/publish from this prep branch.

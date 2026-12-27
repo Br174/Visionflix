@@ -26,6 +26,7 @@ internal class ItalianMoviePlayback : Player.Listener {
 
     fun prepare(player: Player, ctx: Context, movie: Boolean, italianCatalogue: Boolean = false) {
         if (attached !== player) {
+            detach()
             attached = player
             player.addListener(this)
             muted = false
@@ -47,6 +48,20 @@ internal class ItalianMoviePlayback : Player.Listener {
         muted = true
         player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
             .clearOverridesOfType(C.TRACK_TYPE_AUDIO).setPreferredAudioLanguages("it","ita").build()
+    }
+
+    // Do not retain a released player or let stale callbacks affect the next one.
+    fun detach() {
+        val player = attached
+        attached = null
+        if (player != null) {
+            runCatching { player.removeListener(this) }
+            if (muted) runCatching { player.volume = originalVolume }
+        }
+        muted = false
+        active = false
+        moviePlayback = false
+        rejected = false
     }
 
     override fun onTracksChanged(tracks: Tracks) {

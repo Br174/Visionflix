@@ -13,6 +13,22 @@ internal object StrictItalianSearchPolicy {
         language.orEmpty().trim().lowercase(java.util.Locale.ROOT).replace('_','-')
             .substringBefore('-') in setOf("it", "ita")
 
+    // TMDb supplies localized metadata only; it is not proof of playable Italian audio.
+    fun italianMetadataCatalogue(metadataOnly: Boolean, language: String?, confirmedOnly: Boolean): Boolean =
+        metadataOnly && italianCatalogue(language) && !confirmedOnly
+
+    // The TMDb watch-provider API gives an information page for the requested
+    // country, not a stream. Only open its HTTPS origin; never its arbitrary iframe.
+    fun officialItalianWatchPage(link: String?): String? = runCatching {
+        val candidate = link ?: return@runCatching null
+        val uri = java.net.URI(candidate)
+        candidate.takeIf {
+            uri.scheme == "https" && uri.host in setOf("www.themoviedb.org", "themoviedb.org") &&
+                uri.userInfo == null && (uri.port == -1 || uri.port == 443) &&
+                uri.path.orEmpty().startsWith("/movie/") && uri.path.orEmpty().endsWith("/watch")
+        }
+    }.getOrNull()
+
     // LAB220 TV: unknown from a verified registered Italian source is allowed.
     // It is not marked confirmed and foreign-only evidence is always rejected.
     fun permitsItalianCatalogue(eligible: Boolean, evidence: Lab186AudioEvidencePolicy.Evidence): Boolean =

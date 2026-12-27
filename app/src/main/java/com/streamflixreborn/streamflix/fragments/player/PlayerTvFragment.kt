@@ -1514,7 +1514,7 @@ class PlayerTvFragment : Fragment() {
                         Log.i("PlayerTvFragment", "Playback failed, trying next server: ${nextServer.name}")
                         viewModel.getVideo(nextServer)
                     } else if (isAdded) {
-                        sourceFailure("Il lettore non è riuscito a riprodurre il video.")
+                        sourceFailure("Il lettore non è riuscito a riprodurre il video.\nCodice: " + error.errorCodeName)
                     }
                 }
                 })
@@ -2067,6 +2067,7 @@ class PlayerTvFragment : Fragment() {
             binding.settings.player = null
             binding.settings.subtitleView = null
             if (::player.isInitialized) {
+                italianMoviePlayback.detach()
                 player.release()
             }
             if (::mediaSession.isInitialized) {

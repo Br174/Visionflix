@@ -34,6 +34,8 @@ assert 'StrictItalianSearchPolicy.permitsOnDemand' in gate
 assert 'StrictItalianSearchPolicy.permitsItalianCatalogue' in gate
 assert 'Lab186AudioEvidencePolicy.catalogueEvidence' in gate
 assert 'provider !is TmdbProvider' in gate
+assert 'StrictItalianSearchPolicy.italianMetadataCatalogue' in gate
+assert '(provider is TmdbProvider || !StrictItalianSearchPolicy.italianCatalogue(provider.language))' not in vm
 assert 'movieGate.hasVisible' in vm
 assert 'is IptvProvider' in gate
 from xml.etree import ElementTree as ET
@@ -51,6 +53,8 @@ for cls,case in [('Lab150AdvancedFiltersTest','neutralAudioDoesNotForceItalianOr
                  ('WebChallengePresentationPolicyTest','persistentVerificationRemainsVisibleToUser'),
                  ('WebChallengePresentationPolicyTest','noChallengeOrMissingObservationDoesNotShow'),
                  ('StrictItalianSearchPolicyTest','italianSourceAcceptsUnknownButNotKnownForeignOrForeignSource'),
+                 ('StrictItalianSearchPolicyTest','italianMetadataVisibilityDoesNotClaimConfirmedAudio'),
+                 ('StrictItalianSearchPolicyTest','italianWatchInfoIsNotAnArbitraryPlaybackEndpoint'),
                  ('Lab186AudioEvidencePolicyTest','catalogueEditionTagsRecognizeItalianWithoutInventingAudio'),
                  ('Lab186AudioEvidencePolicyTest','unknownTrackCodeIsNotProofOfForeignAndTrackLabelIsSecondary'),
                  ('Lab152GlobalCatalogTest','editionTagsMergeButDistinctCatalogueEndpointsRemainAlternatives'),

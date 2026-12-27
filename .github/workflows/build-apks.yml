@@ -30,6 +30,7 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       device_test_only: ${{ steps.runtime_preview.outputs.device_test_only }}
+      publish_tv: ${{ steps.publish_scope.outputs.enabled }}
     steps:
       - name: Progress 5% - accepted
         run: echo "[UAB_PROGRESS=5] Visionflix adapter preso in carico"
@@ -61,6 +62,19 @@ jobs:
           echo "UAB_STAGE=$UAB_STAGE" >> "$GITHUB_ENV"
           echo "stage=$UAB_STAGE" >> "$GITHUB_OUTPUT"
           echo "[UAB_PROGRESS=15] Stage=$UAB_STAGE; pubblicazione permanente consentita solo a MADRE"
+
+      - name: Read existing owner-authorized fixed TV publishing scope
+        id: publish_scope
+        if: steps.stage.outputs.stage == 'LAB' && github.event_name == 'push'
+        shell: bash
+        run: |
+          set -euo pipefail
+          if bash .github/scripts/publish-fixed-lab-downloader.sh --check-policy; then
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+            echo "No authorized TV publication scope; signed private artifacts remain available."
+          fi
 
       - name: Run LAB signing policy regression checks
         if: steps.stage.outputs.stage == 'LAB'
@@ -1569,27 +1583,15 @@ jobs:
           echo "[MOTORLAB_ACTIVE_VISION_ADVANCED] $GITHUB_SHA" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Publish authorized LAB prerelease automatically
-        if: env.LAB218_DEVICE_TEST_ONLY != 'true' && steps.stage.outputs.stage == 'LAB' && github.event_name == 'push' && (startsWith(github.ref_name, 'lab/visionflix-') || github.ref_name == 'lab/vision-evolution-lab213-20261222' || github.ref_name == 'lab/vision-evolution-lab217-tv-native-crash-20261223')
+        if: env.LAB218_DEVICE_TEST_ONLY != 'true' && steps.publish_scope.outputs.enabled == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
         shell: bash
         run: |
           set -euo pipefail
-          # Opt-in is versioned in LAB branches only, so no unapproved branches publish.
-          if [ ! -f .motorlab/LAB_AUTOPUBLISH_POLICY.txt ]; then
-            echo "No LAB automatic-publication policy found in this branch. No publication."
-            exit 0
-          fi
-          grep -Fxq 'AUTO_PUBLISH_VERIFIED_LAB=true' .motorlab/LAB_AUTOPUBLISH_POLICY.txt
-          grep -Fxq 'PROMOTE_MADRE=false' .motorlab/LAB_AUTOPUBLISH_POLICY.txt
-          case "$GITHUB_REF_NAME" in
-            lab/visionflix-*) ;;
-            lab/vision-evolution-lab213-20261222) grep -Fxq 'ADDITIONAL_APPROVED_LAB=lab/vision-evolution-lab213-20261222' .motorlab/LAB_AUTOPUBLISH_POLICY.txt ;;
-            lab/vision-evolution-lab217-tv-native-crash-20261223)
-              grep -Fxq 'ADDITIONAL_APPROVED_LAB=lab/vision-evolution-lab217-tv-native-crash-20261223' .motorlab/LAB_AUTOPUBLISH_POLICY.txt
-              grep -Fxq 'LAB217_PUBLISH_TV_ONLY=true' .motorlab/LAB_AUTOPUBLISH_POLICY.txt ;;
-            *) echo "::error::LAB autodelivery restricted to Visionflix namespaced branches"; exit 74 ;;
-          esac
+          bash .github/scripts/publish-fixed-lab-downloader.sh --check-policy
+          node scripts/motorlab-active-guard.mjs
+          test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/$GITHUB_REF_NAME" --jq .object.sha)" = "$GITHUB_SHA"
           test "${VISIONFLIX_SIGNING_MODE:-}" = "permanent-v1"
           test -s /tmp/Verlezza-Vision-TV.apk
           test -s /tmp/Verlezza-Vision-Mobile.apk
@@ -1615,26 +1617,13 @@ jobs:
           # GitHub's restricted workflow token may not create a release tag pointing
           # directly to a LAB commit that modifies .github/workflows/.
           # Tag is only a distribution anchor; release notes pin the exact tested LAB SHA.
-          if [ "$GITHUB_REF_NAME" = 'lab/vision-evolution-lab217-tv-native-crash-20261223' ]; then
-            test "$APP_VERSION_CODE" -gt 671
-            (cd /tmp && sha256sum Verlezza-Vision-TV.apk > LAB217-TV-SHA256SUMS.txt)
-            zip -q -j /tmp/Vision-Evolution-LAB217-TV.zip /tmp/Verlezza-Vision-TV.apk /tmp/LAB217-TV-SHA256SUMS.txt /tmp/apk-info.txt /tmp/signature-info.txt
-            unzip -tq /tmp/Vision-Evolution-LAB217-TV.zip
-            gh release create "$tag" /tmp/Verlezza-Vision-TV.apk /tmp/Vision-Evolution-LAB217-TV.zip \
-              --repo "$GITHUB_REPOSITORY" --target main \
-              --title "Vision Evolution LAB217 TV - $APP_VERSION_NAME" \
-              --notes-file "$RUNNER_TEMP/visionflix-lab-release.md" --prerelease --latest=false
-          else
-          gh release create "$tag" \
-            /tmp/Verlezza-Vision-TV.apk#Verlezza-Vision-TV-LAB.apk \
-            /tmp/Verlezza-Vision-Mobile.apk#Verlezza-Vision-Mobile-LAB.apk \
-            /tmp/Verlezza-Vision-LAB.zip#Verlezza-Vision-LAB.zip \
-            --repo "$GITHUB_REPOSITORY" \
-            --target "main" \
-            --title "Verlezza Vision LAB - $APP_VERSION_NAME (build $APP_VERSION_CODE)" \
-            --notes-file "$RUNNER_TEMP/visionflix-lab-release.md" \
-            --prerelease --latest=false
-          fi
+          (cd /tmp && sha256sum Verlezza-Vision-TV.apk > TV-SHA256SUMS.txt)
+          zip -q -j /tmp/Vision-Evolution-TV-LAB.zip /tmp/Verlezza-Vision-TV.apk /tmp/TV-SHA256SUMS.txt /tmp/apk-info.txt /tmp/signature-info.txt
+          unzip -tq /tmp/Vision-Evolution-TV-LAB.zip
+          gh release create "$tag" /tmp/Verlezza-Vision-TV.apk /tmp/Vision-Evolution-TV-LAB.zip \
+            --repo "$GITHUB_REPOSITORY" --target main \
+            --title "Vision Evolution TV LAB - $APP_VERSION_NAME" \
+            --notes-file "$RUNNER_TEMP/visionflix-lab-release.md" --prerelease --latest=false
           gh api "repos/$GITHUB_REPOSITORY/releases/tags/$tag" \
             --jq '{tag_name, prerelease, draft, assets: [.assets[].name]}' \
             | tee -a "$GITHUB_STEP_SUMMARY"
@@ -1757,7 +1746,7 @@ jobs:
   publish_fixed_lab_downloader:
     name: Update fixed LAB Downloader link (no main or MADRE changes)
     needs: build
-    if: ${{ needs.build.outputs.device_test_only != 'true' && github.event_name == 'push' && (startsWith(github.ref, 'refs/heads/lab/visionflix-') || github.ref == 'refs/heads/lab/vision-evolution-lab213-20261222' || github.ref == 'refs/heads/lab/vision-evolution-lab217-tv-native-crash-20261223') }}
+    if: ${{ needs.build.result == 'success' && needs.build.outputs.device_test_only != 'true' && needs.build.outputs.publish_tv == 'true' }}
     runs-on: ubuntu-latest
     concurrency:
       group: visionflix-lab-fixed-downloader-channel
@@ -1783,9 +1772,8 @@ jobs:
           grep -Fxq 'PROTECTED_OLD_CODES=3875230,4768904,3938567' .motorlab/LAB_FIXED_DOWNLOADER_POLICY_V1.txt
           grep -Fxq 'PREFERRED_USER_CODE=6920196' .motorlab/LAB_FIXED_DOWNLOADER_POLICY_V1.txt
           grep -Fxq 'PREFERRED_USER_CODE_EXPECTED_URL=https://github.com/Br174/Visionflix/releases/download/visionflix-lab-current/Verlezza-Vision-TV.apk' .motorlab/LAB_FIXED_DOWNLOADER_POLICY_V1.txt
-          grep -Fxq 'AFTVNEWS_CODE_MAPPING_STATUS=UNVERIFIED' .motorlab/LAB_FIXED_DOWNLOADER_POLICY_V1.txt
-          grep -Fxq 'AUTO_PUBLISH_VERIFIED_LAB=true' .motorlab/LAB_AUTOPUBLISH_POLICY.txt
           bash -n .github/scripts/publish-fixed-lab-downloader.sh
+          bash .github/scripts/publish-fixed-lab-downloader.sh --check-policy
           echo 'enabled=true' >> "$GITHUB_OUTPUT"
 
       - name: Download THIS build's verified APKs and checksums
@@ -1796,6 +1784,7 @@ jobs:
           path: ${{ runner.temp }}/lab-channel-input
 
       - name: Promote newer signed LAB APK to unchanged public URL
+        id: update
         if: steps.gate.outputs.enabled == 'true'
         shell: bash
         env:
@@ -1806,7 +1795,7 @@ jobs:
           echo 'LAB URL GitHub verificata dal publisher; codice AFTVnews 6920196 da verificare separatamente tramite destinazione effettiva.' >> "$GITHUB_STEP_SUMMARY"
 
       - name: Verify Downloader number 6920196 against exact TV APK
-        if: steps.gate.outputs.enabled == 'true' && github.ref_name == 'lab/vision-evolution-lab217-tv-native-crash-20261223'
+        if: steps.gate.outputs.enabled == 'true' && steps.update.outputs.updated == 'true'
         shell: bash
         env:
           SOURCE_DIR: ${{ runner.temp }}/lab-channel-input
@@ -1839,5 +1828,5 @@ jobs:
             curl --fail --location --retry 2 --max-time 120 --silent --show-error "$target" -o "$downloaded"
           fi
           test "$(sha256sum "$downloaded" | awk '{print $1}')" = "$EXPECTED_TV_SHA"
-          echo "[PROGRESS=100] DOWNLOADER 6920196 verified exact destination and LAB217 TV SHA256" | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "[PROGRESS=100] DOWNLOADER 6920196 verified exact destination and TV SHA256" | tee -a "$GITHUB_STEP_SUMMARY"
 

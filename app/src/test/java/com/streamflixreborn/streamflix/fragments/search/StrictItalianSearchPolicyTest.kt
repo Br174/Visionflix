@@ -37,4 +37,21 @@ class StrictItalianSearchPolicyTest {
             assertFalse(StrictItalianSearchPolicy.permitsItalianCatalogue(false, evidence))
     }
 
+
+    @Test fun italianMetadataVisibilityDoesNotClaimConfirmedAudio() {
+        assertTrue(StrictItalianSearchPolicy.italianMetadataCatalogue(true, "it", false))
+        assertTrue(StrictItalianSearchPolicy.italianMetadataCatalogue(true, "it-IT", false))
+        assertFalse(StrictItalianSearchPolicy.italianMetadataCatalogue(true, "it", true))
+        assertFalse(StrictItalianSearchPolicy.italianMetadataCatalogue(true, "en", false))
+        assertFalse(StrictItalianSearchPolicy.italianMetadataCatalogue(false, "it", false))
+    }
+
+    @Test fun italianWatchInfoIsNotAnArbitraryPlaybackEndpoint() {
+        val trusted = "https://www.themoviedb.org/movie/123/watch?locale=IT"
+        assertEquals(trusted, StrictItalianSearchPolicy.officialItalianWatchPage(trusted))
+        assertNull(StrictItalianSearchPolicy.officialItalianWatchPage("https://www.themoviedb.org.evil.test/movie/123/watch"))
+        assertNull(StrictItalianSearchPolicy.officialItalianWatchPage("http://www.themoviedb.org/movie/123/watch"))
+        assertNull(StrictItalianSearchPolicy.officialItalianWatchPage("https://www.themoviedb.org@evil.test/movie/123/watch"))
+        assertNull(StrictItalianSearchPolicy.officialItalianWatchPage(null))
+    }
 }

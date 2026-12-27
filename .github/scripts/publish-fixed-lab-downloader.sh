@@ -1,23 +1,45 @@
 #!/usr/bin/env bash
 # Permanent LAB test download channel. Old Downloader codes and MADRE remain untouched.
 set -euo pipefail
+# Sole policy gate for the current authorized TV LAB update family. The LAB number
+# and descriptive branch name are not authorization. Historical branches retain
+# their own old workflow; this branch and descendants use the versioned opt-in.
+policy_gate() {
+  test "${GITHUB_REPOSITORY:-}" = "Br174/Visionflix" || return 71
+  [[ "${GITHUB_REF_NAME:-}" == lab/* ]] || return 71
+  for policy in .motorlab/LAB_AUTOPUBLISH_POLICY.txt .motorlab/LAB_FIXED_DOWNLOADER_POLICY_V1.txt; do
+    test -f "$policy" || return 71
+    grep -Fxq 'TARGET_REPOSITORY=Br174/Visionflix' "$policy" || return 71
+    grep -Fxq 'TARGET_NAMESPACE=lab/*' "$policy" || return 71
+    grep -Fxq "APPROVED_WORK_REF=$GITHUB_REF_NAME" "$policy" || return 71
+    grep -Fxq 'DELIVERY_SCOPE=TV_ONLY' "$policy" || return 71
+    grep -Fxq 'ACTIVE_FAMILY_REF=motorlab/active-verlezza-vision' "$policy" || return 71
+    grep -Fxq 'EXPECTED_TV_LABEL=Vision Evolution' "$policy" || return 71
+  done
+  grep -Fxq 'AUTO_PUBLISH_VERIFIED_LAB=true' .motorlab/LAB_AUTOPUBLISH_POLICY.txt || return 71
+  grep -Fxq 'PROMOTE_MADRE=false' .motorlab/LAB_AUTOPUBLISH_POLICY.txt || return 71
+  grep -Fxq 'AUTO_UPDATE_FIXED_LAB_URL=true' .motorlab/LAB_FIXED_DOWNLOADER_POLICY_V1.txt || return 71
+  grep -Fxq 'PROMOTE_MAIN_MADRE_PRODUCTION=false' .motorlab/LAB_FIXED_DOWNLOADER_POLICY_V1.txt || return 71
+  grep -Fxq 'PROTECTED_OLD_CODES=3875230,4768904,3938567' .motorlab/LAB_FIXED_DOWNLOADER_POLICY_V1.txt || return 71
+  grep -Fxq 'PREFERRED_USER_CODE=6920196' .motorlab/LAB_FIXED_DOWNLOADER_POLICY_V1.txt || return 71
+  grep -Fxq 'PREFERRED_USER_CODE_EXPECTED_URL=https://github.com/Br174/Visionflix/releases/download/visionflix-lab-current/Verlezza-Vision-TV.apk' .motorlab/LAB_FIXED_DOWNLOADER_POLICY_V1.txt || return 71
+  grep -Fxq 'REQUIRE_CERT_SHA256=ae10b6198ccb567386af37ad8b92d9ad40aa5bada469b8528811d447fc9612f6' .motorlab/LAB_FIXED_DOWNLOADER_POLICY_V1.txt || return 71
+  grep -Fxq 'REQUIRE_PACKAGE=com.br174.visionflix.tv.debug' .motorlab/LAB_FIXED_DOWNLOADER_POLICY_V1.txt || return 71
+}
+if [[ "${1:-}" == --check-policy ]]; then
+  policy_gate
+  exit
+fi
 repo="$GITHUB_REPOSITORY"; run_id="$GITHUB_RUN_ID"; dir="$SOURCE_DIR"; branch="$GITHUB_REF_NAME"
 channel="visionflix-lab-current"; asset="Verlezza-Vision-TV.apk"
 url="https://github.com/$repo/releases/download/$channel/$asset"
 cert="ae10b6198ccb567386af37ad8b92d9ad40aa5bada469b8528811d447fc9612f6"
 test "$repo" = "Br174/Visionflix"
-case "$branch" in
-  lab/visionflix-*) expected_label="Verlezza Vision";;
-  lab/vision-evolution-lab213-20261222)
-    grep -Fxq 'ADDITIONAL_APPROVED_LAB=lab/vision-evolution-lab213-20261222' .motorlab/LAB_FIXED_DOWNLOADER_POLICY_V1.txt
-    grep -Fxq 'ADDITIONAL_APPROVED_LAB=lab/vision-evolution-lab213-20261222' .motorlab/LAB_AUTOPUBLISH_POLICY.txt
-    expected_label="Vision Evolution";;
-  lab/vision-evolution-lab217-tv-native-crash-20261223)
-    grep -Fxq 'ADDITIONAL_APPROVED_LAB=lab/vision-evolution-lab217-tv-native-crash-20261223' .motorlab/LAB_FIXED_DOWNLOADER_POLICY_V1.txt
-    grep -Fxq 'LAB217_PUBLISH_TV_ONLY=true' .motorlab/LAB_AUTOPUBLISH_POLICY.txt
-    expected_label="Vision Evolution";;
-  *) exit 71;;
-esac
+policy_gate
+expected_label="Vision Evolution"
+# Recheck active family and exact live source before publishing.
+node scripts/motorlab-active-guard.mjs
+test "$(gh api "repos/$repo/git/ref/heads/$branch" --jq .object.sha)" = "$GITHUB_SHA"
 grep -Fxq "AUTO_UPDATE_FIXED_LAB_URL=true" .motorlab/LAB_FIXED_DOWNLOADER_POLICY_V1.txt
 grep -Fxq "PROMOTE_MAIN_MADRE_PRODUCTION=false" .motorlab/LAB_FIXED_DOWNLOADER_POLICY_V1.txt
 grep -Fxq "PROTECTED_OLD_CODES=3875230,4768904,3938567" .motorlab/LAB_FIXED_DOWNLOADER_POLICY_V1.txt
@@ -59,7 +81,11 @@ else
   old_notes="$(gh release view "$channel" -R "$repo" --json body,isDraft,isPrerelease --jq '. | select(.isDraft == false and .isPrerelease == true) | .body')"
   old_code="$(sed -n 's/^VERSION_CODE=//p' <<< "$old_notes" | sed -n '1p')"
   [[ "$old_code" =~ ^[0-9]+$ ]] || { echo "::error::Existing channel not recognized, refusing overwrite"; exit 76; }
-  if (( code <= old_code )); then echo "[LAST_GOOD] Stable code $old_code is newer or equal, preserving"; exit 0; fi
+  if (( code <= old_code )); then
+    echo "[LAST_GOOD] Stable code $old_code is newer or equal, preserving"
+    echo "updated=false" >> "$GITHUB_OUTPUT"
+    exit 0
+  fi
   release_id="$(gh api "repos/$repo/releases/tags/$channel" --jq .id)"
   old_id="$(gh api --paginate "repos/$repo/releases/$release_id/assets?per_page=100" --jq '.[] | select(.name == "Verlezza-Vision-TV.apk") | .id' | sed -n '1p')"
   if [[ ! "$old_id" =~ ^[0-9]+$ ]]; then
@@ -105,5 +131,6 @@ if [[ "$verified" != 1 ]]; then
   echo "::error::Permanent LAB URL checksum invalid; no new code announced"; exit 81
 fi
 gh release edit "$channel" -R "$repo" --title "Verlezza Vision LAB fixed channel ($code)" --notes-file "$notes" --prerelease --latest=false
+echo "updated=true" >> "$GITHUB_OUTPUT"
 echo "[VERIFIED_FIXED_LAB] code=$code sha256=$expected url=$url"
 { echo "### VERIFIED permanent LAB Downloader URL"; echo "$url"; echo "versionCode=$code sha256=$expected"; echo "Historic numeric codes unchanged"; } >> "$GITHUB_STEP_SUMMARY"

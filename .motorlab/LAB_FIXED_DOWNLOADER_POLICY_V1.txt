@@ -27,6 +27,12 @@ PROTECT_LAST_GOOD=true
 COST_ADDITIONAL_EUR=0
 NOTICE=AFTVnews_numeric_code_requires_one_time_external_creation_and_must_always_point_to_CHANNEL_URL_not_per_run_APK
 
-ADDITIONAL_APPROVED_LAB=lab/vision-evolution-lab213-20261222
 
-ADDITIONAL_APPROVED_LAB=lab/vision-evolution-lab217-tv-native-crash-20261223
+
+TARGET_REPOSITORY=Br174/Visionflix
+TARGET_NAMESPACE=lab/*
+DELIVERY_SCOPE=TV_ONLY
+ACTIVE_FAMILY_REF=motorlab/active-verlezza-vision
+EXPECTED_TV_LABEL=Vision Evolution
+APPROVED_WORK_REF=lab/vision-evolution-lab220-tv-20261227
+APPROVAL_SCOPE=Existing owner-approved TV LAB family; exact work ref only, no mobile distribution or main/MADRE.

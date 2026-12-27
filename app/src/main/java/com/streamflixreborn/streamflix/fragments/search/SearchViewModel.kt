@@ -698,7 +698,7 @@ class SearchViewModel(database: AppDatabase, availabilityContext: Context? = nul
             val provider = UserPreferences.currentProvider
                 ?: throw IllegalStateException("Seleziona prima un provider")
             if (BuildConfig.APP_LAYOUT == "tv" && provider !is IptvProvider &&
-                (provider is TmdbProvider || !StrictItalianSearchPolicy.italianCatalogue(provider.language))) {
+                !StrictItalianSearchPolicy.italianCatalogue(provider.language)) {
                 searchGlobal(query, "it", filters)
                 return
             }

@@ -896,6 +896,33 @@ class MovieViewHolder(
         }
     }
 
+    private fun openItalianWatchInfo(movieId: Int, anchor: View) {
+        val lifecycleOwner = anchor.findViewTreeLifecycleOwner() ?: return
+        lifecycleOwner.lifecycleScope.launch {
+            try {
+                val watchPage = withContext(Dispatchers.IO) {
+                    val details = com.streamflixreborn.streamflix.utils.TMDb3.Movies.details(
+                        movieId = movieId,
+                        language = "it",
+                        appendToResponse = listOf(com.streamflixreborn.streamflix.utils.TMDb3.Params.AppendToResponse.Movie.WATCH_PROVIDERS)
+                    )
+                    com.streamflixreborn.streamflix.fragments.search.StrictItalianSearchPolicy.officialItalianWatchPage(
+                        details.watchProviders?.results?.get("IT")?.link
+                    )
+                }
+                if (watchPage == null) {
+                    Toast.makeText(context, "Nessuna disponibilità ufficiale trovata in Italia.", Toast.LENGTH_LONG).show()
+                    return@launch
+                }
+                context.startActivity(Intent(Intent.ACTION_VIEW, watchPage.toUri()))
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Toast.makeText(context, "Impossibile aprire la disponibilità ufficiale in Italia.", Toast.LENGTH_LONG).show()
+            }
+        }
+    }
+
     private fun displayMovieTv(binding: ContentMovieTvBinding) {
         binding.ivMoviePoster.run {
             loadMoviePoster(movie) {
@@ -956,10 +983,18 @@ class MovieViewHolder(
 
         binding.tvMovieOverview.text = movie.overview
 
+        val movieProvider = movie.providerName?.let { Provider.findByName(it) } ?: UserPreferences.currentProvider
+        val metadataOnly = movieProvider is com.streamflixreborn.streamflix.providers.TmdbProvider
+        val tmdbMovieId = if (metadataOnly) movie.id.toIntOrNull() else null
         binding.btnMovieWatchNow.apply {
             visibility = View.VISIBLE
             isEnabled = true
+            text = if (tmdbMovieId != null) "Dove guardare in Italia" else context.getString(R.string.movie_watch_now)
             setOnClickListener {
+                if (tmdbMovieId != null) {
+                    openItalianWatchInfo(tmdbMovieId, this)
+                    return@setOnClickListener
+                }
                 checkProviderAndRun {
                     findNavController().navigate(MovieTvFragmentDirections.actionMovieToPlayer(
                         id = movie.id,
