@@ -6,12 +6,18 @@ set -euo pipefail
 # their own old workflow; this branch and descendants use the versioned opt-in.
 policy_gate() {
   test "${GITHUB_REPOSITORY:-}" = "Br174/Visionflix" || return 71
-  [[ "${GITHUB_REF_NAME:-}" == lab/* ]] || return 71
+  local approved_ref="${GITHUB_REF_NAME:-}"
+  if [[ "$approved_ref" == distribution/vision-evolution-tv-owner ]]; then
+    test "${OWNER_DISTRIBUTION:-}" = true || return 71
+    jq -e --arg s "$ORIGINAL_SHA" --arg r "$ORIGINAL_RUN" --arg b "$ORIGINAL_BRANCH" --arg a "$APPROVED_WORK_REF" '.schema==1 and .owner_approved_tv_test_only==true and .mobile_public==false and .production==false and .source_sha==$s and .run==$r and .source_branch==$b and .approved_work_ref==$a' .motorlab/TV_OWNER_DELIVERY.json >/dev/null || return 71
+    approved_ref="$APPROVED_WORK_REF"
+  fi
+  [[ "$approved_ref" == lab/* ]] || return 71
   for policy in .motorlab/LAB_AUTOPUBLISH_POLICY.txt .motorlab/LAB_FIXED_DOWNLOADER_POLICY_V1.txt; do
     test -f "$policy" || return 71
     grep -Fxq 'TARGET_REPOSITORY=Br174/Visionflix' "$policy" || return 71
     grep -Fxq 'TARGET_NAMESPACE=lab/*' "$policy" || return 71
-    grep -Fxq "APPROVED_WORK_REF=$GITHUB_REF_NAME" "$policy" || return 71
+    grep -Fxq "APPROVED_WORK_REF=$approved_ref" "$policy" || return 71
     grep -Fxq 'DELIVERY_SCOPE=TV_ONLY' "$policy" || return 71
     grep -Fxq 'ACTIVE_FAMILY_REF=motorlab/active-verlezza-vision' "$policy" || return 71
     grep -Fxq 'EXPECTED_TV_LABEL=Vision Evolution' "$policy" || return 71
@@ -40,6 +46,13 @@ expected_label="Vision Evolution"
 # Recheck active family and exact live source before publishing.
 node scripts/motorlab-active-guard.mjs
 test "$(gh api "repos/$repo/git/ref/heads/$branch" --jq .object.sha)" = "$GITHUB_SHA"
+source_sha="$GITHUB_SHA"; source_branch="$branch"
+if [[ "$branch" == distribution/vision-evolution-tv-owner ]]; then
+  test "$(gh api "repos/$repo/git/ref/heads/$APPROVED_WORK_REF" --jq .object.sha)" = "$APPROVED_WORK_HEAD"
+  test "$(gh api "repos/$repo/git/ref/heads/$ORIGINAL_BRANCH" --jq .object.sha)" = "$ORIGINAL_SHA"
+  test "$(gh api "repos/$repo/compare/$APPROVED_WORK_HEAD...$ORIGINAL_SHA" --jq .status)" = ahead
+  source_sha="$ORIGINAL_SHA"; source_branch="$ORIGINAL_BRANCH"; run_id="$ORIGINAL_RUN"
+fi
 grep -Fxq "AUTO_UPDATE_FIXED_LAB_URL=true" .motorlab/LAB_FIXED_DOWNLOADER_POLICY_V1.txt
 grep -Fxq "PROMOTE_MAIN_MADRE_PRODUCTION=false" .motorlab/LAB_FIXED_DOWNLOADER_POLICY_V1.txt
 grep -Fxq "PROTECTED_OLD_CODES=3875230,4768904,3938567" .motorlab/LAB_FIXED_DOWNLOADER_POLICY_V1.txt
@@ -56,7 +69,7 @@ code="$(grep -oE "versionCode='[0-9]+'" "$dir/apk-info.txt" | sed -n '1p' | cut 
 expected="$(sha256sum "$dir/$asset" | awk '{print $1}')"
 immutable="visionflix-lab-ci-$run_id"
 body="$(gh release view "$immutable" -R "$repo" --json body,isDraft,isPrerelease --jq '. | select(.isDraft == false and .isPrerelease == true) | .body')"
-grep -Fq "Source commit: $GITHUB_SHA." <<< "$body" || { echo "::error::Source prerelease provenance mismatch"; exit 74; }
+grep -Fq "Source commit: $source_sha." <<< "$body" || { echo "::error::Source prerelease provenance mismatch"; exit 74; }
 mkdir -p "$RUNNER_TEMP/immutable"
 gh release download "$immutable" -R "$repo" -p "$asset" -D "$RUNNER_TEMP/immutable"
 test "$(sha256sum "$RUNNER_TEMP/immutable/$asset" | awk '{print $1}')" = "$expected" || { echo "::error::Source prerelease checksum mismatch"; exit 75; }
@@ -65,8 +78,8 @@ cat > "$notes" <<EOF
 Verlezza Vision TV LAB channel. TEST ONLY, not MADRE or production.
 VERSION_CODE=$code
 VERIFIED_TV_SHA256=$expected
-SOURCE_BRANCH=$branch
-SOURCE_COMMIT=$GITHUB_SHA
+SOURCE_BRANCH=$source_branch
+SOURCE_COMMIT=$source_sha
 VERIFIED_RUN=https://github.com/$repo/actions/runs/$run_id
 IMMUTABLE_SOURCE=https://github.com/$repo/releases/tag/$immutable
 SIGNING_CERT_SHA256=$cert
