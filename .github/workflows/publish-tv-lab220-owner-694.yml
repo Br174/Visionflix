@@ -1,0 +1,131 @@
+name: Deliver verified LAB220 build694 TV on owner fixed code
+on:
+  push:
+    branches:
+      - distribution/vision-evolution-lab220-tv-owner-694-20261227
+    paths:
+      - .github/workflows/publish-tv-lab220-owner-694.yml
+permissions:
+  contents: write
+  actions: read
+concurrency:
+  group: visionflix-lab-fixed-downloader-channel
+  cancel-in-progress: false
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    if: github.repository == 'Br174/Visionflix' && github.ref == 'refs/heads/distribution/vision-evolution-lab220-tv-owner-694-20261227'
+    env:
+      GH_TOKEN: ${{ github.token }}
+      ORIGINAL_SHA: ce97112d78a3a6adddf1bb530c8d367dbb780a68
+      ORIGINAL_RUN: '52068951759'
+      ORIGINAL_BRANCH: lab/vision-evolution-lab220-tv-20261227
+      BUNDLE_ID: '17960610102'
+      BUNDLE_SHA: c4ced4fc70d4de4c8d948c2675002bac7ccd104ecef41ecc5fad9fc7853ea7dc
+      RUNTIME_ID: '17960331116'
+      RUNTIME_SHA: d7da99d1b56a0b79db4634b785b973aba25fea40817029c5863d169793d6ff82
+      SCUDO_ID: '17959589348'
+      SCUDO_SHA: b85db379272f69b182e110d1a0a2086800c3a89b0c164a7a6fc7bad611b6923d
+      SIGNER_SHA: ae10b6198ccb567386af37ad8b92d9ad40aa5bada469b8528811d447fc9612f6
+      OLD_TV_SHA: c48c86786cb7f395be656b547e43b25cefde83a9cf5a1c3ee5fa926e9467eb4a
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify owner scope and successful exact original CI
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo "SOURCE_DIR=$RUNNER_TEMP/lab-owner-input" >> "$GITHUB_ENV"
+          bash -n .github/scripts/publish-fixed-lab-downloader.sh
+          grep -Fxq 'OWNER_FIXED_TV_TEST_ONLY=true' .motorlab/LAB220_FIXED_OWNER_694.txt
+          grep -Fxq "SOURCE_APP_HEAD=$ORIGINAL_SHA" .motorlab/LAB220_FIXED_OWNER_694.txt
+          grep -Fxq "ORIGINAL_RUN=$ORIGINAL_RUN" .motorlab/LAB220_FIXED_OWNER_694.txt
+          grep -Fxq 'VERSION_CODE=694' .motorlab/LAB220_FIXED_OWNER_694.txt
+          grep -Fxq 'PREFERRED_USER_CODE=6920196' .motorlab/LAB_FIXED_DOWNLOADER_POLICY_V1.txt
+          grep -Fxq 'PROMOTE_MAIN_MADRE_PRODUCTION=false' .motorlab/LAB_FIXED_DOWNLOADER_POLICY_V1.txt
+          actual="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$ORIGINAL_RUN" --jq '.head_sha + " " + .head_branch + " " + (.conclusion // "")')"
+          test "$actual" = "$ORIGINAL_SHA $ORIGINAL_BRANCH success"
+          for entry in "$BUNDLE_ID:$BUNDLE_SHA" "$RUNTIME_ID:$RUNTIME_SHA" "$SCUDO_ID:$SCUDO_SHA"; do
+            aid="${entry%%:*}"; digest="${entry#*:}"
+            actual="$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$aid" --jq '.workflow_run.head_sha + " " + (.workflow_run.id|tostring) + " " + .digest + " " + (.expired|tostring)')"
+            test "$actual" = "$ORIGINAL_SHA $ORIGINAL_RUN sha256:$digest false"
+          done
+      - name: Download exact signed bundle and verify actual APK and test evidence
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$SOURCE_DIR" "$RUNNER_TEMP/owner-evidence"
+          for entry in "$BUNDLE_ID:$BUNDLE_SHA:bundle" "$RUNTIME_ID:$RUNTIME_SHA:runtime" "$SCUDO_ID:$SCUDO_SHA:scudo"; do
+            IFS=: read -r aid digest name <<< "$entry"
+            gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$aid/zip" > "$RUNNER_TEMP/owner-evidence/$name.zip"
+            echo "$digest  $RUNNER_TEMP/owner-evidence/$name.zip" | sha256sum -c -
+          done
+          unzip -q "$RUNNER_TEMP/owner-evidence/bundle.zip" -d "$SOURCE_DIR"
+          (cd "$SOURCE_DIR" && sha256sum -c LAB-APK-SHA256SUMS.txt)
+          grep -Fxq permanent-v1 "$SOURCE_DIR/signing-mode.txt"
+          echo 'Original successful CI and pinned runtime/Scudo360 artifact digests verified; no repeated application tests.'
+          apksigner="$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort -V | tail -1)"
+          aapt="$(find "$ANDROID_HOME/build-tools" -type f -name aapt | sort -V | tail -1)"
+          test -x "$apksigner" && test -x "$aapt"
+          "$apksigner" verify --print-certs "$SOURCE_DIR/Verlezza-Vision-TV.apk" > "$SOURCE_DIR/signature-info.txt"
+          grep -Fq "$SIGNER_SHA" "$SOURCE_DIR/signature-info.txt"
+          "$aapt" dump badging "$SOURCE_DIR/Verlezza-Vision-TV.apk" > "$SOURCE_DIR/apk-info.txt"
+          grep -Fq "package: name='com.br174.visionflix.tv.debug' versionCode='694' versionName='1.7.765'" "$SOURCE_DIR/apk-info.txt"
+          grep -Fq "application-label:'Vision Evolution'" "$SOURCE_DIR/apk-info.txt"
+          echo "TV_SHA=$(sha256sum "$SOURCE_DIR/Verlezza-Vision-TV.apk" | awk '{print $1}')" >> "$GITHUB_ENV"
+      - name: Save immutable verified TV owner trial source
+        shell: bash
+        run: |
+          set -euo pipefail
+          immutable="visionflix-lab-ci-$ORIGINAL_RUN"
+          if ! gh release view "$immutable" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            cat > "$RUNNER_TEMP/owner-test-notes.txt" <<EOF
+          Vision Evolution 1.7.765, TV build 694. OWNER AUTHORIZED LAB TV TEST ONLY.
+          Source commit: $ORIGINAL_SHA.
+          Original build: https://github.com/$GITHUB_REPOSITORY/actions/runs/$ORIGINAL_RUN.
+          SHA-256: $TV_SHA.
+          Scudo360 cumulative and Quality r40, corrected language proof and eight local Android9 runtime tests passed. Original CI evidence pinned; physical TV acceptance pending.
+          Physical TV acceptance pending. No new numeric code, no MADRE or production.
+          EOF
+            gh release create "$immutable" "$SOURCE_DIR/Verlezza-Vision-TV.apk" -R "$GITHUB_REPOSITORY" --target "$ORIGINAL_SHA" --prerelease --latest=false --title 'Vision Evolution LAB220 TV owner trial 694' --notes-file "$RUNNER_TEMP/owner-test-notes.txt"
+          fi
+          info="$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$immutable")"
+          jq -e --arg sha "sha256:$TV_SHA" --arg s "$ORIGINAL_SHA" '.draft == false and .prerelease == true and (.body | contains($s)) and any(.assets[]; .name == "Verlezza-Vision-TV.apk" and .digest == $sha)' <<< "$info"
+      - name: Verify old 692 and promote exact TV using existing rollback publisher
+        shell: bash
+        run: |
+          set -euo pipefail
+          previous="$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/visionflix-lab-current")"
+          jq -e --arg old "sha256:$OLD_TV_SHA" '(.body | contains("VERSION_CODE=692")) and any(.assets[]; .name=="Verlezza-Vision-TV.apk" and .digest==$old)' <<< "$previous"
+          env GITHUB_SHA="$ORIGINAL_SHA" GITHUB_RUN_ID="$ORIGINAL_RUN" bash .github/scripts/publish-fixed-lab-downloader.sh
+          result="$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/visionflix-lab-current")"
+          jq -e --arg new "sha256:$TV_SHA" --arg old "sha256:$OLD_TV_SHA" '(.body | contains("VERSION_CODE=694")) and any(.assets[]; .name=="Verlezza-Vision-TV.apk" and .digest==$new) and any(.assets[]; .name=="Verlezza-Vision-TV-PREV-692-52068951759.apk" and .digest==$old)' <<< "$result"
+      - name: Verify Downloader 6920196 against exact owner TV trial APK
+        shell: bash
+        run: |
+          set -euo pipefail
+          target="https://github.com/$GITHUB_REPOSITORY/releases/download/visionflix-lab-current/Verlezza-Vision-TV.apk"
+          downloaded="$RUNNER_TEMP/downloader-6920196.response"
+          curl --fail --location --retry 2 --max-time 120 --silent --show-error https://go.aftvnews.com/6920196 -o "$downloaded"
+          if [[ "$(sha256sum "$downloaded" | awk '{print $1}')" != "$TV_SHA" ]]; then
+            python3 - "$downloaded" "$target" <<'PY'
+          from html.parser import HTMLParser
+          from pathlib import Path
+          import sys
+          class Links(HTMLParser):
+              def __init__(self):
+                  super().__init__()
+                  self.hrefs = []
+              def handle_starttag(self, tag, attrs):
+                  if tag == 'a': self.hrefs.extend(v for k,v in attrs if k == 'href')
+          p=Links()
+          raw=Path(sys.argv[1]).read_text(encoding="utf-8")
+          p.feed(raw)
+          if sys.argv[2] not in p.hrefs or "Redirect" not in raw or "6920196" not in raw:
+              raise SystemExit("AFTVnews does not advertise the approved exact destination")
+          print("AFTVnews HTML link verified: " + sys.argv[2])
+          PY
+            curl --fail --location --retry 2 --max-time 120 --silent --show-error "$target" -o "$downloaded"
+          fi
+          test "$(sha256sum "$downloaded" | awk '{print $1}')" = "$TV_SHA"
+          echo "DOWNLOADER_6920196=VERIFIED build694 sha256=$TV_SHA LIVE_PLAYBACK_ACCEPTANCE=PENDING_DEVICE" | tee -a "$GITHUB_STEP_SUMMARY"
