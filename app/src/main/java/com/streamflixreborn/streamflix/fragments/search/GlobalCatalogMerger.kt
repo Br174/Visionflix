@@ -36,6 +36,7 @@ object GlobalCatalogMerger {
                 if (bucket.none { candidate ->
                         candidate.javaClass == item.javaClass &&
                             provider(candidate) == provider(item) &&
+                            endpoint(candidate) == endpoint(item) &&
                             itemId(candidate) == itemId(item)
                     }) bucket.add(item)
             }
@@ -52,7 +53,7 @@ object GlobalCatalogMerger {
             val prior = previousByKey[key]
             // Avoid poster swaps and focus jumps for marginal metadata differences.
             val sameSource = entries.firstOrNull {
-                itemId(it) == prior?.let(::itemId) && provider(it) == prior?.let(::provider)
+                itemId(it) == prior?.let(::itemId) && provider(it) == prior?.let(::provider) && endpoint(it) == prior?.let(::endpoint)
             }
             val retained = entries.firstOrNull { preferredProviderName != null &&
                 provider(it) == preferredProviderName }
@@ -89,7 +90,7 @@ object GlobalCatalogMerger {
             is TvShow -> item.released?.get(Calendar.YEAR)
             else -> null
         }
-        val normalized = Normalizer.normalize(title.lowercase(Locale.ROOT), Normalizer.Form.NFD)
+        val normalized = Normalizer.normalize(Lab174FilteredSourcePolicy.cleanProviderTitle(title).lowercase(Locale.ROOT), Normalizer.Form.NFD)
             .replace(Regex("\\p{M}+"), "")
             .replace(Regex("[^a-z0-9]+"), " ")
             .trim()
@@ -101,6 +102,12 @@ object GlobalCatalogMerger {
             else -> "$kind:unverified:$normalized:${provider(item)}:$id"
         }
     }
+
+    private fun endpoint(item: AppAdapter.Item): String = when (item) {
+        is Movie -> item.providerEndpoint.orEmpty()
+        is TvShow -> item.providerEndpoint.orEmpty()
+        else -> ""
+    }.trimEnd('/')
 
     private fun provider(item: AppAdapter.Item): String = when (item) {
         is Movie -> item.providerName.orEmpty()

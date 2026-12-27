@@ -24,4 +24,17 @@ class StrictItalianSearchPolicyTest {
         assertEquals(com.streamflixreborn.streamflix.providers.AdvancedSearchFilters.ItalianFilter.YES,
             SavedSearchFilterState().italian)
     }
+
+    @Test fun italianSourceAcceptsUnknownButNotKnownForeignOrForeignSource() {
+        assertTrue(StrictItalianSearchPolicy.italianCatalogue("it"))
+        assertTrue(StrictItalianSearchPolicy.italianCatalogue("it-IT"))
+        assertFalse(StrictItalianSearchPolicy.italianCatalogue("en"))
+        assertFalse(StrictItalianSearchPolicy.italianCatalogue(null))
+        assertTrue(StrictItalianSearchPolicy.permitsItalianCatalogue(true, Evidence.UNKNOWN))
+        assertTrue(StrictItalianSearchPolicy.permitsItalianCatalogue(true, Evidence.ITALIAN))
+        assertFalse(StrictItalianSearchPolicy.permitsItalianCatalogue(true, Evidence.FOREIGN))
+        for (evidence in Evidence.entries)
+            assertFalse(StrictItalianSearchPolicy.permitsItalianCatalogue(false, evidence))
+    }
+
 }

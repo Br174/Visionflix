@@ -12,6 +12,14 @@ internal object TrailerPreviewPolicy {
     const val POSTER_HEIGHT = "VISION_POSTER_HEIGHT"
     const val FEATURED_FADE_FRACTION = 0.46f
     const val MAX_TRAILER_CANDIDATES = 6
+    // Never start the embedded player at the original single-card width.
+    fun expansionReady(actualWidth: Int, expectedWidth: Int): Boolean =
+        expectedWidth > 0 && actualWidth >= expectedWidth - 1
+
+    // Official iframe API, applied on ready and again on PLAYING. Respect mute.
+    fun officialAudioCommand(audioEnabled: Boolean): String =
+        if (audioEnabled) "e.target.setVolume(100);e.target.unMute();" else "e.target.mute();"
+
     fun nativeAudioVolume(audioEnabled: Boolean, renderedFrame: Boolean): Float = if (audioEnabled && renderedFrame) 1f else 0f
     fun cardType(base: String, genres: List<String>, genreIds: List<String>, live: Boolean = false): String {
         if (live) return "TV"

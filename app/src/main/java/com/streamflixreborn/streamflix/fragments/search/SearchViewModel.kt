@@ -141,7 +141,8 @@ class SearchViewModel(database: AppDatabase, availabilityContext: Context? = nul
     }.transformLatest { result ->
         // Only explicit verified-audio preference filters catalog visibility.
         // Neutral and original-language modes preserve metadata even when audio is unknown.
-        if (advancedFilters.italian.requiresVerifiedItalian) movieGate.check(result) { checked -> emit(checked) }
+        if (advancedFilters.italian.requiresVerifiedItalian) movieGate.check(result, lastSearchProviderName) { checked -> emit(checked) }
+        else if (BuildConfig.APP_LAYOUT == "tv") movieGate.check(result, lastSearchProviderName) { checked -> emit(checked) }
         else emit(result)
     }.flowOn(Dispatchers.IO)
 
@@ -686,7 +687,8 @@ class SearchViewModel(database: AppDatabase, availabilityContext: Context? = nul
         filters: AdvancedSearchFilters,
         targetPage: Int,
     ) {
-        scanGeneration.incrementAndGet()
+        val scanId = scanGeneration.incrementAndGet()
+        globalGeneration.incrementAndGet()
         ++activeIndexedSearchGeneration
         indexedGlobalEnabled = false
         indexedMetadataReady = false
@@ -695,6 +697,11 @@ class SearchViewModel(database: AppDatabase, availabilityContext: Context? = nul
         try {
             val provider = UserPreferences.currentProvider
                 ?: throw IllegalStateException("Seleziona prima un provider")
+            if (BuildConfig.APP_LAYOUT == "tv" && provider !is IptvProvider &&
+                (provider is TmdbProvider || !StrictItalianSearchPolicy.italianCatalogue(provider.language))) {
+                searchGlobal(query, "it", filters)
+                return
+            }
             lastSearchProviderName = provider.name
             usingWebFallback = false
             nativeGenreCacheMutex.withLock { nativeGenreCache.clear() }
@@ -708,6 +715,7 @@ class SearchViewModel(database: AppDatabase, availabilityContext: Context? = nul
                 query.isBlank() -> browseProvider(provider, targetPage)
                 else -> searchProviderWithRecovery(provider, query, targetPage)
             }
+            if (scanId != scanGeneration.get()) return
             this@SearchViewModel.query = query
             page = targetPage
             val filtered = ParentalControlUtils.filterItems(results)
@@ -717,10 +725,13 @@ class SearchViewModel(database: AppDatabase, availabilityContext: Context? = nul
             // No items -> RecyclerView never binds a last poster, so its scroll
             // listener cannot request the next page. Continue on the same native
             // source automatically until matching posters or source exhaustion.
-            if (filtered.isEmpty() && (filters.isActive || archiveSearch(provider, query)) && hasMore) loadMore()
+            val emptyVisible = filtered.isEmpty() || (BuildConfig.APP_LAYOUT == "tv" &&
+                !movieGate.hasVisible(filtered, false, provider.name))
+            if (emptyVisible && (filters.isActive || archiveSearch(provider, query)) && hasMore) loadMore()
+        } catch (e: kotlinx.coroutines.CancellationException) { throw e
         } catch (e: Exception) {
             Log.e("SearchViewModel", "executeSearch", e)
-            _state.emit(State.FailedSearching(e))
+            if (scanId == scanGeneration.get()) _state.emit(State.FailedSearching(e))
         }
     }
 
@@ -902,7 +913,7 @@ class SearchViewModel(database: AppDatabase, availabilityContext: Context? = nul
             }
             if (!typeOk) return@filter false
 
-            if (item !is Movie && filters.italian == AdvancedSearchFilters.ItalianFilter.YES) {
+            if (BuildConfig.APP_LAYOUT != "tv" && item !is Movie && filters.italian == AdvancedSearchFilters.ItalianFilter.YES) {
                 // LAB186: Italian provider/TMDb translation does not prove dubbed
                 // audio. Reject documented subtitle-only editions and source-
                 // specific foreign tracks observed by the real player.
@@ -1057,8 +1068,10 @@ class SearchViewModel(database: AppDatabase, availabilityContext: Context? = nul
             var rawRepeated = 0
             var lastSignature: String? = null
             var sourceHasMore = true
+            val initialVisible = BuildConfig.APP_LAYOUT != "tv" || movieGate.hasVisible(initial.results, false, provider.name)
+            fun needsVisible(): Boolean = additions.isEmpty() || (!initialVisible && !movieGate.hasVisible(additions, false, provider.name))
             while (batch < Lab170NativePagingPolicy.MAX_SCAN_BATCH &&
-                additions.isEmpty() && sourceHasMore) {
+                needsVisible() && sourceHasMore) {
                 val nextPage = page + 1
                 val (raw, shown) = nativeProviderPage(provider, nextPage, advancedFilters, query)
                 if (scanId != scanGeneration.get()) return@launch
@@ -1075,13 +1088,13 @@ class SearchViewModel(database: AppDatabase, availabilityContext: Context? = nul
                 sourceHasMore = Lab170NativePagingPolicy.shouldContinue(page, rawEmpty, rawRepeated)
                 kotlinx.coroutines.yield()
             }
-            continueScanning = additions.isEmpty() && sourceHasMore
+            continueScanning = needsVisible() && sourceHasMore
             _state.emit(State.SuccessSearching(initial.results + additions, sourceHasMore))
         } catch (cancel: kotlinx.coroutines.CancellationException) {
             throw cancel
         } catch (error: Exception) {
             Log.e("SearchViewModel", "LAB170 native page scan", error)
-            _state.emit(initial.copy(hasMore = false))
+            if (scanId == scanGeneration.get()) _state.emit(initial.copy(hasMore = false))
         } finally {
             if (scanId == scanGeneration.get()) localLoadingMore = false
         }
@@ -1829,7 +1842,7 @@ class SearchViewModel(database: AppDatabase, availabilityContext: Context? = nul
         globalEmptyPages = 0
 
         val italianProviders = Provider.providers.keys.filter { it !== com.streamflixreborn.streamflix.providers.AdaptiveCinemaProvider || com.streamflixreborn.streamflix.providers.AdaptiveCinemaProvider.available() }.filter {
-            it.language.equals("it", ignoreCase = true) &&
+            StrictItalianSearchPolicy.italianCatalogue(it.language) &&
                 it !is TmdbProvider && it !is IptvProvider
         }
         val originals = italianProviders
@@ -2041,7 +2054,8 @@ class SearchViewModel(database: AppDatabase, availabilityContext: Context? = nul
             // can trigger load-more; start the native on-demand scanner once.
             val wall = _state.value as? State.SuccessGlobalSearching
             if (advancedFilters.isActive && wall != null &&
-                wall.catalog.posters.isEmpty() && wall.hasMore) loadMoreGlobal()
+                (wall.catalog.posters.isEmpty() || (BuildConfig.APP_LAYOUT == "tv" &&
+                    !movieGate.hasVisible(wall.catalog.alternatives.values.flatten(), true))) && wall.hasMore) loadMoreGlobal()
         }
     }
 
@@ -2152,7 +2166,8 @@ class SearchViewModel(database: AppDatabase, availabilityContext: Context? = nul
                                             // registered and will be retried on the next search.
                                             globalFinishedTargets.add(index)
                                         }
-                                        nextAdded += fresh.size
+                                        nextAdded += if (BuildConfig.APP_LAYOUT == "tv")
+                                            fresh.count { movieGate.hasVisible(listOf(it), true) } else fresh.size
                                         updated[index] = ProviderResult(engine,
                                             ProviderResult.State.Success(prior + fresh),
                                             target.displayName)

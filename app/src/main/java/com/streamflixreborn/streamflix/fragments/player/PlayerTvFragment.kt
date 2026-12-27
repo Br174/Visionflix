@@ -1553,7 +1553,7 @@ class PlayerTvFragment : Fragment() {
                 player.seekTo(currentPosition)
             }
 
-            italianMoviePlayback.prepare(player, requireContext(), args.videoType is Video.Type.Movie)
+            italianMoviePlayback.prepare(player, requireContext(), args.videoType is Video.Type.Movie, viewModel.italianCatalogueOrigin)
 
             player.prepare()
             player.playWhenReady = shouldPlay
@@ -1597,7 +1597,7 @@ class PlayerTvFragment : Fragment() {
                         // prepare() alone is a no-op in STATE_BUFFERING; stop first.
                         player.stop()
                         player.seekTo(currentPosition)
-                        italianMoviePlayback.prepare(player, requireContext(), args.videoType is Video.Type.Movie)
+                        italianMoviePlayback.prepare(player, requireContext(), args.videoType is Video.Type.Movie, viewModel.italianCatalogueOrigin)
                         player.prepare()
                         player.playWhenReady = true
                     }

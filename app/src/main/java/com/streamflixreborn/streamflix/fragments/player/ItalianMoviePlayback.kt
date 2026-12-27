@@ -15,6 +15,7 @@ internal class ItalianMoviePlayback : Player.Listener {
     var onConfirmedItalian: (() -> Unit)? = null
     private var context: Context? = null
     private var active = false
+    private var allowUnknown = false
     private var moviePlayback = false
     private var rejected = false
     private var evidenceReported = false
@@ -23,7 +24,7 @@ internal class ItalianMoviePlayback : Player.Listener {
     private var muted = false
     private var attached: Player? = null
 
-    fun prepare(player: Player, ctx: Context, movie: Boolean) {
+    fun prepare(player: Player, ctx: Context, movie: Boolean, italianCatalogue: Boolean = false) {
         if (attached !== player) {
             attached = player
             player.addListener(this)
@@ -31,7 +32,8 @@ internal class ItalianMoviePlayback : Player.Listener {
         }
         context = ctx.applicationContext
         moviePlayback = movie
-        active = movie && enabled(ctx)
+        allowUnknown = movie && italianCatalogue
+        active = movie && (allowUnknown || enabled(ctx))
         attempted = false
         rejected = false
         evidenceReported = false
@@ -51,12 +53,13 @@ internal class ItalianMoviePlayback : Player.Listener {
         val player = attached ?: return
         if (!moviePlayback || rejected) return
         val groups = tracks.groups.filter { it.type == C.TRACK_TYPE_AUDIO }
-        if (groups.isEmpty() && tracks.groups.isEmpty()) return
-        fun itTrack(group: Tracks.Group, index: Int) =
-            Lab186AudioEvidencePolicy.classifyAudioLanguages(listOf(group.getTrackFormat(index).language)) ==
-                Lab186AudioEvidencePolicy.Evidence.ITALIAN
-        val selected = groups.flatMap { group -> (0 until group.length).filter { group.isTrackSelected(it) }.map { itTrack(group,it) } }
-        if (selected.isNotEmpty() && selected.all { it }) {
+        if (groups.isEmpty() && player.playbackState != Player.STATE_READY) return
+        fun evidence(group: Tracks.Group, index: Int) = group.getTrackFormat(index).let {
+            Lab186AudioEvidencePolicy.trackEvidence(it.language, it.label)
+        }
+        fun itTrack(group: Tracks.Group, index: Int) = evidence(group,index) == Lab186AudioEvidencePolicy.Evidence.ITALIAN
+        val selected = groups.flatMap { group -> (0 until group.length).filter { group.isTrackSelected(it) }.map { evidence(group,it) } }
+        if (selected.isNotEmpty() && selected.all { it == Lab186AudioEvidencePolicy.Evidence.ITALIAN }) {
             if (!evidenceReported) {
                 evidenceReported = true
                 onConfirmedItalian?.invoke()
@@ -67,6 +70,7 @@ internal class ItalianMoviePlayback : Player.Listener {
             return
         }
         if (!active) return
+        if (selected.isEmpty() && player.playbackState != Player.STATE_READY) return
         if (!muted) originalVolume = player.volume
         player.volume = 0f
         muted = true
@@ -77,6 +81,24 @@ internal class ItalianMoviePlayback : Player.Listener {
                 .setOverrideForType(TrackSelectionOverride(group.mediaTrackGroup,listOf(index))).build()
             return
         }
+        if (allowUnknown) {
+            val unknown = Lab186AudioEvidencePolicy.Evidence.UNKNOWN
+            // The currently selected unknown track is permissible only because
+            // the immutable catalogue origin was already verified Italian.
+            if (selected.isEmpty() || selected.all { it == unknown }) {
+                if (muted) player.volume = originalVolume
+                muted = false
+                attempted = false
+                return
+            }
+            if (!attempted) for (group in groups) {
+                val index = (0 until group.length).firstOrNull { group.isTrackSupported(it) && evidence(group,it) == unknown } ?: continue
+                attempted = true
+                player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
+                    .setOverrideForType(TrackSelectionOverride(group.mediaTrackGroup,listOf(index))).build()
+                return
+            }
+        }
         rejected = true
         val resumePositionMs = player.currentPosition.coerceAtLeast(0L)
         player.pause()
@@ -85,7 +107,12 @@ internal class ItalianMoviePlayback : Player.Listener {
         context?.let { Toast.makeText(it,"Audio italiano non confermato. Provi un altro server.",Toast.LENGTH_LONG).show() }
     }
 
+    override fun onPlaybackStateChanged(playbackState: Int) {
+        if (playbackState == Player.STATE_READY) attached?.let { onTracksChanged(it.currentTracks) }
+    }
+
     companion object {
-        fun enabled(ctx: Context) = SearchFilterPersistence.load(ctx).italian == AdvancedSearchFilters.ItalianFilter.YES
+        fun enabled(ctx: Context) = com.streamflixreborn.streamflix.BuildConfig.APP_LAYOUT == "tv" ||
+            SearchFilterPersistence.load(ctx).italian == AdvancedSearchFilters.ItalianFilter.YES
     }
 }

@@ -61,7 +61,9 @@ object WebSourceFallback {
     }
 
     suspend fun fallbackPlaceholders(excludeProviderName: String? = null, type: Video.Type? = null, matches: MutableMap<String,AppAdapter.Item>? = null): List<Video.Server> {
-        val providers = configuredProviders(excludeProviderName, refresh = false)
+        val providers = if (com.streamflixreborn.streamflix.BuildConfig.APP_LAYOUT == "tv" && type is Video.Type.Movie)
+            configuredProviders(excludeProviderName, targetLanguage = "it", refresh = false)
+        else configuredProviders(excludeProviderName, refresh = false)
             .sortedBy { when (it.name) { "CB01" -> 0; "StreamingCommunity" -> 1; else -> 2 } }
         val candidates = if (type == null) providers else coroutineScope {
             providers.map { provider -> async(Dispatchers.IO) {
@@ -88,7 +90,9 @@ object WebSourceFallback {
         matches: Map<String,AppAdapter.Item> = emptyMap(),
     ): Video {
         val providerName = Uri.decode(placeholder.id.removePrefix(PLACEHOLDER_PREFIX))
-        val provider = configuredProviders(refresh=false).firstOrNull { it.name == providerName }
+        val eligible = if (com.streamflixreborn.streamflix.BuildConfig.APP_LAYOUT == "tv" && videoType is Video.Type.Movie)
+            configuredProviders(targetLanguage = "it", refresh = false) else configuredProviders(refresh=false)
+        val provider = eligible.firstOrNull { it.name == providerName }
             ?: throw Exception("Fonte alternativa non più disponibile: $providerName")
 
         val match = matches[providerName] ?: findBestMatch(provider, videoType)

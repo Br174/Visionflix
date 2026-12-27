@@ -17,7 +17,8 @@ internal object Lab174FilteredSourcePolicy {
 
     /** Strip source decorations so localized years and quality don't block
      * the title+year match with a TMDb Discover catalogue result. */
-    fun cleanProviderTitle(source: String): String = source
+    fun cleanProviderTitle(source: String): String =
+        com.streamflixreborn.streamflix.utils.Lab186AudioEvidencePolicy.stripCatalogueTags(source)
         .replace(Regex("""\((?:18|19|20)\d{2}\)"""), " ")
         .replace(Regex("""\[(?:HD|HD/3D|4K|FULL HD|ITA|SUB ITA)\]""", RegexOption.IGNORE_CASE), " ")
         .trim()

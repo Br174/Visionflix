@@ -654,7 +654,7 @@ class SearchTvFragment : Fragment() {
             }
             italianSelector = makeSelector(
                 "Versione audio",
-                AdvancedSearchFilters.ItalianFilter.entries.toList(),
+                AdvancedSearchFilters.ItalianFilter.entries.toList().filter { it == AdvancedSearchFilters.ItalianFilter.YES },
             ) { it.label }
             val currentYear = Calendar.getInstance().get(Calendar.YEAR).coerceAtLeast(2026)
             val yearValues: List<Int?> = listOf<Int?>(null) + (currentYear downTo 1888).map { it }
@@ -1610,7 +1610,7 @@ class SearchTvFragment : Fragment() {
             updateGlobalSwitch()
             typeSelector?.selectValue(saved.type)
             updateQuickBar()
-            italianSelector?.selectValue(saved.italian)
+            italianSelector?.selectValue(AdvancedSearchFilters.ItalianFilter.YES)
             yearSelector?.selectValue(saved.year)
             fromSelector?.selectValue(saved.fromYear)
             toSelector?.selectValue(saved.toYear)
@@ -2008,7 +2008,7 @@ class SearchTvFragment : Fragment() {
 
     private fun openQuickAudioMenu() {
         if (!isAdded) return
-        val choices = AdvancedSearchFilters.ItalianFilter.entries.toList()
+        val choices = AdvancedSearchFilters.ItalianFilter.entries.toList().filter { it == AdvancedSearchFilters.ItalianFilter.YES }
         val labels = choices.map { it.label }.toTypedArray()
         android.app.AlertDialog.Builder(requireContext())
             .setTitle("Versione audio")

@@ -96,4 +96,13 @@ class Lab152GlobalCatalogTest {
         assertEquals(50, merged.posters.size)
         assertEquals(500, merged.alternatives.values.sumOf { it.size })
     }
+
+    @Test fun editionTagsMergeButDistinctCatalogueEndpointsRemainAlternatives() {
+        val a = film("same", "Example [ITA]", "2024", "A").apply { providerEndpoint = "https://example.test/one" }
+        val b = film("same", "Example [ENG]", "2024", "A").apply { providerEndpoint = "https://example.test/two" }
+        val merged = catalog(listOf(a,b,a))
+        assertEquals(1, merged.posters.size)
+        assertEquals(2, merged.alternatives.values.single().size)
+    }
+
 }

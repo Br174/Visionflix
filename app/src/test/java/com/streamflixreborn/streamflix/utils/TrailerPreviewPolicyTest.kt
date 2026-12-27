@@ -60,4 +60,15 @@ class TrailerPreviewPolicyTest {
     assertNull(TrailerPreviewPolicy.videoId("https://www.youtube.com@elsewhere.org/watch?v=abcdefghijk"))
     assertNull(TrailerPreviewPolicy.videoId("http://youtu.be/abcdefghijk"))
   }
+
+  @Test fun previewMustHaveThreeCardWidthAndOfficialAudioRespectsSetting() {
+    val width = TrailerPreviewPolicy.expandedWidth(135,20)
+    assertFalse(TrailerPreviewPolicy.expansionReady(135,width))
+    assertFalse(TrailerPreviewPolicy.expansionReady(0,width))
+    assertTrue(TrailerPreviewPolicy.expansionReady(width,width))
+    assertTrue(TrailerPreviewPolicy.officialAudioCommand(true).contains("setVolume(100)"))
+    assertTrue(TrailerPreviewPolicy.officialAudioCommand(true).contains("unMute()"))
+    assertEquals("e.target.mute();", TrailerPreviewPolicy.officialAudioCommand(false))
+  }
+
 }

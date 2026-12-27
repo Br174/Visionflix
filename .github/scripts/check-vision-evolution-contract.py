@@ -7,11 +7,11 @@ tv=(root/'SearchTvFragment.kt').read_text()
 ui=(root/'AdvancedSearchUi.kt').read_text()
 save=(root/'SearchFilterPersistence.kt').read_text()
 vm=(root/'SearchViewModel.kt').read_text()
-# LAB219: verified Italian is the initial choice; deliberate neutral and original
-# language choices remain available. Require positive evidence for every route.
+# LAB220 TV: registered Italian catalogue is mandatory, known foreign-only excluded,
+# unknown audio can remain visible; preserve independent non-TV filter model choices.
 model=(root.parent.parent/'providers'/'AdvancedSearch.kt').read_text()
 mobile=(root/'SearchMobileFragment.kt').read_text()
-assert 'ALL("Tutti"), YES("Audio italiano verificato"), NO("Lingua originale")' in model
+assert 'ALL("Tutti"), YES("Audio italiano prioritario"), NO("Lingua originale")' in model
 assert 'requiresVerifiedItalian: Boolean get() = this == YES' in model
 assert 'AdvancedSearchFilters.ItalianFilter.entries.toList()' in tv
 assert 'AdvancedSearchFilters.ItalianFilter.entries.map { it.label }' in ui
@@ -31,6 +31,10 @@ gate=(root/'ItalianMovieGate.kt').read_text()
 assert 'Lab186AudioEvidenceStore.get' in gate
 assert 'getServers(' not in gate and 'getVideo(' not in gate
 assert 'StrictItalianSearchPolicy.permitsOnDemand' in gate
+assert 'StrictItalianSearchPolicy.permitsItalianCatalogue' in gate
+assert 'Lab186AudioEvidencePolicy.catalogueEvidence' in gate
+assert 'provider !is TmdbProvider' in gate
+assert 'movieGate.hasVisible' in vm
 assert 'is IptvProvider' in gate
 from xml.etree import ElementTree as ET
 proofs = list(Path('app/build/test-results/testDebugUnitTest').glob('*StrictItalianSearchPolicyTest.xml'))
@@ -45,7 +49,12 @@ for cls,case in [('Lab150AdvancedFiltersTest','neutralAudioDoesNotForceItalianOr
                  ('StrictItalianSearchPolicyTest','originalCatalogueEvidenceDoesNotFollowTransientSelection'),
                  ('WebChallengePresentationPolicyTest','fastVerificationDoesNotOpenWindow'),
                  ('WebChallengePresentationPolicyTest','persistentVerificationRemainsVisibleToUser'),
-                 ('WebChallengePresentationPolicyTest','noChallengeOrMissingObservationDoesNotShow')]:
+                 ('WebChallengePresentationPolicyTest','noChallengeOrMissingObservationDoesNotShow'),
+                 ('StrictItalianSearchPolicyTest','italianSourceAcceptsUnknownButNotKnownForeignOrForeignSource'),
+                 ('Lab186AudioEvidencePolicyTest','catalogueEditionTagsRecognizeItalianWithoutInventingAudio'),
+                 ('Lab186AudioEvidencePolicyTest','unknownTrackCodeIsNotProofOfForeignAndTrackLabelIsSecondary'),
+                 ('Lab152GlobalCatalogTest','editionTagsMergeButDistinctCatalogueEndpointsRemainAlternatives'),
+                 ('TrailerPreviewPolicyTest','previewMustHaveThreeCardWidthAndOfficialAudioRespectsSetting')]:
     records=list(Path('app/build/test-results/testDebugUnitTest').glob('*'+cls+'.xml'))
     assert records, cls+' JUnit missing'
     checked=ET.parse(records[0]).getroot()

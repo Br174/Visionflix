@@ -173,6 +173,8 @@ internal class FocusTrailerPreview(
         if (!enabledOnHome || !prefs.getBoolean(TrailerPreviewPolicy.ENABLED,true) ||
             (featured && featuredCompleted)) return
         if (job?.isActive == true || player != null || frame != null) return
+        // A cancelled restore animation cannot be the width basis for a new preview.
+        if (normalWidth > 0) stop(false)
         val lifecycleOwner = root.findViewTreeLifecycleOwner() ?: return
         owner?.lifecycle?.removeObserver(this)
         owner = lifecycleOwner
@@ -243,7 +245,7 @@ internal class FocusTrailerPreview(
             pendingVideos.addAll(candidates.drop(1))
             val row = root.parent as? RecyclerView ?: return@launch
             val density = root.resources.displayMetrics.density
-            if (root.height < (206 * density).toInt() || root.width <= 0) return@launch
+            if (root.height < (TrailerPreviewPolicy.posterHeight(0) * density).toInt() || root.width <= 0) return@launch
             active?.get()?.takeIf { it !== this@FocusTrailerPreview }?.stop(false)
             active = WeakReference(this@FocusTrailerPreview)
             if (pending?.get() === this@FocusTrailerPreview) pending = null
@@ -261,9 +263,13 @@ internal class FocusTrailerPreview(
                 row.focusScrollStrategy = BaseGridView.FOCUS_SCROLL_ITEM
                 attachCardFrame()
                 widthTo(width,token) {
-                    if (eligible(token)) root.post {
-                        if (eligible(token)) startPlayer(id,token)
-                        else stop(false)
+                    if (eligible(token)) {
+                        root.layoutParams = root.layoutParams.apply { this.width = width }
+                        root.requestLayout()
+                        root.doOnLayout {
+                            if (eligible(token) && TrailerPreviewPolicy.expansionReady(root.width,width)) startPlayer(id,token)
+                            else if (generation == token) stop(false)
+                        }
                     }
                 }
             }
@@ -421,7 +427,7 @@ internal class FocusTrailerPreview(
         val width = TrailerPreviewPolicy.expandedWidth(root.width,gap)
         val height = root.height
         android.util.Log.d("VisionNativePreview", "grid_begin left=" + root.left + " top=" + root.top + " w=$width available=$available height=$height rowH=" + row.height)
-        if (width > available || height < dp(206)) { android.util.Log.d("VisionNativePreview", "grid_size_rejected"); stop(false); return }
+        if (width > available || height < dp(TrailerPreviewPolicy.posterHeight(0))) { android.util.Log.d("VisionNativePreview", "grid_size_rejected"); stop(false); return }
         val endX = TrailerPreviewPolicy.previewLeft(root.left,root.width,gap,row.paddingLeft,row.width-row.paddingRight)
         val y = root.top
         if (y < 0 || y + height > row.height) { android.util.Log.d("VisionNativePreview", "grid_y_rejected"); stop(false); return }
@@ -491,7 +497,15 @@ internal class FocusTrailerPreview(
                 override fun onAnimationCancel(animation: android.animation.Animator) { cancelled = true }
                 override fun onAnimationEnd(animation: android.animation.Animator) {
                     android.util.Log.d("VisionNativePreview", "grid_anim_end cancelled=$cancelled eligible=" + eligible(token) + " frameW=" + layer.width + " expected=$width")
-                    if (!cancelled && eligible(token)) startPlayer(id,token) else if (!cancelled) stop(false)
+                    if (!cancelled && eligible(token)) {
+                        place(endX,width)
+                        moved.forEach { (child,original,offset) -> child.translationX = original + offset }
+                        layer.post {
+                            if (eligible(token) && frame === layer && TrailerPreviewPolicy.expansionReady(layer.width,width))
+                                startPlayer(id,token)
+                            else if (generation == token) stop(false)
+                        }
+                    } else if (!cancelled) stop(false)
                 }
             })
             start()
@@ -584,8 +598,9 @@ internal class FocusTrailerPreview(
     }
 
     private fun startPlayer(id: String, token: Int) {
-        if (!eligible(token) || !visibleEnough(root)) {
-            android.util.Log.d("VisionNativePreview", "start_rejected eligible=" + eligible(token) + " visible=" + visibleEnough(root))
+        val visibleTarget = frame?.takeIf { it.width > 0 && it.height > 0 } ?: root
+        if (!eligible(token) || !visibleEnough(visibleTarget)) {
+            android.util.Log.d("VisionNativePreview", "start_rejected eligible=" + eligible(token) + " visible=" + visibleEnough(visibleTarget))
             stop(true); return
         }
         val origin = "https://${root.context.packageName}"
@@ -713,13 +728,6 @@ internal class FocusTrailerPreview(
                 }
                 nativeListener = listener
                 exo.addListener(listener)
-                nativeStartup = owner?.lifecycleScope?.launch {
-                    delay(10000L)
-                    if (generation == token && nativePlayer === exo) {
-                        android.util.Log.w("VisionNativePreview", "startup_timeout_before_render")
-                        finishNative(token, exo, failed = true)
-                    }
-                }
                 val audioUrl = media.audioUrl
                 if (audioUrl == null) {
                     exo.setMediaItem(MediaItem.fromUri(media.videoUrl))
@@ -734,7 +742,7 @@ internal class FocusTrailerPreview(
                 // and layout are ready; never play audio against a missing video view.
                 val lifecycleOwner = owner ?: return stop(false)
                 nativeSurfaceWait = lifecycleOwner.lifecycleScope.launch {
-                    val surfaceReady = withTimeoutOrNull(2000L) {
+                    val surfaceReady = withTimeoutOrNull(4000L) {
                         while (generation == token && nativePlayer === exo && eligible(token) &&
                             (!video.isAvailable || video.width <= 0 || video.height <= 0)) delay(16L)
                         generation == token && nativePlayer === exo && eligible(token) &&
@@ -747,6 +755,12 @@ internal class FocusTrailerPreview(
                         return@launch
                     }
                     android.util.Log.d("VisionNativePreview", "surface_ready size=" + video.width + "x" + video.height)
+                    // Startup budget starts only when a real video surface is ready.
+                    nativeStartup = lifecycleOwner.lifecycleScope.launch {
+                        delay(10000L)
+                        if (generation == token && nativePlayer === exo && !nativeHasRenderedFrame)
+                            finishNative(token, exo, failed = true)
+                    }
                     val prepared = NativeTrailerSafety.recover({ logNativeFailure("prepare", it) }) {
                         exo.prepare()
                         exo.play()
@@ -761,6 +775,11 @@ internal class FocusTrailerPreview(
                 retryNativeAfterFailure(token)
             }
             return
+        }
+        if (prefs.getBoolean("VISION_NATIVE_TRAILER",false)) {
+            // Do not silently change the selected native route or work around an access denial.
+            TvCrashDiagnostics.stage("trailer_native_no_playable_stream")
+            stop(false); return
         }
         val view = WebView(root.context).apply {
             this.id = View.generateViewId()
@@ -804,8 +823,8 @@ internal class FocusTrailerPreview(
             var p;
             function onYouTubeIframeAPIReady(){p=new YT.Player('p',{width:'100%',height:'100%',videoId:'$id',
             playerVars:{autoplay:0,controls:0,playsinline:1,rel:0,hl:'it',cc_lang_pref:'it',cc_load_policy:${if(captions) 1 else 0},origin:'$origin'},
-            events:{onReady:function(e){e.target.${if(audio) "unMute" else "mute"}();e.target.playVideo();},
-            onStateChange:function(e){window.visionState=e.data;},onError:function(){window.visionState=-99;}}});}
+            events:{onReady:function(e){${TrailerPreviewPolicy.officialAudioCommand(audio)}e.target.playVideo();},
+            onStateChange:function(e){window.visionState=e.data;if(e.data===1){${TrailerPreviewPolicy.officialAudioCommand(audio)}}},onError:function(){window.visionState=-99;}}});}
             </script></body></html>
         """.trimIndent()
         view.doOnLayout {

@@ -45,6 +45,10 @@ class PlayerViewModel(
     private var matches = java.util.concurrent.ConcurrentHashMap<String,com.streamflixreborn.streamflix.adapters.AppAdapter.Item>()
 
     private val origin = UserPreferences.currentProvider
+    val italianCatalogueOrigin: Boolean get() = origin?.let {
+        it !is com.streamflixreborn.streamflix.providers.TmdbProvider &&
+            com.streamflixreborn.streamflix.fragments.search.StrictItalianSearchPolicy.italianCatalogue(it.language)
+    } == true
     private val address = (origin as? EndpointManagedProvider)?.baseUrl
     private val audioEvidenceMirror = origin?.name?.let { ProviderEndpointRegistry.selectedOverride(it) }.orEmpty()
     val originLabel = Lab202Scope.label(origin?.name ?: "Provider",address)
@@ -160,6 +164,10 @@ class PlayerViewModel(
             return@launch
         }
 
+        if (com.streamflixreborn.streamflix.BuildConfig.APP_LAYOUT == "tv" && videoType is Video.Type.Movie && !italianCatalogueOrigin) {
+            _state.emit(State.FailedLoadingServers(Exception("Selezionare un catalogo italiano autorizzato per riprodurre il film")))
+            return@launch
+        }
         var primaryError: Throwable? = null
         val servers = try {
             Lab202Scope.collect(elsewhere, aggregate, native = {
@@ -205,6 +213,8 @@ class PlayerViewModel(
         _state.emit(State.LoadingVideo(server))
         try {
             val provider = origin ?: throw Exception("Provider non disponibile")
+            if (com.streamflixreborn.streamflix.BuildConfig.APP_LAYOUT == "tv" && lastVideoType is Video.Type.Movie && !italianCatalogueOrigin)
+                throw Exception("Sorgente film non italiana")
             require(aggregate || Lab202Scope.external(server) == externalOnly)
             val resolvedVideo = if ((externalOnly || aggregate) && WebSourceFallback.isFallbackPlaceholder(server)) {
                 val type = lastVideoType ?: throw Exception("Contenuto non disponibile per il fallback")

@@ -56,4 +56,35 @@ class Lab186AudioEvidencePolicyTest {
         assertTrue(Lab186AudioEvidencePolicy.permitsMovie(false,null))
         assertTrue(Lab186AudioEvidencePolicy.permitsMovie(false,"#EXTM3U\n#EXT-X-MEDIA:TYPE=AUDIO,LANGUAGE=\"fr\""))
     }
+
+    @Test fun catalogueEditionTagsRecognizeItalianWithoutInventingAudio() {
+        val p = Lab186AudioEvidencePolicy
+        val e = Lab186AudioEvidencePolicy.Evidence.ITALIAN
+        val unknown = Lab186AudioEvidencePolicy.Evidence.UNKNOWN
+        val foreign = Lab186AudioEvidencePolicy.Evidence.FOREIGN
+        assertEquals(e, p.declaredCatalogueAudio("Film [ITA-ENG]", "HD"))
+        assertEquals(e, p.declaredCatalogueAudio("Film (ITA)", null))
+        assertEquals(e, p.declaredCatalogueAudio("Film", "1080p Audio ITA/ENG"))
+        assertEquals(e, p.declaredCatalogueAudio("Film", "it-IT"))
+        assertEquals(e, p.declaredCatalogueAudio("Film", "Italiano"))
+        assertEquals(unknown, p.declaredCatalogueAudio("The Italian Job", "HD"))
+        assertEquals(unknown, p.declaredCatalogueAudio("Film [SUB ITA]", "HD"))
+        assertEquals(unknown, p.declaredCatalogueAudio("Film", "English subtitles ITA"))
+        assertEquals(unknown, p.declaredCatalogueAudio("Film", "Dual Audio"))
+        assertEquals(foreign, p.declaredCatalogueAudio("Film", "Audio ENG"))
+        assertEquals(unknown, p.declaredCatalogueAudio("Film", "ENG multi audio"))
+        assertEquals(foreign, p.catalogueEvidence(foreign, "Film [ITA]", null))
+        assertEquals(e, p.catalogueEvidence(e, "Film", "ENG"))
+        assertEquals("Film", p.stripCatalogueTags("Film [ITA-ENG]"))
+    }
+
+    @Test fun unknownTrackCodeIsNotProofOfForeignAndTrackLabelIsSecondary() {
+        val p = Lab186AudioEvidencePolicy
+        assertEquals(Lab186AudioEvidencePolicy.Evidence.UNKNOWN, p.classifyAudioLanguages(listOf("qaa")))
+        assertEquals(Lab186AudioEvidencePolicy.Evidence.UNKNOWN, p.classifyAudioLanguages(listOf("en", "und")))
+        assertEquals(Lab186AudioEvidencePolicy.Evidence.ITALIAN, p.trackEvidence("und", "Audio Italiano"))
+        assertEquals(Lab186AudioEvidencePolicy.Evidence.FOREIGN, p.trackEvidence("en", "Italiano"))
+        assertEquals(Lab186AudioEvidencePolicy.Evidence.UNKNOWN, p.trackEvidence(null, "Track 1"))
+    }
+
 }

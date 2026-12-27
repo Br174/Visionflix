@@ -49,6 +49,14 @@
         "visionflix.search.filters",
         "visionflix.playback.recovery"
       ]
+    },
+    {
+      "id": "lab220-tv-source-audio-and-preview",
+      "contractIds": [
+        "visionflix.lab220.tv.source.audio.and.preview",
+        "visionflix.lab219.verification.presentation",
+        "visionflix.playback.recovery"
+      ]
     }
   ],
   "baselineCommit": "6c3c9b57b2ea4e2b8bdb0f09af6ad9290fb85247",
