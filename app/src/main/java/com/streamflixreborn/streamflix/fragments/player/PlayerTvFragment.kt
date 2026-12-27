@@ -1134,6 +1134,9 @@ class PlayerTvFragment : Fragment() {
             val currentPosition = effectiveStartPositionMs ?:
                 if (needsReinit) positionBeforeReinit else player.currentPosition
 
+            // No callbacks or audible old media may survive the transition into a new source.
+            player.pause()
+            italianMoviePlayback.detach()
             httpDataSource.setDefaultRequestProperties(
                 mapOf(
                     "User-Agent" to userAgent,

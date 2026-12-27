@@ -67,6 +67,10 @@ internal class ItalianMoviePlayback : Player.Listener {
     override fun onTracksChanged(tracks: Tracks) {
         val player = attached ?: return
         if (!moviePlayback || rejected) return
+        // TV may deliver transitional track events while replacing/rebuffering a media item.
+        // Stay muted; the READY callback evaluates the current media tracks once available.
+        if (com.streamflixreborn.streamflix.BuildConfig.APP_LAYOUT == "tv" &&
+            player.playbackState != Player.STATE_READY) return
         val groups = tracks.groups.filter { it.type == C.TRACK_TYPE_AUDIO }
         if (groups.isEmpty() && player.playbackState != Player.STATE_READY) return
         fun evidence(group: Tracks.Group, index: Int) = group.getTrackFormat(index).let {

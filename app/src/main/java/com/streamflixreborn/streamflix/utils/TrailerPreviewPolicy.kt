@@ -20,7 +20,8 @@ internal object TrailerPreviewPolicy {
     fun officialAudioCommand(audioEnabled: Boolean): String =
         if (audioEnabled) "e.target.setVolume(100);e.target.unMute();" else "e.target.mute();"
 
-    fun nativeAudioVolume(audioEnabled: Boolean, renderedFrame: Boolean): Float = if (audioEnabled && renderedFrame) 1f else 0f
+    fun nativeAudioVolume(audioEnabled: Boolean, renderedFrame: Boolean, selectedAudio: Boolean): Float =
+        if (audioEnabled && renderedFrame && selectedAudio) 1f else 0f
     fun cardType(base: String, genres: List<String>, genreIds: List<String>, live: Boolean = false): String {
         if (live) return "TV"
         val names = genres.map { it.trim().lowercase(java.util.Locale.ROOT) }

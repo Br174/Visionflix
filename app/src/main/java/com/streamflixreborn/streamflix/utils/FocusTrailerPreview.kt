@@ -654,6 +654,10 @@ internal class FocusTrailerPreview(
                 placeholder?.bringToFront()
                 val exo = ExoPlayer.Builder(root.context).build()
                 nativePlayer = exo
+                // Use the same Android media-audio route and focus handling as the TV movie player.
+                exo.setAudioAttributes(androidx.media3.common.AudioAttributes.Builder()
+                    .setUsage(androidx.media3.common.C.USAGE_MEDIA)
+                    .setContentType(androidx.media3.common.C.AUDIO_CONTENT_TYPE_MOVIE).build(), true)
                 exo.setVideoTextureView(video)
                 fun applyNativeCrop() {
                     if (nativePlayer !== exo || generation != token) return
@@ -675,10 +679,21 @@ internal class FocusTrailerPreview(
                 video.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> applyNativeCrop() }
                 nativeHasRenderedFrame = false
                 exo.volume = 0f
+                fun syncNativeAudio() {
+                    if (nativePlayer !== exo || generation != token) return
+                    val selectedAudio = exo.currentTracks.groups.any { it.type == androidx.media3.common.C.TRACK_TYPE_AUDIO && it.isSelected }
+                    val desired = TrailerPreviewPolicy.nativeAudioVolume(
+                        prefs.getBoolean(TrailerPreviewPolicy.AUDIO, true), nativeHasRenderedFrame, selectedAudio)
+                    if (exo.volume != desired) {
+                        exo.volume = desired
+                        android.util.Log.d("VisionNativePreview", "native_audio volume=$desired selected=$selectedAudio rendered=$nativeHasRenderedFrame")
+                    }
+                }
                 val listener = object : Player.Listener {
                     override fun onVideoSizeChanged(videoSize: androidx.media3.common.VideoSize) { applyNativeCrop() }
                     override fun onTracksChanged(tracks: androidx.media3.common.Tracks) {
-                        if (nativePlayer !== exo || generation != token || nativeHasRenderedFrame) return
+                        if (nativePlayer !== exo || generation != token) return
+                        if (nativeHasRenderedFrame) { syncNativeAudio(); return }
                         val audioTrack = tracks.groups.any { it.type == androidx.media3.common.C.TRACK_TYPE_AUDIO && it.isSelected }
                         val videoTrack = tracks.groups.any { it.type == androidx.media3.common.C.TRACK_TYPE_VIDEO && it.isSelected }
                         // A known audio-only source cannot ever render a video frame.
@@ -696,6 +711,7 @@ internal class FocusTrailerPreview(
                     }
                     override fun onPlaybackStateChanged(state: Int) {
                         if (nativePlayer !== exo) return
+                        syncNativeAudio()
                         android.util.Log.d("VisionNativePreview", "native_state=$state surface=" + video.isAvailable +
                             " size=" + video.width + "x" + video.height + " rendered=$nativeHasRenderedFrame")
                         if (!eligible(token)) { finishNative(token, exo); return }
@@ -703,6 +719,7 @@ internal class FocusTrailerPreview(
                             finishNative(token, exo, failed = !nativeHasRenderedFrame, completed = nativeHasRenderedFrame)
                         }
                     }
+                    override fun onIsPlayingChanged(isPlaying: Boolean) { syncNativeAudio() }
                     override fun onRenderedFirstFrame() {
                         root.post {
                             if (generation != token || nativePlayer !== exo) return@post
@@ -714,7 +731,7 @@ internal class FocusTrailerPreview(
                                 placeholder?.let { content.removeView(it) }
                                 placeholder = null
                                 nativeHasRenderedFrame = true
-                                exo.volume = TrailerPreviewPolicy.nativeAudioVolume(audio, nativeHasRenderedFrame)
+                                syncNativeAudio()
                                 setFeaturedBackdropBlur(true)
                                 val now = android.os.SystemClock.elapsedRealtime()
                                 android.util.Log.i("VisionNativePreview", "first_frame_ms=" +

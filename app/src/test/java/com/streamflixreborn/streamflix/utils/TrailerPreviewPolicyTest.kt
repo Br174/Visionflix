@@ -48,9 +48,10 @@ class TrailerPreviewPolicyTest {
         TrailerPreviewPolicy.trailerCandidates(listOf("abcdefghijk","bad","abcdefghijk","12345678901"), "ABCDEFGHIJK"))
   }
   @Test fun nativeAudioRequiresRenderedVideoAndMoreValidCandidatesAreAllowed() {
-    assertEquals(0f, TrailerPreviewPolicy.nativeAudioVolume(true, false), 0f)
-    assertEquals(1f, TrailerPreviewPolicy.nativeAudioVolume(true, true), 0f)
-    assertEquals(0f, TrailerPreviewPolicy.nativeAudioVolume(false, true), 0f)
+    assertEquals(0f, TrailerPreviewPolicy.nativeAudioVolume(true, false, true), 0f)
+    assertEquals(0f, TrailerPreviewPolicy.nativeAudioVolume(true, true, false), 0f)
+    assertEquals(1f, TrailerPreviewPolicy.nativeAudioVolume(true, true, true), 0f)
+    assertEquals(0f, TrailerPreviewPolicy.nativeAudioVolume(false, true, true), 0f)
     assertEquals(6, TrailerPreviewPolicy.trailerCandidates((1..10).map { "%011d".format(it) }, null).size)
     assertEquals(0.46f, TrailerPreviewPolicy.FEATURED_FADE_FRACTION, 0f)
   }

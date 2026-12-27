@@ -79,6 +79,80 @@ class Lab217TvRuntimeTest {
         }
     }
 
+    @Test fun movieAudioGuardRestoresVolumeOnLocalSourceTransition() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val context = instrumentation.targetContext
+        val clip = java.io.File.createTempFile("movie-guard-video-", ".mp4", context.cacheDir)
+        val audio = java.io.File.createTempFile("movie-guard-audio-", ".m4a", context.cacheDir)
+        instrumentation.context.assets.open("lab217-synthetic-preview.mp4").use { input ->
+            clip.outputStream().use { input.copyTo(it) }
+        }
+        instrumentation.context.assets.open("lab218-synthetic-audio.m4a").use { input ->
+            audio.outputStream().use { input.copyTo(it) }
+        }
+        val guard = com.streamflixreborn.streamflix.fragments.player.ItalianMoviePlayback()
+        val failure = AtomicReference<PlaybackException?>()
+        var player: ExoPlayer? = null
+        var texture: android.graphics.SurfaceTexture? = null
+        var surface: android.view.Surface? = null
+        try {
+            instrumentation.runOnMainSync {
+                texture = android.graphics.SurfaceTexture(false).apply { setDefaultBufferSize(320,180) }
+                surface = android.view.Surface(requireNotNull(texture))
+                player = ExoPlayer.Builder(context).build().apply {
+                    volume = 0.65f
+                    setVideoSurface(surface)
+                }
+            }
+            repeat(2) {
+                val ready = CountDownLatch(1)
+                var listener: Player.Listener? = null
+                instrumentation.runOnMainSync {
+                    val exo = requireNotNull(player)
+                    exo.pause()
+                    guard.detach()
+                    assertEquals(0.65f, exo.volume, 0.001f)
+                    val factory = androidx.media3.exoplayer.source.ProgressiveMediaSource.Factory(
+                        androidx.media3.datasource.DefaultDataSource.Factory(context))
+                    exo.setMediaSource(androidx.media3.exoplayer.source.MergingMediaSource(true, true,
+                        factory.createMediaSource(MediaItem.fromUri(android.net.Uri.fromFile(clip))),
+                        factory.createMediaSource(MediaItem.fromUri(android.net.Uri.fromFile(audio)))))
+                    guard.prepare(exo, context, movie = true, italianCatalogue = true)
+                    assertEquals(0f, exo.volume, 0f)
+                    listener = object : Player.Listener {
+                        override fun onPlaybackStateChanged(state: Int) {
+                            if (state == Player.STATE_READY) ready.countDown()
+                        }
+                        override fun onPlayerError(error: PlaybackException) {
+                            failure.set(error)
+                            ready.countDown()
+                        }
+                    }
+                    exo.addListener(requireNotNull(listener))
+                    exo.prepare()
+                }
+                assertTrue("Local movie test did not reach READY", ready.await(15, TimeUnit.SECONDS))
+                assertNull(failure.get())
+                instrumentation.runOnMainSync {
+                    val exo = requireNotNull(player)
+                    assertTrue(exo.currentTracks.groups.any { it.type == androidx.media3.common.C.TRACK_TYPE_AUDIO && it.isSelected })
+                    assertEquals("Guard must restore the prior volume after track verification", 0.65f, exo.volume, 0.001f)
+                    exo.removeListener(requireNotNull(listener))
+                }
+            }
+        } finally {
+            instrumentation.runOnMainSync {
+                guard.detach()
+                player?.clearVideoSurface()
+                player?.release()
+                surface?.release()
+                texture?.release()
+            }
+            clip.delete()
+            audio.delete()
+        }
+    }
+
     @Test fun repeatedPreviewStopRestoresLayout() {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         instrumentation.runOnMainSync {

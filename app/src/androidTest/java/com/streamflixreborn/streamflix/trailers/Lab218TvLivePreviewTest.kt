@@ -365,7 +365,8 @@ class Lab218TvLivePreviewTest {
                 exo != null && texture?.isAvailable == true && field("nativeStartup") == null &&
                     exo.isPlaying && exo.currentPosition > 0 && field("player") == null &&
                     (!featured || field("backdropBlurred") == true) &&
-                    (live || exo.currentTracks.groups.any { it.type == androidx.media3.common.C.TRACK_TYPE_AUDIO && it.isSelected }) &&
+                    (live || (exo.currentTracks.groups.any { it.type == androidx.media3.common.C.TRACK_TYPE_AUDIO && it.isSelected } &&
+                        exo.volume == 1f && exo.audioAttributes.usage == androidx.media3.common.C.USAGE_MEDIA)) &&
                     (!audioOnlyFirst || ((field("nativePage") as? String)?.endsWith("AAAAAAAAAAA") == true && exo.volume == 1f))
             }
             if (audioOnlyFirst && !live) scenario.onActivity {
