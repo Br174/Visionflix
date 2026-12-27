@@ -59,7 +59,7 @@ jobs:
           printf 'avd.ini.encoding=UTF-8\npath=%s\ntarget=android-28\n' "$AVD_PATH" > "$ANDROID_AVD_HOME/vision_lab217.ini"
           "$ANDROID_HOME/emulator/emulator" -list-avds | grep -Fx vision_lab217
           adb start-server
-          "$ANDROID_HOME/emulator/emulator" -avd vision_lab217 -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -memory 2048 > "$RUNNER_TEMP/lab217-emulator.log" 2>&1 &
+          "$ANDROID_HOME/emulator/emulator" -avd vision_lab217 -no-window -no-boot-anim -no-snapshot -gpu swiftshader_indirect -memory 2048 > "$RUNNER_TEMP/lab217-emulator.log" 2>&1 &
           EMULATOR_PID=$!
           trap 'status=$?; if [ "$status" -ne 0 ]; then tail -100 "$RUNNER_TEMP/lab217-emulator.log" || true; fi; adb emu kill || true; kill "$EMULATOR_PID" 2>/dev/null || true' EXIT
           for i in $(seq 1 80); do
@@ -81,8 +81,8 @@ jobs:
           SUBDL_API_KEY=dummy
           RABBITSTREAM_SOURCE_API=
           EOF
-          # Generate only our own synthetic pixels and silence, no remote media.
-          ffmpeg -hide_banner -loglevel error -y -f lavfi -i testsrc2=size=480x270:rate=24 -f lavfi -i anullsrc=r=44100:cl=mono -t 20 -c:v libx264 -pix_fmt yuv420p -profile:v baseline -preset fast -b:v 500k -maxrate 500k -bufsize 1000k -c:a aac -b:a 32k -movflags +faststart app/src/androidTest/assets/lab218-synthetic-long.mp4
+          # Generate synthetic pixels and a plain diagnostic tone, no remote media.
+          ffmpeg -hide_banner -loglevel error -y -f lavfi -i testsrc2=size=480x270:rate=24 -f lavfi -i sine=frequency=440:sample_rate=48000 -t 20 -c:v libx264 -pix_fmt yuv420p -profile:v baseline -preset fast -b:v 500k -maxrate 500k -bufsize 1000k -c:a aac -b:a 32k -movflags +faststart app/src/androidTest/assets/lab218-synthetic-long.mp4
           adb shell svc wifi disable
           adb shell svc data disable
           if adb shell cmd connectivity help 2>&1 | grep -F 'airplane-mode' >/dev/null; then
@@ -108,7 +108,7 @@ jobs:
           done
           ./gradlew :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class="$CLASSES" --stacktrace
           runtime_status=$?
-          adb logcat -d -s VisionNativePreview TvCrashDiagnostics > "$RUNNER_TEMP/lab218-position.log" || true
+          adb logcat -d -s VisionNativePreview TvCrashDiagnostics VisionAudioDiagnostic AudioTrack AudioFlinger > "$RUNNER_TEMP/lab218-position.log" || true
           echo "TV698_UNIT_TEST_STATUS=$unit_status TV698_LOCAL_RUNTIME_STATUS=$runtime_status"
           test "$unit_status" -eq 0 && test "$runtime_status" -eq 0
       - name: Preserve local diagnostic reports
