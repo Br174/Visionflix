@@ -16,6 +16,15 @@ case "$branch" in
     grep -Fxq 'ADDITIONAL_APPROVED_LAB=lab/vision-evolution-lab217-tv-native-crash-20261223' .motorlab/LAB_FIXED_DOWNLOADER_POLICY_V1.txt
     grep -Fxq 'LAB217_PUBLISH_TV_ONLY=true' .motorlab/LAB_AUTOPUBLISH_POLICY.txt
     expected_label="Vision Evolution";;
+  distribution/vision-evolution-lab219-tv-owner-692-20261227)
+    grep -Fxq 'OWNER_FIXED_TV_TEST_ONLY=true' .motorlab/LAB219_FIXED_OWNER_692.txt
+    grep -Fxq 'SOURCE_APP_HEAD=082c9e461f32936e316661b54f13c1d5a8cf4fba' .motorlab/LAB219_FIXED_OWNER_692.txt
+    grep -Fxq 'ORIGINAL_RUN=52062341151' .motorlab/LAB219_FIXED_OWNER_692.txt
+    grep -Fxq 'VERSION_CODE=692' .motorlab/LAB219_FIXED_OWNER_692.txt
+    grep -Fxq 'FIXED_DOWNLOADER=6920196' .motorlab/LAB219_FIXED_OWNER_692.txt
+    test "$GITHUB_SHA" = "082c9e461f32936e316661b54f13c1d5a8cf4fba"
+    test "$run_id" = "52062341151"
+    expected_label="Vision Evolution";;
   *) exit 71;;
 esac
 grep -Fxq "AUTO_UPDATE_FIXED_LAB_URL=true" .motorlab/LAB_FIXED_DOWNLOADER_POLICY_V1.txt
