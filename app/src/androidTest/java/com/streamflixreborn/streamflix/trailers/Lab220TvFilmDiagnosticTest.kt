@@ -1,5 +1,6 @@
 package com.streamflixreborn.streamflix.trailers
 
+import android.content.Context
 import android.graphics.SurfaceTexture
 import android.net.Uri
 import android.os.SystemClock
@@ -9,6 +10,9 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.DefaultRenderersFactory
+import androidx.media3.exoplayer.audio.AudioSink
+import androidx.media3.exoplayer.audio.ForwardingAudioSink
 import androidx.media3.exoplayer.analytics.AnalyticsListener
 import androidx.media3.common.Format
 import androidx.media3.common.TrackGroup
@@ -215,6 +219,90 @@ class Lab220TvFilmDiagnosticTest {
                 guard.onTracksChanged(Tracks(listOf(group(english, false), group(unknown, true))))
                 assertEquals(0.65f, volume, 0.001f)
             } finally { guard.detach() }
+        }
+    }
+
+    /** Inject a real Media3 audio-sink configuration failure into the local player.
+     * This exercises the 5001 error path, not physical TV hardware or a remote source. */
+    @Test fun audioTrackInitFailureIsReportedAndRecreationRendersLocalFilm() {
+        val clip = fixture()
+        val guard = ItalianMoviePlayback()
+        val failed = CountDownLatch(1)
+        val frame = CountDownLatch(1)
+        val audio = CountDownLatch(1)
+        val originalError = AtomicReference<PlaybackException?>()
+        val retryError = AtomicReference<PlaybackException?>()
+        var player: ExoPlayer? = null
+        var texture: SurfaceTexture? = null
+        var surface: Surface? = null
+        var resume = 0L
+        try {
+            main {
+                texture = SurfaceTexture(false).apply { setDefaultBufferSize(480, 270) }
+                surface = Surface(requireNotNull(texture))
+                val faultRenderer = object : DefaultRenderersFactory(context) {
+                    override fun buildAudioSink(context: Context, enableFloatOutput: Boolean,
+                        enableAudioTrackPlaybackParams: Boolean): AudioSink {
+                        val real = requireNotNull(super.buildAudioSink(context, enableFloatOutput, enableAudioTrackPlaybackParams))
+                        return object : ForwardingAudioSink(real) {
+                            override fun configure(inputFormat: Format, specifiedBufferSize: Int, outputChannels: IntArray?) {
+                                throw AudioSink.ConfigurationException("Controlled audio output configuration failure", inputFormat)
+                            }
+                        }
+                    }
+                }
+                player = ExoPlayer.Builder(context, faultRenderer).build().apply {
+                    setVideoSurface(surface)
+                    setAudioAttributes(androidx.media3.common.AudioAttributes.Builder()
+                        .setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(), true)
+                    addListener(object : Player.Listener {
+                        override fun onPlayerError(error: PlaybackException) {
+                            originalError.set(error)
+                            failed.countDown()
+                        }
+                    })
+                    setMediaItem(MediaItem.fromUri(Uri.fromFile(clip)))
+                    guard.prepare(this, context, movie = true, italianCatalogue = true)
+                    prepare()
+                    play()
+                }
+            }
+            assertTrue("The injected sink failure never reached the player", failed.await(15, TimeUnit.SECONDS))
+            assertEquals(PlaybackException.ERROR_CODE_AUDIO_TRACK_INIT_FAILED, originalError.get()?.errorCode)
+            main {
+                val previous = requireNotNull(player)
+                resume = previous.currentPosition.coerceAtLeast(0)
+                guard.detach()
+                previous.clearVideoSurface()
+                previous.release()
+                player = ExoPlayer.Builder(context).build().apply {
+                    setVideoSurface(surface)
+                    setAudioAttributes(androidx.media3.common.AudioAttributes.Builder()
+                        .setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(), true)
+                    addListener(object : Player.Listener {
+                        override fun onRenderedFirstFrame() { frame.countDown() }
+                        override fun onPlayerError(error: PlaybackException) { retryError.set(error) }
+                    })
+                    addAnalyticsListener(object : AnalyticsListener {
+                        override fun onAudioPositionAdvancing(eventTime: AnalyticsListener.EventTime, playoutStartSystemTimeMs: Long) {
+                            audio.countDown()
+                        }
+                    })
+                    setMediaItem(MediaItem.fromUri(Uri.fromFile(clip)), resume)
+                    guard.prepare(this, context, movie = true, italianCatalogue = true)
+                    prepare()
+                    play()
+                }
+            }
+            assertTrue("Recreated player did not render video", frame.await(15, TimeUnit.SECONDS))
+            assertTrue("Recreated player did not advance audio", audio.await(15, TimeUnit.SECONDS))
+            awaitState("Recreated player did not continue the film") {
+                requireNotNull(player).isPlaying && requireNotNull(player).currentPosition >= resume + 3000L
+            }
+            assertNull(retryError.get())
+        } finally {
+            main { guard.detach(); player?.clearVideoSurface(); player?.release(); surface?.release(); texture?.release() }
+            clip.delete()
         }
     }
 }
