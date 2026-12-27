@@ -5,6 +5,7 @@ import android.widget.Toast
 import androidx.media3.common.C
 import androidx.media3.common.Player
 import androidx.media3.common.Tracks
+import androidx.media3.common.TrackGroup
 import androidx.media3.common.TrackSelectionOverride
 import com.streamflixreborn.streamflix.fragments.search.SearchFilterPersistence
 import com.streamflixreborn.streamflix.providers.AdvancedSearchFilters
@@ -19,7 +20,9 @@ internal class ItalianMoviePlayback : Player.Listener {
     private var moviePlayback = false
     private var rejected = false
     private var evidenceReported = false
-    private var attempted = false
+    // Track requests are specific to a media item: exhausting one language must
+    // not mark other supported candidates as already attempted.
+    private val attempted = mutableSetOf<Pair<TrackGroup, Int>>()
     private var originalVolume = 1f
     private var muted = false
     private var attached: Player? = null
@@ -35,7 +38,7 @@ internal class ItalianMoviePlayback : Player.Listener {
         moviePlayback = movie
         allowUnknown = movie && italianCatalogue
         active = movie && (allowUnknown || enabled(ctx))
-        attempted = false
+        attempted.clear()
         rejected = false
         evidenceReported = false
         if (!active) {
@@ -61,6 +64,7 @@ internal class ItalianMoviePlayback : Player.Listener {
         muted = false
         active = false
         moviePlayback = false
+        attempted.clear()
         rejected = false
     }
 
@@ -76,7 +80,6 @@ internal class ItalianMoviePlayback : Player.Listener {
         fun evidence(group: Tracks.Group, index: Int) = group.getTrackFormat(index).let {
             Lab186AudioEvidencePolicy.trackEvidence(it.language, it.label)
         }
-        fun itTrack(group: Tracks.Group, index: Int) = evidence(group,index) == Lab186AudioEvidencePolicy.Evidence.ITALIAN
         val selected = groups.flatMap { group -> (0 until group.length).filter { group.isTrackSelected(it) }.map { evidence(group,it) } }
         if (selected.isNotEmpty() && selected.all { it == Lab186AudioEvidencePolicy.Evidence.ITALIAN }) {
             if (!evidenceReported) {
@@ -85,7 +88,7 @@ internal class ItalianMoviePlayback : Player.Listener {
             }
             if (muted) player.volume = originalVolume
             muted = false
-            attempted = false
+            attempted.clear()
             return
         }
         if (!active) return
@@ -93,13 +96,20 @@ internal class ItalianMoviePlayback : Player.Listener {
         if (!muted) originalVolume = player.volume
         player.volume = 0f
         muted = true
-        if (!attempted) for (group in groups) {
-            val index = (0 until group.length).firstOrNull { group.isTrackSupported(it) && itTrack(group,it) } ?: continue
-            attempted = true
-            player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
-                .setOverrideForType(TrackSelectionOverride(group.mediaTrackGroup,listOf(index))).build()
-            return
+        fun requestUntriedTrack(wanted: Lab186AudioEvidencePolicy.Evidence): Boolean {
+            for (group in groups) {
+                val index = (0 until group.length).firstOrNull {
+                    group.isTrackSupported(it) && evidence(group,it) == wanted &&
+                        (group.mediaTrackGroup to it) !in attempted
+                } ?: continue
+                attempted.add(group.mediaTrackGroup to index)
+                player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
+                    .setOverrideForType(TrackSelectionOverride(group.mediaTrackGroup,listOf(index))).build()
+                return true
+            }
+            return false
         }
+        if (requestUntriedTrack(Lab186AudioEvidencePolicy.Evidence.ITALIAN)) return
         if (allowUnknown) {
             val unknown = Lab186AudioEvidencePolicy.Evidence.UNKNOWN
             // The currently selected unknown track is permissible only because
@@ -107,16 +117,10 @@ internal class ItalianMoviePlayback : Player.Listener {
             if (selected.isEmpty() || selected.all { it == unknown }) {
                 if (muted) player.volume = originalVolume
                 muted = false
-                attempted = false
+                attempted.clear()
                 return
             }
-            if (!attempted) for (group in groups) {
-                val index = (0 until group.length).firstOrNull { group.isTrackSupported(it) && evidence(group,it) == unknown } ?: continue
-                attempted = true
-                player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
-                    .setOverrideForType(TrackSelectionOverride(group.mediaTrackGroup,listOf(index))).build()
-                return
-            }
+            if (requestUntriedTrack(unknown)) return
         }
         rejected = true
         val resumePositionMs = player.currentPosition.coerceAtLeast(0L)
