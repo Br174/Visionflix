@@ -141,8 +141,8 @@ class SearchViewModel(database: AppDatabase, availabilityContext: Context? = nul
     }.transformLatest { result ->
         // Only explicit verified-audio preference filters catalog visibility.
         // Neutral and original-language modes preserve metadata even when audio is unknown.
-        if (advancedFilters.italian.requiresVerifiedItalian) movieGate.check(result, lastSearchProviderName) { checked -> emit(checked) }
-        else if (BuildConfig.APP_LAYOUT == "tv") movieGate.check(result, lastSearchProviderName) { checked -> emit(checked) }
+        if (advancedFilters.italian.requiresVerifiedItalian) movieGate.check(result, lastSearchProviderName, advancedFilters.italian) { checked -> emit(checked) }
+        else if (BuildConfig.APP_LAYOUT == "tv") movieGate.check(result, lastSearchProviderName, advancedFilters.italian) { checked -> emit(checked) }
         else emit(result)
     }.flowOn(Dispatchers.IO)
 
@@ -726,7 +726,7 @@ class SearchViewModel(database: AppDatabase, availabilityContext: Context? = nul
             // listener cannot request the next page. Continue on the same native
             // source automatically until matching posters or source exhaustion.
             val emptyVisible = filtered.isEmpty() || (BuildConfig.APP_LAYOUT == "tv" &&
-                !movieGate.hasVisible(filtered, false, provider.name))
+                !movieGate.hasVisible(filtered, false, provider.name, filters.italian))
             if (emptyVisible && (filters.isActive || archiveSearch(provider, query)) && hasMore) loadMore()
         } catch (e: kotlinx.coroutines.CancellationException) { throw e
         } catch (e: Exception) {
@@ -1068,8 +1068,8 @@ class SearchViewModel(database: AppDatabase, availabilityContext: Context? = nul
             var rawRepeated = 0
             var lastSignature: String? = null
             var sourceHasMore = true
-            val initialVisible = BuildConfig.APP_LAYOUT != "tv" || movieGate.hasVisible(initial.results, false, provider.name)
-            fun needsVisible(): Boolean = additions.isEmpty() || (!initialVisible && !movieGate.hasVisible(additions, false, provider.name))
+            val initialVisible = BuildConfig.APP_LAYOUT != "tv" || movieGate.hasVisible(initial.results, false, provider.name, advancedFilters.italian)
+            fun needsVisible(): Boolean = additions.isEmpty() || (!initialVisible && !movieGate.hasVisible(additions, false, provider.name, advancedFilters.italian))
             while (batch < Lab170NativePagingPolicy.MAX_SCAN_BATCH &&
                 needsVisible() && sourceHasMore) {
                 val nextPage = page + 1
@@ -2035,7 +2035,7 @@ class SearchViewModel(database: AppDatabase, availabilityContext: Context? = nul
             val wall = _state.value as? State.SuccessGlobalSearching
             if (advancedFilters.isActive && wall != null &&
                 (wall.catalog.posters.isEmpty() || (BuildConfig.APP_LAYOUT == "tv" &&
-                    !movieGate.hasVisible(wall.catalog.alternatives.values.flatten(), true))) && wall.hasMore) loadMoreGlobal()
+                    !movieGate.hasVisible(wall.catalog.alternatives.values.flatten(), true, audioMode = advancedFilters.italian))) && wall.hasMore) loadMoreGlobal()
         }
     }
 
@@ -2147,7 +2147,7 @@ class SearchViewModel(database: AppDatabase, availabilityContext: Context? = nul
                                             globalFinishedTargets.add(index)
                                         }
                                         nextAdded += if (BuildConfig.APP_LAYOUT == "tv")
-                                            fresh.count { movieGate.hasVisible(listOf(it), true) } else fresh.size
+                                            fresh.count { movieGate.hasVisible(listOf(it), true, audioMode = advancedFilters.italian) } else fresh.size
                                         updated[index] = ProviderResult(engine,
                                             ProviderResult.State.Success(prior + fresh),
                                             target.displayName)
@@ -2197,4 +2197,5 @@ private fun AppAdapter.Item.searchIdentityKey(): String = when (this) {
     is People -> "people:$id"
     else -> "${this::class.java.name}:${hashCode()}"
 }
+
 

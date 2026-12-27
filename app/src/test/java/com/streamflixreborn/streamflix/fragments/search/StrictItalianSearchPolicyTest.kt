@@ -54,4 +54,37 @@ class StrictItalianSearchPolicyTest {
         assertNull(StrictItalianSearchPolicy.officialItalianWatchPage("https://www.themoviedb.org@evil.test/movie/123/watch"))
         assertNull(StrictItalianSearchPolicy.officialItalianWatchPage(null))
     }
+    @Test fun tmdbVirtualItalianIdentityIsLocalMetadataNotPlaybackEvidence() {
+        assertTrue(StrictItalianSearchPolicy.localItalianMetadataCatalogue("TMDb (it)", false, false))
+        assertTrue(StrictItalianSearchPolicy.localItalianMetadataCatalogue("TMDb (it-IT)", false, false))
+        assertFalse(StrictItalianSearchPolicy.localItalianMetadataCatalogue("TMDb (en)", false, false))
+        assertFalse(StrictItalianSearchPolicy.localItalianMetadataCatalogue("TMDb (it)", true, false))
+        assertFalse(StrictItalianSearchPolicy.localItalianMetadataCatalogue("TMDb (it)", false, true))
+        assertFalse(StrictItalianSearchPolicy.localItalianMetadataCatalogue("Unknown (it)", false, false))
+    }
+
+    @Test fun originalAudioRequiresExplicitEditionNotLanguageOrSubtitleGuess() {
+        assertTrue(StrictItalianSearchPolicy.originalEdition("Film [V.O.]", null))
+        assertTrue(StrictItalianSearchPolicy.originalEdition("Film", "Audio originale"))
+        assertTrue(StrictItalianSearchPolicy.originalEdition("Film [V.O. SUB ITA]", null))
+        assertFalse(StrictItalianSearchPolicy.originalEdition("Film [ENG]", null))
+        assertFalse(StrictItalianSearchPolicy.originalEdition("Film [SUB ITA]", null))
+        assertFalse(StrictItalianSearchPolicy.originalEdition("Originale", "HD"))
+    }
+
+    @Test fun localTmdbGateRetainsFilmAndSeriesPosters() {
+        // Exercise the real TV gate independently of the current build flavor.
+        // The virtual catalog is absent from ordinary Provider.providers.
+        val gate = ItalianMovieGate(null, tvLayout = true)
+        val items = listOf(
+            com.streamflixreborn.streamflix.models.Movie(id = "111", title = "Natale"),
+            com.streamflixreborn.streamflix.models.TvShow(id = "222", title = "Natale")
+        )
+        for (item in items) {
+            for (mode in com.streamflixreborn.streamflix.providers.AdvancedSearchFilters.ItalianFilter.entries) {
+                assertTrue(gate.hasVisible(listOf(item), false, "TMDb (it)", mode))
+            }
+        }
+    }
 }
+

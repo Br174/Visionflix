@@ -7,13 +7,15 @@ tv=(root/'SearchTvFragment.kt').read_text()
 ui=(root/'AdvancedSearchUi.kt').read_text()
 save=(root/'SearchFilterPersistence.kt').read_text()
 vm=(root/'SearchViewModel.kt').read_text()
-# LAB220 TV: registered Italian catalogue is mandatory, known foreign-only excluded,
-# unknown audio can remain visible; preserve independent non-TV filter model choices.
+# Owner restored three TV search audio choices. Source eligibility is independent;
+# only Italian mode rejects known foreign audio, original requires explicit edition metadata.
 model=(root.parent.parent/'providers'/'AdvancedSearch.kt').read_text()
 mobile=(root/'SearchMobileFragment.kt').read_text()
 assert 'ALL("Tutti"), YES("Audio italiano prioritario"), NO("Lingua originale")' in model
 assert 'requiresVerifiedItalian: Boolean get() = this == YES' in model
-assert 'AdvancedSearchFilters.ItalianFilter.entries.toList()' in tv
+assert tv.count('AdvancedSearchFilters.ItalianFilter.entries.toList()') >= 2
+assert 'ItalianFilter.entries.toList().filter' not in tv
+assert 'italianSelector?.selectValue(saved.italian)' in tv
 assert 'AdvancedSearchFilters.ItalianFilter.entries.map { it.label }' in ui
 assert 'italian_choice_v2' in save
 assert 'val italian: AdvancedSearchFilters.ItalianFilter = AdvancedSearchFilters.ItalianFilter.YES' in save
@@ -35,6 +37,10 @@ assert 'StrictItalianSearchPolicy.permitsItalianCatalogue' in gate
 assert 'Lab186AudioEvidencePolicy.catalogueEvidence' in gate
 assert 'provider !is TmdbProvider' in gate
 assert 'StrictItalianSearchPolicy.italianMetadataCatalogue' in gate
+assert 'StrictItalianSearchPolicy.localItalianMetadataCatalogue' in gate
+assert 'audioMode == AdvancedSearchFilters.ItalianFilter.ALL) return !confirmedOnly' in gate
+assert 'StrictItalianSearchPolicy.originalEdition' in gate
+assert 'movieGate.check(result, lastSearchProviderName, advancedFilters.italian)' in vm
 assert '(provider is TmdbProvider || !StrictItalianSearchPolicy.italianCatalogue(provider.language))' not in vm
 assert 'movieGate.hasVisible' in vm
 assert 'is IptvProvider' in gate
@@ -55,6 +61,9 @@ for cls,case in [('Lab150AdvancedFiltersTest','neutralAudioDoesNotForceItalianOr
                  ('StrictItalianSearchPolicyTest','italianSourceAcceptsUnknownButNotKnownForeignOrForeignSource'),
                  ('StrictItalianSearchPolicyTest','italianMetadataVisibilityDoesNotClaimConfirmedAudio'),
                  ('StrictItalianSearchPolicyTest','italianWatchInfoIsNotAnArbitraryPlaybackEndpoint'),
+                 ('StrictItalianSearchPolicyTest','tmdbVirtualItalianIdentityIsLocalMetadataNotPlaybackEvidence'),
+                 ('StrictItalianSearchPolicyTest','originalAudioRequiresExplicitEditionNotLanguageOrSubtitleGuess'),
+                 ('StrictItalianSearchPolicyTest','localTmdbGateRetainsFilmAndSeriesPosters'),
                  ('Lab186AudioEvidencePolicyTest','catalogueEditionTagsRecognizeItalianWithoutInventingAudio'),
                  ('Lab186AudioEvidencePolicyTest','unknownTrackCodeIsNotProofOfForeignAndTrackLabelIsSecondary'),
                  ('Lab152GlobalCatalogTest','editionTagsMergeButDistinctCatalogueEndpointsRemainAlternatives'),
@@ -67,3 +76,4 @@ for cls,case in [('Lab150AdvancedFiltersTest','neutralAudioDoesNotForceItalianOr
     assert len(cases) == 1 and all(cases[0].find(tag) is None for tag in ('failure','error','skipped')), case+' did not pass'
 assert 'with_original_language"] = "it"' not in vm
 print('SCUDO360_LANGUAGE_SOURCE_COMPATIBLE')
+

@@ -654,7 +654,7 @@ class SearchTvFragment : Fragment() {
             }
             italianSelector = makeSelector(
                 "Versione audio",
-                AdvancedSearchFilters.ItalianFilter.entries.toList().filter { it == AdvancedSearchFilters.ItalianFilter.YES },
+                AdvancedSearchFilters.ItalianFilter.entries.toList(),
             ) { it.label }
             val currentYear = Calendar.getInstance().get(Calendar.YEAR).coerceAtLeast(2026)
             val yearValues: List<Int?> = listOf<Int?>(null) + (currentYear downTo 1888).map { it }
@@ -1418,6 +1418,8 @@ class SearchTvFragment : Fragment() {
         isGlobalSearchChecked = false
         updateGlobalSwitch()
         SearchFilterPersistence.clear(requireContext())
+        // Reset means ALL, including audio; persist the visible reset selection.
+        savePersistedFiltersSafely()
         if (isGlobalSearchChecked) searchViewModel?.searchGlobal("", "it")
         else { searchViewModel?.stopAvailabilityMaintenance(); searchViewModel?.searchAdvanced("", AdvancedSearchFilters()) }
     }
@@ -1610,7 +1612,7 @@ class SearchTvFragment : Fragment() {
             updateGlobalSwitch()
             typeSelector?.selectValue(saved.type)
             updateQuickBar()
-            italianSelector?.selectValue(AdvancedSearchFilters.ItalianFilter.YES)
+            italianSelector?.selectValue(saved.italian)
             yearSelector?.selectValue(saved.year)
             fromSelector?.selectValue(saved.fromYear)
             toSelector?.selectValue(saved.toYear)
@@ -2008,7 +2010,7 @@ class SearchTvFragment : Fragment() {
 
     private fun openQuickAudioMenu() {
         if (!isAdded) return
-        val choices = AdvancedSearchFilters.ItalianFilter.entries.toList().filter { it == AdvancedSearchFilters.ItalianFilter.YES }
+        val choices = AdvancedSearchFilters.ItalianFilter.entries.toList()
         val labels = choices.map { it.label }.toTypedArray()
         android.app.AlertDialog.Builder(requireContext())
             .setTitle("Versione audio")
@@ -2415,3 +2417,4 @@ class SearchTvFragment : Fragment() {
         private const val TAG = "SearchTvSafe"
     }
 }
+
