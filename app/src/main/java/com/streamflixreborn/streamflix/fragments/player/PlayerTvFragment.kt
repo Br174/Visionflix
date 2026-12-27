@@ -215,9 +215,16 @@ class PlayerTvFragment : Fragment() {
     private fun nextUntried(failed: Video.Server?): Video.Server? =
         com.streamflixreborn.streamflix.providers.Lab200Sources.next(servers,failed,triedServers)
     private val italianMoviePlayback = ItalianMoviePlayback().also { guard ->
-        guard.onUnavailable = {
+        guard.onConfirmedItalian = {
+            if (isAdded) viewModel.recordConfirmedItalianAudio(currentServer)
+        }
+        guard.onUnavailable = { position ->
             val next = nextUntried(currentServer)
-            if (next != null && isAdded) { viewModel.getVideo(next); true } else false
+            if (next != null && isAdded) {
+                resumePositionAfterRecovery = position
+                viewModel.getVideo(next)
+                true
+            } else false
         }
     }
     private lateinit var httpDataSource: HttpDataSource.Factory
@@ -370,15 +377,64 @@ class PlayerTvFragment : Fragment() {
                     PlayerViewModel.State.LoadingServers -> lookupStatus(if (viewModel.externalOnly) "Ricerca su altri provider…" else viewModel.originLabel + "\nRicerca del video…")
                     is PlayerViewModel.State.SuccessLoadingServers -> {
                         lookupStatus(null)
-                        // LAB219: never open a verification page automatically.
-                        // A challenge is not a playable source; do not request or bypass it.
-                        servers = state.servers.filterNot { isSerienStreamBypassUrl(it.id) }
+                        servers = state.servers
                         triedServers.clear()
-                        if (servers.isEmpty() && state.servers.isNotEmpty()) {
-                            Toast.makeText(requireContext(), "Sorgente non disponibile: verifica richiesta.", Toast.LENGTH_LONG).show()
-                            findNavController().navigateUp()
+
+                        val sToServer = servers.firstOrNull {
+                            isSerienStreamBypassUrl(it.id)
+                        }
+                        if (sToServer != null && !waitingForBypass && !bypassDone) {
+                            waitingForBypass = true
+
+                            val bypassUrl = buildSerienStreamBypassUrl()
+                            if (bypassUrl.isNullOrBlank()) {
+                                waitingForBypass = false
+                                Toast.makeText(
+                                    requireContext(),
+                                    "Unable to prepare TV bypass page.",
+                                    Toast.LENGTH_SHORT
+                                ).show()
+                                return@collect
+                            }
+
+                            val session = BypassSession(
+                                token = UUID.randomUUID().toString(),
+                                serverUrl = sToServer.id,
+                                bypassUrl = bypassUrl,
+                            )
+                            activeBypassSession = session
+
+                            val actualPort = startWebSocketServer()
+                            if (actualPort == -1) {
+                                clearBypassSession()
+                                Toast.makeText(
+                                    requireContext(),
+                                    "Unable to start TV bypass. Please try again.",
+                                    Toast.LENGTH_SHORT
+                                ).show()
+                                return@collect
+                            }
+
+                            val wsUrl = BypassWebSocketEndpointHelper.getAdvertisedWsUrl(actualPort)
+                                ?: return@collect
+
+                            val qrContent = "streamflix://resolve?ws=${Uri.encode(wsUrl)}&token=${Uri.encode(session.token)}"
+
+                            wsServer?.registerSession(
+                                session.token,
+                                JSONObject()
+                                    .put("url", session.bypassUrl)
+                                    .toString()
+                            )
+                            requireActivity().runOnUiThread {
+                                showQrDialog(qrContent)
+                                Log.d("Bypass", "Advertised WS URL: $wsUrl")
+                            }
+
                             return@collect
                         }
+
+
 
                         val providerName = UserPreferences.currentProvider?.name ?: ""
                         val isTmdb = providerName.contains("TMDb", ignoreCase = true)
@@ -406,7 +462,7 @@ class PlayerTvFragment : Fragment() {
 
                         player.playlistMetadata = MediaMetadata.Builder()
                             .setTitle(state.toString())
-                            .setMediaServers(servers.map {
+                            .setMediaServers(state.servers.map {
                                 MediaServer(
                                     id = it.id,
                                     name = it.name,
@@ -414,12 +470,12 @@ class PlayerTvFragment : Fragment() {
                             })
                             .build()
                         binding.settings.setOnServerSelectedListener { server ->
-                            viewModel.getVideo(servers.find { server.id == it.id }!!)
+                            viewModel.getVideo(state.servers.find { server.id == it.id }!!)
                         }
-                        val preferredServer = servers.firstOrNull {
+                        val preferredServer = state.servers.firstOrNull {
                             it.name.equals(args.preferredServerName, ignoreCase = true)
                         }
-                        viewModel.getVideo(preferredServer ?: servers.first())
+                        viewModel.getVideo(preferredServer ?: state.servers.first())
 
                     }
                         is PlayerViewModel.State.FailedLoadingServers -> {
@@ -1249,7 +1305,7 @@ class PlayerTvFragment : Fragment() {
                         is Video.Type.Movie -> kind.id
                         is Video.Type.Episode -> kind.tvShow.id
                     }
-                    if (evidence != Lab186AudioEvidencePolicy.Evidence.UNKNOWN) {
+                    if (args.videoType !is Video.Type.Movie && evidence != Lab186AudioEvidencePolicy.Evidence.UNKNOWN) {
                         val context = requireContext().applicationContext
                         val name = provider?.name
                         val mirror = name?.let {

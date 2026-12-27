@@ -190,9 +190,16 @@ class PlayerMobileFragment : Fragment() {
     private fun nextUntried(failed: Video.Server?): Video.Server? =
         com.streamflixreborn.streamflix.providers.Lab200Sources.next(servers,failed,triedServers)
     private val italianMoviePlayback = ItalianMoviePlayback().also { guard ->
-        guard.onUnavailable = {
+        guard.onConfirmedItalian = {
+            if (isAdded) viewModel.recordConfirmedItalianAudio(currentServer)
+        }
+        guard.onUnavailable = { position ->
             val next = nextUntried(currentServer)
-            if (next != null && isAdded) { viewModel.getVideo(next); true } else false
+            if (next != null && isAdded) {
+                resumePositionAfterServerChange = position
+                viewModel.getVideo(next)
+                true
+            } else false
         }
     }
     private lateinit var httpDataSource: HttpDataSource.Factory

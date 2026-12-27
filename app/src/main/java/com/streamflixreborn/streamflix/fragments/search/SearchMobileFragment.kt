@@ -361,7 +361,7 @@ class SearchMobileFragment : Fragment() {
                         else -> com.streamflixreborn.streamflix.providers.AdvancedSearchFilters.ContentType.ALL
                     },
                     italian = com.streamflixreborn.streamflix.providers.AdvancedSearchFilters.ItalianFilter.entries
-                        .getOrElse(binding.spItalian.selectedItemPosition) { com.streamflixreborn.streamflix.providers.AdvancedSearchFilters.ItalianFilter.ALL },
+                        .getOrElse(binding.spItalian.selectedItemPosition) { com.streamflixreborn.streamflix.providers.AdvancedSearchFilters.ItalianFilter.YES },
                     year = selectedYear(binding.spYear),
                     fromYear = selectedYear(binding.etDateFrom),
                     toYear = selectedYear(binding.etDateTo),

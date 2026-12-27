@@ -152,7 +152,7 @@ class SearchViewModel(database: AppDatabase, availabilityContext: Context? = nul
         private set
 
     var query = ""
-    @Volatile var advancedFilters = AdvancedSearchFilters()
+    @Volatile var advancedFilters = AdvancedSearchFilters(italian = AdvancedSearchFilters.ItalianFilter.YES)
         private set
 
     var selectedActorId: String? = null
@@ -179,9 +179,10 @@ class SearchViewModel(database: AppDatabase, availabilityContext: Context? = nul
     private var usingWebFallback = false
     private var globalTargets: List<GlobalSearchTarget> = emptyList()
     private var globalPage = 1
-    private var globalLoadingMore = false
+    private val globalLoadingGeneration = java.util.concurrent.atomic.AtomicInteger(-1)
     private var globalEmptyPages = 0
-    private var activeGlobalGeneration = 0
+    private val globalGeneration = java.util.concurrent.atomic.AtomicInteger()
+    private val globalEndpointLocks = java.util.concurrent.ConcurrentHashMap<String, Mutex>()
     // LAB181: one recoverable background repair per provider/cooldown, never
     // part of the wall's latency-critical search job.
     private val globalRecoveryMutex = Mutex()
@@ -521,7 +522,7 @@ class SearchViewModel(database: AppDatabase, availabilityContext: Context? = nul
     }
 
     fun search(query: String) = viewModelScope.launch(Dispatchers.IO) {
-        advancedFilters = AdvancedSearchFilters()
+        advancedFilters = AdvancedSearchFilters(italian = AdvancedSearchFilters.ItalianFilter.YES)
         selectedActorId = null
         selectedActorName = ""
         selectedDirectorId = null
@@ -1772,7 +1773,7 @@ class SearchViewModel(database: AppDatabase, availabilityContext: Context? = nul
     fun searchLiveTv(query: String) = viewModelScope.launch(Dispatchers.IO) {
         scanGeneration.incrementAndGet()
         ++activeIndexedSearchGeneration
-        val generation = ++activeGlobalGeneration
+        val generation = globalGeneration.incrementAndGet()
         advancedFilters = AdvancedSearchFilters(type = AdvancedSearchFilters.ContentType.LIVE_TV)
         this@SearchViewModel.query = query
         _state.emit(State.GlobalSearching)
@@ -1800,20 +1801,22 @@ class SearchViewModel(database: AppDatabase, availabilityContext: Context? = nul
             } }.awaitAll()
         }
         // Begin a fresh catalogue; never mix posters from the previous film search.
-        if (generation == activeGlobalGeneration)
+        if (generation == globalGeneration.get())
             _state.emit(State.SuccessGlobalSearching(results, hasMore = false))
     }
 
     fun searchGlobal(
         query: String,
         currentLanguage: String,
-        filters: AdvancedSearchFilters = AdvancedSearchFilters(),
+        filters: AdvancedSearchFilters = AdvancedSearchFilters(italian = AdvancedSearchFilters.ItalianFilter.YES),
     ) = viewModelScope.launch(Dispatchers.IO) {
         // Search every Italian-language source live; the partial index is not a complete search.
         scanGeneration.incrementAndGet()
         ++activeIndexedSearchGeneration
         indexedGlobalEnabled = false
-        advancedFilters = normalizeFilters(filters)
+        val generation = globalGeneration.incrementAndGet()
+        val requestFilters = normalizeFilters(filters)
+        advancedFilters = requestFilters
         this@SearchViewModel.query = query
         page = 1
         selectedActorId = advancedFilters.actorId
@@ -1823,7 +1826,6 @@ class SearchViewModel(database: AppDatabase, availabilityContext: Context? = nul
         _actorSuggestions.value = emptyList()
         _directorSuggestions.value = emptyList()
         _state.emit(State.GlobalSearching)
-        val generation = ++activeGlobalGeneration
         globalEmptyPages = 0
 
         val italianProviders = Provider.providers.keys.filter { it !== com.streamflixreborn.streamflix.providers.AdaptiveCinemaProvider || com.streamflixreborn.streamflix.providers.AdaptiveCinemaProvider.available() }.filter {
@@ -1853,7 +1855,7 @@ class SearchViewModel(database: AppDatabase, availabilityContext: Context? = nul
             sourceTmdbCache.clear()
         }
         globalPage = 1
-        globalLoadingMore = false
+        globalLoadingGeneration.set(-1)
         if (targets.isEmpty()) {
             _state.emit(globalWallState(emptyList(), hasMore = false))
             return@launch
@@ -1906,10 +1908,13 @@ class SearchViewModel(database: AppDatabase, availabilityContext: Context? = nul
                 .forEach { group ->
                     launch {
                         val provider = group.first().value.provider
+                        globalEndpointLocks.computeIfAbsent(provider.name) { Mutex() }.withLock outerProvider@ {
+                        if (generation != globalGeneration.get()) return@outerProvider
                         val previousSelection = ProviderEndpointRegistry.selectedOverride(provider.name)
                         var needsRecovery = false
                         try {
                             for ((index, target) in group) {
+                                if (generation != globalGeneration.get()) break
                                 if (target.endpoint.isNullOrBlank()) {
                                     ProviderEndpointRegistry.selectOriginal(provider.name)
                                 } else {
@@ -1919,12 +1924,12 @@ class SearchViewModel(database: AppDatabase, availabilityContext: Context? = nul
 
                                 val result = try {
                                     val (raw, nativeGenre) = globalProviderGate.withPermit {
-                                        fetchItalianSourcePage(provider, query, advancedFilters, 1)
+                                        fetchItalianSourcePage(provider, query, requestFilters, 1)
                                     }
-                                    val effective = if (nativeGenre) advancedFilters.copy(
+                                    val effective = if (nativeGenre) requestFilters.copy(
                                         genre = AdvancedSearchFilters.GenreFilter.ALL,
                                         genres = emptySet(),
-                                    ) else advancedFilters
+                                    ) else requestFilters
                                     val matched = verifyItalianSourcePage(raw, effective) { verified ->
                                         when (verified) {
                                             is Movie -> {
@@ -1938,7 +1943,7 @@ class SearchViewModel(database: AppDatabase, availabilityContext: Context? = nul
                                         }
                                         val safe = ParentalControlUtils.filterItems(listOf(verified))
                                         if (safe.isNotEmpty()) resultsMutex.withLock {
-                                            if (generation == activeGlobalGeneration) {
+                                            if (generation == globalGeneration.get()) {
                                                 val old = (mutableResults[index].state
                                                     as? ProviderResult.State.Success)?.results.orEmpty()
                                                 val seen = old.map { it.searchIdentityKey() }.toHashSet()
@@ -1984,7 +1989,7 @@ class SearchViewModel(database: AppDatabase, availabilityContext: Context? = nul
                                 }
 
                                 resultsMutex.withLock {
-                                    if (generation != activeGlobalGeneration) return@withLock
+                                    if (generation != globalGeneration.get()) return@withLock
                                     val old = (mutableResults[index].state
                                         as? ProviderResult.State.Success)?.results.orEmpty()
                                     val fresh = (result.state as? ProviderResult.State.Success)?.results
@@ -2014,13 +2019,14 @@ class SearchViewModel(database: AppDatabase, availabilityContext: Context? = nul
                         } finally {
                             ProviderEndpointRegistry.restoreSelection(provider.name, previousSelection)
                             (provider as? EndpointManagedProvider)?.onEndpointSelectionChanged()
-                            if (needsRecovery && generation == activeGlobalGeneration)
+                            if (needsRecovery && generation == globalGeneration.get())
                                 scheduleGlobalRecovery(provider)
+                        }
                         }
                     }
                 }
         }
-        if (generation == activeGlobalGeneration) {
+        if (generation == globalGeneration.get()) {
             val failures = mutableResults.mapNotNull {
                 (it.state as? ProviderResult.State.Error)?.error
             }
@@ -2048,11 +2054,16 @@ class SearchViewModel(database: AppDatabase, availabilityContext: Context? = nul
             loadMoreIndexedGlobal()
             return@launch
         }
-        if (globalLoadingMore || globalTargets.isEmpty()) return@launch
+        val generation = globalGeneration.get()
+        if (globalTargets.isEmpty()) return@launch
         val initial = _state.value as? State.SuccessGlobalSearching ?: return@launch
-        if (!initial.hasMore) return@launch
-        globalLoadingMore = true
-        val generation = activeGlobalGeneration
+        if (!initial.hasMore || !globalLoadingGeneration.compareAndSet(-1, generation)) return@launch
+        if (generation != globalGeneration.get()) {
+            globalLoadingGeneration.compareAndSet(generation, -1)
+            return@launch
+        }
+        val requestQuery = query
+        val requestFilters = advancedFilters
         var continuation = false
         try {
             val targets = globalTargets.toList()
@@ -2066,7 +2077,7 @@ class SearchViewModel(database: AppDatabase, availabilityContext: Context? = nul
             var totalAdded = 0
             var sourceHasMore = true
             while (batch < Lab170NativePagingPolicy.MAX_SCAN_BATCH &&
-                totalAdded == 0 && sourceHasMore && generation == activeGlobalGeneration) {
+                totalAdded == 0 && sourceHasMore && generation == globalGeneration.get()) {
                 val nextPage = globalPage + 1
                 val active = targets.withIndex().filter { it.index !in globalFinishedTargets }
                 if (active.isEmpty()) break
@@ -2075,11 +2086,13 @@ class SearchViewModel(database: AppDatabase, availabilityContext: Context? = nul
                     active.groupBy { it.value.provider.name }.values.forEach { group ->
                         launch {
                             val engine = group.first().value.provider
+                            globalEndpointLocks.computeIfAbsent(engine.name) { Mutex() }.withLock outerProvider@ {
+                            if (generation != globalGeneration.get()) return@outerProvider
                             val selection = ProviderEndpointRegistry.selectedOverride(engine.name)
                             var needsRecovery = false
                             try {
                                 for ((index, target) in group) {
-                                    if (generation != activeGlobalGeneration) break
+                                    if (generation != globalGeneration.get()) break
                                     if (target.endpoint.isNullOrBlank())
                                         ProviderEndpointRegistry.selectOriginal(engine.name)
                                     else ProviderEndpointRegistry.selectRemote(engine.name, target.endpoint)
@@ -2087,7 +2100,7 @@ class SearchViewModel(database: AppDatabase, availabilityContext: Context? = nul
                                     var timedOutOrFailed = false
                                     val (raw, nativeGenre) = try {
                                         gate.withPermit {
-                                            fetchItalianSourcePage(engine, query, advancedFilters, nextPage)
+                                            fetchItalianSourcePage(engine, requestQuery, requestFilters, nextPage)
                                         }
                                     } catch (cancel: kotlinx.coroutines.CancellationException) {
                                         throw cancel
@@ -2097,10 +2110,10 @@ class SearchViewModel(database: AppDatabase, availabilityContext: Context? = nul
                                         emptyList<AppAdapter.Item>() to false
                                     }
                                     if (timedOutOrFailed) needsRecovery = true
-                                    val effective = if (nativeGenre) advancedFilters.copy(
+                                    val effective = if (nativeGenre) requestFilters.copy(
                                         genre = AdvancedSearchFilters.GenreFilter.ALL,
                                         genres = emptySet(),
-                                    ) else advancedFilters
+                                    ) else requestFilters
                                     val filtered = if (timedOutOrFailed) emptyList<AppAdapter.Item>()
                                         else verifyItalianSourcePage(raw, effective)
                                     filtered.forEach { item ->
@@ -2116,7 +2129,7 @@ class SearchViewModel(database: AppDatabase, availabilityContext: Context? = nul
                                         }
                                     }
                                     mutex.withLock {
-                                        if (generation != activeGlobalGeneration) return@withLock
+                                        if (generation != globalGeneration.get()) return@withLock
                                         val prior = (updated[index].state as? ProviderResult.State.Success)
                                             ?.results.orEmpty()
                                         val existingKeys = prior.map { it.searchIdentityKey() }.toHashSet()
@@ -2151,12 +2164,14 @@ class SearchViewModel(database: AppDatabase, availabilityContext: Context? = nul
                             } finally {
                                 ProviderEndpointRegistry.restoreSelection(engine.name, selection)
                                 (engine as? EndpointManagedProvider)?.onEndpointSelectionChanged()
-                                if (needsRecovery && generation == activeGlobalGeneration)
+                                if (needsRecovery && generation == globalGeneration.get())
                                     scheduleGlobalRecovery(engine)
+                            }
                             }
                         }
                     }
                 }
+                if (generation != globalGeneration.get()) break
                 globalPage = nextPage
                 batch++
                 totalAdded += nextAdded
@@ -2164,7 +2179,7 @@ class SearchViewModel(database: AppDatabase, availabilityContext: Context? = nul
                     globalFinishedTargets.size < targets.size
                 kotlinx.coroutines.yield()
             }
-            if (generation == activeGlobalGeneration) {
+            if (generation == globalGeneration.get()) {
                 continuation = totalAdded == 0 && sourceHasMore
                 _state.emit(globalWallState(updated, hasMore = sourceHasMore))
             }
@@ -2172,11 +2187,11 @@ class SearchViewModel(database: AppDatabase, availabilityContext: Context? = nul
             throw cancel
         } catch (error: Exception) {
             Log.e("SearchViewModel", "LAB170 global native paging", error)
-            if (generation == activeGlobalGeneration) _state.emit(initial.copy(hasMore = false))
+            if (generation == globalGeneration.get()) _state.emit(initial.copy(hasMore = false))
         } finally {
-            globalLoadingMore = false
+            globalLoadingGeneration.compareAndSet(generation, -1)
         }
-        if (continuation) loadMoreGlobal().join()
+        if (continuation && generation == globalGeneration.get()) loadMoreGlobal().join()
     }
 
 }

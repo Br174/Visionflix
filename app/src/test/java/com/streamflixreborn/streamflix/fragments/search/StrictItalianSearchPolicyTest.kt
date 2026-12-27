@@ -15,4 +15,13 @@ class StrictItalianSearchPolicyTest {
     @Test fun subtitleOnlyIsNotDubbed() {
         assertFalse(StrictItalianSearchPolicy.permitsOnDemand(Evidence.ITALIAN, true))
     }
+    @Test fun originalCatalogueEvidenceDoesNotFollowTransientSelection() {
+        assertEquals("", StrictItalianSearchPolicy.evidenceEndpoint(true, null, "https://example.test/other"))
+        assertEquals("https://example.test/catalogue", StrictItalianSearchPolicy.evidenceEndpoint(true, "https://example.test/catalogue", "https://example.test/other"))
+        assertEquals("https://example.test/local", StrictItalianSearchPolicy.evidenceEndpoint(false, null, "https://example.test/local"))
+    }
+    @Test fun initialUserFilterIsVerifiedItalian() {
+        assertEquals(com.streamflixreborn.streamflix.providers.AdvancedSearchFilters.ItalianFilter.YES,
+            SavedSearchFilterState().italian)
+    }
 }

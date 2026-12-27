@@ -26,7 +26,9 @@
         "app/src/test/java/com/streamflixreborn/streamflix/providers/Lab195CatalogueTest.kt",
         "app/src/test/java/com/streamflixreborn/streamflix/utils/TrailerPreviewPolicyTest.kt",
         "app/src/test/java/com/streamflixreborn/streamflix/fragments/search/YearDecadePickerTest.kt",
-        "app/src/test/java/com/streamflixreborn/streamflix/trailers/Lab217NativeTrailerSafetyTest.kt"
+        "app/src/test/java/com/streamflixreborn/streamflix/trailers/Lab217NativeTrailerSafetyTest.kt",
+        "app/src/test/java/com/streamflixreborn/streamflix/utils/WebChallengePresentationPolicyTest.kt",
+        "app/src/test/java/com/streamflixreborn/streamflix/fragments/search/StrictItalianSearchPolicyTest.kt"
       ],
       "junitDir": "app/build/test-results/testDebugUnitTest",
       "timeoutMs": 1200000
@@ -241,6 +243,34 @@
       ],
       "junitClasses": [
         "com.streamflixreborn.streamflix.trailers.Lab217NativeTrailerSafetyTest"
+      ]
+    },
+    {
+      "id": "visionflix.lab219.verification.presentation",
+      "priority": "P1",
+      "suites": [
+        "android-jvm-complete"
+      ],
+      "requiredAt": [
+        "lab",
+        "promotion"
+      ],
+      "junitClasses": [
+        "com.streamflixreborn.streamflix.utils.WebChallengePresentationPolicyTest"
+      ]
+    },
+    {
+      "id": "visionflix.lab219.italian.evidence",
+      "priority": "P1",
+      "suites": [
+        "android-jvm-complete"
+      ],
+      "requiredAt": [
+        "lab",
+        "promotion"
+      ],
+      "junitClasses": [
+        "com.streamflixreborn.streamflix.fragments.search.StrictItalianSearchPolicyTest"
       ]
     }
   ]
