@@ -11,9 +11,13 @@ import com.streamflixreborn.streamflix.providers.AdvancedSearchFilters
 import com.streamflixreborn.streamflix.utils.Lab186AudioEvidencePolicy
 
 internal class ItalianMoviePlayback : Player.Listener {
-    var onUnavailable: (() -> Boolean)? = null
+    var onUnavailable: ((Long) -> Boolean)? = null
+    var onConfirmedItalian: (() -> Unit)? = null
     private var context: Context? = null
     private var active = false
+    private var moviePlayback = false
+    private var rejected = false
+    private var evidenceReported = false
     private var attempted = false
     private var originalVolume = 1f
     private var muted = false
@@ -26,8 +30,11 @@ internal class ItalianMoviePlayback : Player.Listener {
             muted = false
         }
         context = ctx.applicationContext
+        moviePlayback = movie
         active = movie && enabled(ctx)
         attempted = false
+        rejected = false
+        evidenceReported = false
         if (!active) {
             if (muted) player.volume = originalVolume
             muted = false
@@ -42,7 +49,7 @@ internal class ItalianMoviePlayback : Player.Listener {
 
     override fun onTracksChanged(tracks: Tracks) {
         val player = attached ?: return
-        if (!active) return
+        if (!moviePlayback || rejected) return
         val groups = tracks.groups.filter { it.type == C.TRACK_TYPE_AUDIO }
         if (groups.isEmpty() && tracks.groups.isEmpty()) return
         fun itTrack(group: Tracks.Group, index: Int) =
@@ -50,11 +57,16 @@ internal class ItalianMoviePlayback : Player.Listener {
                 Lab186AudioEvidencePolicy.Evidence.ITALIAN
         val selected = groups.flatMap { group -> (0 until group.length).filter { group.isTrackSelected(it) }.map { itTrack(group,it) } }
         if (selected.isNotEmpty() && selected.all { it }) {
+            if (!evidenceReported) {
+                evidenceReported = true
+                onConfirmedItalian?.invoke()
+            }
             if (muted) player.volume = originalVolume
             muted = false
             attempted = false
             return
         }
+        if (!active) return
         if (!muted) originalVolume = player.volume
         player.volume = 0f
         muted = true
@@ -65,9 +77,11 @@ internal class ItalianMoviePlayback : Player.Listener {
                 .setOverrideForType(TrackSelectionOverride(group.mediaTrackGroup,listOf(index))).build()
             return
         }
+        rejected = true
+        val resumePositionMs = player.currentPosition.coerceAtLeast(0L)
         player.pause()
         player.stop()
-        if (onUnavailable?.invoke() == true) return
+        if (onUnavailable?.invoke(resumePositionMs) == true) return
         context?.let { Toast.makeText(it,"Audio italiano non confermato. Provi un altro server.",Toast.LENGTH_LONG).show() }
     }
 

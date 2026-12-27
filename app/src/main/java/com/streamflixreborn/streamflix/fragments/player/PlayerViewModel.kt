@@ -46,6 +46,7 @@ class PlayerViewModel(
 
     private val origin = UserPreferences.currentProvider
     private val address = (origin as? EndpointManagedProvider)?.baseUrl
+    private val audioEvidenceMirror = origin?.name?.let { ProviderEndpointRegistry.selectedOverride(it) }.orEmpty()
     val originLabel = Lab202Scope.label(origin?.name ?: "Provider",address)
     var externalOnly = false
         private set
@@ -54,6 +55,19 @@ class PlayerViewModel(
         private set
     private val outcomes = java.util.concurrent.CopyOnWriteArrayList<String>()
     fun details(): String = outcomes.distinct().takeLast(5).joinToString("\n")
+    /** Record actual selected track evidence only for the original direct item, not an external/aggregate source. */
+    internal fun recordConfirmedItalianAudio(server: Video.Server?) {
+        val provider = origin ?: return
+        val id = lastId ?: return
+        if (lastVideoType !is Video.Type.Movie || aggregate || externalOnly || server == null ||
+            Lab202Scope.external(server) || WebSourceFallback.isFallbackPlaceholder(server)) return
+        viewModelScope.launch(Dispatchers.IO) {
+            com.streamflixreborn.streamflix.utils.Lab186AudioEvidenceStore.remember(
+                com.streamflixreborn.streamflix.StreamFlixApp.instance, provider.name, id, audioEvidenceMirror,
+                com.streamflixreborn.streamflix.utils.Lab186AudioEvidencePolicy.Evidence.ITALIAN)
+        }
+    }
+
     fun retryNative() {
         if (canAsk) getServers(lastVideoType ?: return,lastId ?: return)
     }

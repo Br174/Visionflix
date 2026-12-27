@@ -1475,7 +1475,7 @@ class SearchTvFragment : Fragment() {
 
         return AdvancedSearchFilters(
             type = typeSelector?.value ?: AdvancedSearchFilters.ContentType.ALL,
-            italian = italianSelector?.value ?: AdvancedSearchFilters.ItalianFilter.ALL,
+            italian = italianSelector?.value ?: AdvancedSearchFilters.ItalianFilter.YES,
             genre = genreSelector?.value ?: AdvancedSearchFilters.GenreFilter.ALL,
             genres = Lab173TvCombinedFilterPolicy.effectiveMultiGenres(
                 genreSelector?.value ?: AdvancedSearchFilters.GenreFilter.ALL,
@@ -1576,7 +1576,7 @@ class SearchTvFragment : Fragment() {
                     query = etSearch.text?.toString().orEmpty(),
                     globalSearch = isGlobalSearchChecked,
                     type = typeSelector?.value ?: AdvancedSearchFilters.ContentType.ALL,
-                    italian = italianSelector?.value ?: AdvancedSearchFilters.ItalianFilter.ALL,
+                    italian = italianSelector?.value ?: AdvancedSearchFilters.ItalianFilter.YES,
                     year = yearSelector?.value,
                     fromYear = fromSelector?.value,
                     toYear = toSelector?.value,
@@ -2079,7 +2079,7 @@ class SearchTvFragment : Fragment() {
         }
         quickGenre?.contentDescription = "Generi: " +
             (if (chosenGenres.isEmpty()) "Tutti" else chosenGenres.joinToString { it.label })
-        quickAudio?.contentDescription = "Lingua: " + (italianSelector?.value ?: AdvancedSearchFilters.ItalianFilter.ALL).label
+        quickAudio?.contentDescription = "Lingua: " + (italianSelector?.value ?: AdvancedSearchFilters.ItalianFilter.YES).label
         quickDate?.contentDescription = "Ordina: " + Lab156UnifiedSort.label(selectedSort)
         quickCollection?.contentDescription = "Collezioni: " + selectedCollection.label
         quickPlatform?.contentDescription = "Piattaforma: " +

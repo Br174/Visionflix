@@ -55,6 +55,9 @@ class WebViewResolver(private val context: Context) {
     private var cursorY = 0f
     private var virtualCursor: ImageView? = null
     private var pollingCount = 0
+    private var challengeObservedSinceMs: Long? = null
+    private var challengePollPending = false
+    private var visiblePromptPending = false
     private var loginKeyboardPrimed = false
     private var deferredLoadUrl: String? = null
     private var deferredLoadHeaders: Map<String, String> = emptyMap()
@@ -97,6 +100,9 @@ class WebViewResolver(private val context: Context) {
     ): Result = mutex.withLock {
         Log.d(TAG, "[WebView] Fetching: $url (IsTV: $isTv)")
         pollingCount = 0
+        challengeObservedSinceMs = null
+        challengePollPending = false
+        visiblePromptPending = false
         loginKeyboardPrimed = false
         val result = withTimeoutOrNull(120000) {
             suspendCancellableCoroutine { continuation ->
@@ -203,18 +209,8 @@ class WebViewResolver(private val context: Context) {
                 override fun onPageFinished(view: WebView?, currentUrl: String?) {
                     Log.d(TAG, "[WebView] onPageFinished: $currentUrl")
                     applyMobilePageZoomOnce(view, currentUrl)
-                    mainHandler.postDelayed({
-                        if (webView != null) {
-                            checkChallengeStatus(
-                                view,
-                                currentUrl ?: url,
-                                completion,
-                                continuation,
-                                valueScript,
-                                pageReadyScriptProvider
-                            )
-                        }
-                    }, 1500)
+                    scheduleChallengeCheck(view, currentUrl ?: url, completion,
+                        continuation, valueScript, pageReadyScriptProvider, 1500L)
                 }
             }
         }
@@ -247,6 +243,24 @@ class WebViewResolver(private val context: Context) {
         )
     }
 
+    // One scheduled evaluation per live WebView; page-finished redirects do not start parallel polling.
+    private fun scheduleChallengeCheck(
+        view: WebView?, currentUrl: String,
+        completion: ((String, String, String) -> Boolean)?,
+        continuation: kotlinx.coroutines.CancellableContinuation<Result>,
+        valueScript: String?,
+        pageReadyScriptProvider: ((String, String, String) -> String?)?, delayMs: Long,
+    ) {
+        if (challengePollPending || !continuation.isActive || view == null || view !== webView) return
+        challengePollPending = true
+        mainHandler.postDelayed({
+            if (continuation.isActive && view === webView) {
+                checkChallengeStatus(view, view.url ?: currentUrl, completion, continuation,
+                    valueScript, pageReadyScriptProvider)
+            }
+        }, delayMs)
+    }
+
     private fun checkChallengeStatus(
         view: WebView?,
         currentUrl: String,
@@ -255,13 +269,15 @@ class WebViewResolver(private val context: Context) {
         valueScript: String? = null,
         pageReadyScriptProvider: ((currentUrl: String, html: String, cookies: String) -> String?)? = null,
     ) {
-        if (continuation.isCompleted || webView == null) return
+        if (!continuation.isActive || view == null || view !== webView) return
 
         val cookieManager = CookieManager.getInstance()
         val cookies = cookieManager.getCookie(currentUrl) ?: ""
         val hasClearance = cookies.contains("cf_clearance")
 
         view?.evaluateJavascript("(function() { return document.documentElement.innerHTML; })();") { html ->
+            if (!continuation.isActive || view !== webView) return@evaluateJavascript
+            challengePollPending = false
             val cleanHtml = decodeJavascriptValue(html).orEmpty()
 
             val isChallenge = challengeKeywords.any { cleanHtml.contains(it, ignoreCase = true) }
@@ -296,24 +312,22 @@ class WebViewResolver(private val context: Context) {
                 return@evaluateJavascript
             }
 
-            // Se dopo 2 polling (circa 3-4 secondi) non c'è contenuto, mostriamo il dialog per sbloccare
-            if (dialog == null && activityContext != null && (isChallenge || (pollingCount >= 2 && !hasContent))) {
-                Log.d(TAG, "[WebView] Visible challenge UI needed")
+            // Presentation only: keep the site's existing verification unchanged.
+            // A slow/empty page alone is not evidence that the user needs a CAPTCHA dialog.
+            val now = SystemClock.elapsedRealtime()
+            if (!isChallenge) challengeObservedSinceMs = null
+            else if (challengeObservedSinceMs == null) challengeObservedSinceMs = now
+            val first = challengeObservedSinceMs
+            if (WebChallengePresentationPolicy.shouldPresent(isChallenge, first, now) &&
+                dialog == null && activityContext != null) {
+                Log.d(TAG, "[WebView] Persistent verification requires visible UI")
                 showVisibleChallenge(continuation)
             }
 
             pollingCount++
             if (pollingCount < 80) {
-                mainHandler.postDelayed({
-                    checkChallengeStatus(
-                        view,
-                        currentUrl,
-                        completion,
-                        continuation,
-                        valueScript,
-                        pageReadyScriptProvider
-                    )
-                }, 2000)
+                scheduleChallengeCheck(view, currentUrl, completion, continuation,
+                    valueScript, pageReadyScriptProvider, 2000L)
             } else {
                 Log.w(TAG, "[WebView] Max polling reached")
                 if (continuation.isActive) finalizeResult(view, cleanHtml, currentUrl, valueScript, continuation)
@@ -363,8 +377,12 @@ class WebViewResolver(private val context: Context) {
     }
 
     private fun showVisibleChallenge(continuation: kotlinx.coroutines.CancellableContinuation<Result>) {
-        if (dialog != null || webView == null) return
+        if (dialog != null || webView == null || visiblePromptPending || !continuation.isActive) return
+        val expectedView = webView
+        visiblePromptPending = true
         mainHandler.post {
+            visiblePromptPending = false
+            if (!continuation.isActive || dialog != null || expectedView !== webView) return@post
             try {
                 val uiContext = activityContext ?: return@post
                 // CONTAINER TV: Intercetta i tasti globalmente (Soluzione "Meravigliosa")
@@ -622,6 +640,9 @@ class WebViewResolver(private val context: Context) {
             try {
                 deferredLoadUrl = null
                 deferredLoadHeaders = emptyMap()
+                challengeObservedSinceMs = null
+                challengePollPending = false
+                visiblePromptPending = false
                 dialog?.dismiss()
                 dialog = null
                 webView?.stopLoading()

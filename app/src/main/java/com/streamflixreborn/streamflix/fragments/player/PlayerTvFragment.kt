@@ -215,9 +215,16 @@ class PlayerTvFragment : Fragment() {
     private fun nextUntried(failed: Video.Server?): Video.Server? =
         com.streamflixreborn.streamflix.providers.Lab200Sources.next(servers,failed,triedServers)
     private val italianMoviePlayback = ItalianMoviePlayback().also { guard ->
-        guard.onUnavailable = {
+        guard.onConfirmedItalian = {
+            if (isAdded) viewModel.recordConfirmedItalianAudio(currentServer)
+        }
+        guard.onUnavailable = { position ->
             val next = nextUntried(currentServer)
-            if (next != null && isAdded) { viewModel.getVideo(next); true } else false
+            if (next != null && isAdded) {
+                resumePositionAfterRecovery = position
+                viewModel.getVideo(next)
+                true
+            } else false
         }
     }
     private lateinit var httpDataSource: HttpDataSource.Factory
@@ -1298,7 +1305,7 @@ class PlayerTvFragment : Fragment() {
                         is Video.Type.Movie -> kind.id
                         is Video.Type.Episode -> kind.tvShow.id
                     }
-                    if (evidence != Lab186AudioEvidencePolicy.Evidence.UNKNOWN) {
+                    if (args.videoType !is Video.Type.Movie && evidence != Lab186AudioEvidencePolicy.Evidence.UNKNOWN) {
                         val context = requireContext().applicationContext
                         val name = provider?.name
                         val mirror = name?.let {
