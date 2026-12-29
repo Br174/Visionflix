@@ -31,13 +31,12 @@ internal object TvEngineGroupPolicy {
         "ToonItalia" to "ToonItalia",
         "FrembedS6" to "Frembed",
     )
-    // Filmez is registry metadata only: no native engine exists in the latest 19-engine update.
     // Feed identifiers are not necessarily the actual native provider display names.
     private val catalogueLanguages = linkedMapOf(
         "CB01" to "it", "StreamingCommunity" to "it", "GuardaSerie" to "it",
         "CBUno" to "it", "AltadefinizioneALT" to "it", "Altadefinizione01" to "it",
         "Eurostreaming" to "it", "AnimeWorld" to "it", "AnimeUnity" to "it",
-        "AnimeSaturn" to "it", "GuardaFlix" to "it", "AnimeAV1" to "es",
+        "AnimeSaturn" to "it", "GuardaFlix" to "it", "Filmez" to "it", "AnimeAV1" to "es",
         "Anime Online Ninja" to "es", "FrenchAnime" to "fr", "FrenchManga" to "fr",
         "AniWorld" to "de", "Anikoto" to "en", "ToonItalia" to "it", "Frembed" to "fr"
     )
