@@ -206,7 +206,7 @@ class Lab217TvRuntimeTest {
                 val catalogues = provider.registryProviders.keys.filterNot { it is com.streamflixreborn.streamflix.providers.IptvProvider }
                 val italianCatalogues = setOf(
                     "CB01", "StreamingCommunity", "GuardaSerie", "CBUno",
-                    "AltadefinizioneALT", "Altadefinizione01", "Eurostreaming Serie",
+                    "AltadefinizioneALT", "Altadefinizione01", "Eurostreaming",
                     "AnimeWorld", "AnimeUnity", "AnimeSaturn", "GuardaFlix", "Filmez",
                     "ToonItalia",
                 )
