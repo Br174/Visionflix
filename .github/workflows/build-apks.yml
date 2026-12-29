@@ -83,12 +83,20 @@ jobs:
           retention-days: 14
 
       - name: Force next globally installable app version
+        env:
+          GH_TOKEN: ${{ github.token }}
         shell: bash
         run: |
           set -euo pipefail
-          LATEST_TAG="$(curl --fail --silent --show-error --location \
-            'https://api.github.com/repos/Br174/streamflix-BV/releases/latest' \
-            | python3 -c 'import json,sys; print(json.load(sys.stdin)["tag_name"])')"
+          LATEST_TAG="$(gh release view --repo Br174/streamflix-BV --json tagName --jq .tagName 2>/dev/null || true)"
+          if [ -z "$LATEST_TAG" ]; then
+            LATEST_TAG="$(curl --fail --silent --show-error --location --retry 3 --retry-all-errors \
+              -H 'Accept: application/vnd.github+json' \
+              -H "Authorization: Bearer $GH_TOKEN" \
+              'https://api.github.com/repos/Br174/streamflix-BV/releases/latest' \
+              | python3 -c 'import json,sys; print(json.load(sys.stdin)["tag_name"])')"
+          fi
+          test -n "$LATEST_TAG"
           LATEST_CODE="${LATEST_TAG##*-}"
           case "$LATEST_CODE" in
             ''|*[!0-9]*)
