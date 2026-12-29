@@ -28,14 +28,14 @@ class TvEngineGroupPolicyTest {
             "CB01" to "it", "StreamingCommunity" to "it", "GuardaSerie" to "it",
             "CBUno" to "it", "AltadefinizioneALT" to "it", "Altadefinizione01" to "it",
             "Eurostreaming" to "it", "AnimeWorld" to "it", "AnimeUnity" to "it",
-            "AnimeSaturn" to "it", "GuardaFlix" to "it", "AnimeAV1" to "es",
+            "AnimeSaturn" to "it", "GuardaFlix" to "it", "Filmez" to "it", "AnimeAV1" to "es",
             "Anime Online Ninja" to "es", "FrenchAnime" to "fr", "FrenchManga" to "fr",
             "AniWorld" to "de", "Anikoto" to "en", "ToonItalia" to "it", "Frembed" to "fr"
         )
         val cine = TvEngineGroupPolicy.Mode.CINESEARCH
         assertEquals(expected.keys, TvEngineGroupPolicy.catalogueNames())
-        assertEquals(19, expected.count { (name, language) -> TvEngineGroupPolicy.active(cine, name, language, false) })
-        assertFalse(TvEngineGroupPolicy.active(cine, "Filmez", "it", false))
+        assertEquals(20, expected.count { (name, language) -> TvEngineGroupPolicy.active(cine, name, language, false) })
+        assertTrue(TvEngineGroupPolicy.active(cine, "Filmez", "it", false))
         assertFalse(TvEngineGroupPolicy.active(cine, "FrenchAnime", "it", false))
         assertEquals("Anime Online Ninja", TvEngineGroupPolicy.engineForFeed("AnimeNinja"))
         assertEquals("Anikoto", TvEngineGroupPolicy.engineForFeed("AniKoto"))
@@ -43,7 +43,7 @@ class TvEngineGroupPolicyTest {
         assertEquals("fr", TvEngineGroupPolicy.feedLanguage("Frembed"))
         assertEquals("es", TvEngineGroupPolicy.feedLanguage("Anime Online Ninja"))
         assertEquals("it", TvEngineGroupPolicy.feedLanguage("Eurostreaming Serie"))
-        assertNull(TvEngineGroupPolicy.feedLanguage("Filmez"))
+        assertEquals("it", TvEngineGroupPolicy.feedLanguage("Filmez"))
     }
     @Test fun feedMapsOnlyExplicitCompatibleKeys() {
         val entries=TvEngineGroupPolicy.parseFeed("""{"providers":{"CB01":{"baseUrl":"https://one.example.org"},"CBUno":{"baseUrl":"https://two.example.org"},"AltadefinizioneALT":{"baseUrl":"https://three.example.org"},"FrenchAnime":{"baseUrl":"https://foreign.example.org"},"GuardaSerie":{"baseUrl":"file:///etc/passwd"},"AnimeWorld":{"baseUrl":"https://127.0.0.1"},"AnimeUnity":{"baseUrl":"https://user:pass@example.org"}}}""")
