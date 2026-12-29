@@ -137,7 +137,7 @@ interface Provider {
             CineSearchAliasProvider("CineSearch · CBUno", CB01Provider),
             CineSearchAliasProvider("CineSearch · Altadefinizione", Altadefinizione01Provider),
             CineSearchAliasProvider("CineSearch · Altadefinizione01", Altadefinizione01Provider),
-            CineSearchAliasProvider("CineSearch · Eurostreaming", AdaptiveCinemaProvider),
+            CineSearchAliasProvider("CineSearch · Eurostreaming", GuardaFlixProvider),
             CineSearchAliasProvider("CineSearch · AnimeWorld", AnimeWorldProvider),
             CineSearchAliasProvider("CineSearch · AnimeUnity", AnimeUnityProvider),
             CineSearchAliasProvider("CineSearch · AnimeSaturn", AnimeSaturnProvider),
@@ -148,7 +148,7 @@ interface Provider {
             CineSearchAliasProvider("CineSearch · FrenchManga", FrenchMangaProvider),
             CineSearchAliasProvider("CineSearch · AniWorld", AniWorldProvider),
             CineSearchAliasProvider("CineSearch · AniKoto", AnikotoProvider),
-            CineSearchAliasProvider("CineSearch · ToonItalia", AdaptiveCinemaProvider),
+            CineSearchAliasProvider("CineSearch · ToonItalia", GuardaFlixProvider),
             CineSearchAliasProvider("CineSearch · FrembedS6", FrembedProvider),
         )
 
