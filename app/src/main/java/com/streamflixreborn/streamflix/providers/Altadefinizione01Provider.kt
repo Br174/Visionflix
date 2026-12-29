@@ -29,15 +29,21 @@ import retrofit2.http.Path
 import retrofit2.http.Query
 import retrofit2.http.Header
 
-object Altadefinizione01Provider : EndpointManagedProvider {
+object Altadefinizione01Provider : AltadefinizioneEngine("Altadefinizione01", "https://altadefinizionex.ink")
 
-    override val name: String = "Altadefinizione01"
-    override val builtInBaseUrl: String = "https://altadefinizionex.ink"
+internal object AltadefinizioneAltProvider : AltadefinizioneEngine("AltadefinizioneALT", "https://unconfigured.invalid")
+
+open class AltadefinizioneEngine(
+    override val name: String,
+    override val builtInBaseUrl: String,
+) : EndpointManagedProvider {
     override val baseUrl: String get() = ProviderEndpointRegistry.effectiveBaseUrl(name, builtInBaseUrl)
     override val logo: String get() = "$baseUrl/templates/altadefinizione01/images/logo.png"
     override val language: String = "it"
 
-    private const val USER_AGENT = "User-Agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
+    private companion object {
+        const val USER_AGENT = "User-Agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
+    }
 
     private interface Altadefinizione01Service {
         companion object {
