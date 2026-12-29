@@ -138,10 +138,33 @@ interface Provider {
             VavooProvider("pl") to ProviderSupport(movies = false, tvShows = true)
         )
 
+        // CineSearch entries are distinct UI/provider identities backed by compatible native engines.
+        private val cineSearchProviders = mapOf(
+            CineSearchAliasProvider("CineSearch · CB01", CB01Provider),
+            CineSearchAliasProvider("CineSearch · StreamingCommunity", StreamingCommunityProvider("it")),
+            CineSearchAliasProvider("CineSearch · GuardaSerie", GuardaSerieProvider),
+            CineSearchAliasProvider("CineSearch · CBUno", CBUnoProvider),
+            CineSearchAliasProvider("CineSearch · Altadefinizione", AltadefinizioneAltProvider),
+            CineSearchAliasProvider("CineSearch · Altadefinizione01", Altadefinizione01Provider),
+            CineSearchAliasProvider("CineSearch · Eurostreaming", EuroStreamingProvider),
+            CineSearchAliasProvider("CineSearch · AnimeWorld", AnimeWorldProvider),
+            CineSearchAliasProvider("CineSearch · AnimeUnity", AnimeUnityProvider),
+            CineSearchAliasProvider("CineSearch · AnimeSaturn", AnimeSaturnProvider),
+            CineSearchAliasProvider("CineSearch · GuardaFlix", GuardaFlixProvider),
+            CineSearchAliasProvider("CineSearch · AnimeAV1", AnimeAv1Provider),
+            CineSearchAliasProvider("CineSearch · AnimeNinja", AnimeOnlineNinjaProvider),
+            CineSearchAliasProvider("CineSearch · FrenchAnime", FrenchAnimeProvider),
+            CineSearchAliasProvider("CineSearch · FrenchManga", FrenchMangaProvider),
+            CineSearchAliasProvider("CineSearch · AniWorld", AniWorldProvider),
+            CineSearchAliasProvider("CineSearch · AniKoto", AnikotoProvider),
+            CineSearchAliasProvider("CineSearch · ToonItalia", ToonItaliaProvider),
+            CineSearchAliasProvider("CineSearch · FrembedS6", FrembedProvider),
+        ).associateBy { it }
+
         // Variants are TV-only and never enter the original engine.
         val allProviders: Map<Provider, ProviderSupport> get() = if (com.streamflixreborn.streamflix.BuildConfig.APP_LAYOUT == "tv")
-            builtInProviders + mapOf(CBUnoProvider to ProviderSupport(true,true), AltadefinizioneAltProvider to ProviderSupport(true,true))
-            else builtInProviders
+            builtInProviders + mapOf(CBUnoProvider to ProviderSupport(true,true), AltadefinizioneAltProvider to ProviderSupport(true,true)) + cineSearchProviders
+            else builtInProviders + cineSearchProviders
 
         internal val registryProviders: Map<Provider, ProviderSupport> get() {
             val mode = TvProviderProfile.current()
