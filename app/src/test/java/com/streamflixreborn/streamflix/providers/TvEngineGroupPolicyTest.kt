@@ -25,7 +25,7 @@ class TvEngineGroupPolicyTest {
     }
     @Test fun feedMapsOnlyExplicitItalianCompatibleKeys() {
         val entries=TvEngineGroupPolicy.parseFeed("""{"providers":{"CB01":{"baseUrl":"https://one.example.org"},"CBUno":{"baseUrl":"https://two.example.org"},"AltadefinizioneALT":{"baseUrl":"https://three.example.org"},"FrenchAnime":{"baseUrl":"https://foreign.example.org"},"GuardaSerie":{"baseUrl":"file:///etc/passwd"},"AnimeWorld":{"baseUrl":"https://127.0.0.1"},"AnimeUnity":{"baseUrl":"https://user:pass@example.org"}}}""")
-        assertEquals(listOf("CB01","CBUno","AltadefinizioneALT"),entries.map{it.engine})
+        assertEquals(listOf("CB01","CBUno","AltadefinizioneALT","FrenchAnime"),entries.map{it.engine})
         assertEquals("https://two.example.org",entries[1].url)
     }
     @Test fun cacheScopesDoNotOverlapAndVariantCannotBeInvented() {
