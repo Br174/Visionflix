@@ -17,7 +17,10 @@ function validate(){
    assert.match(c.cert_sha256,/^[a-f0-9]{64}$/i);
  }else assert.equal(c.mode,'control-only','unrecognized signing mode');
 }
-function getJson(path){return JSON.parse(execFileSync('gh',['api',path],{encoding:'utf8',timeout:20000,stdio:['ignore','pipe','pipe']}));}
+function getJson(path){return JSON.parse(execFileSync('gh',['api',path],{encoding:'utf8',timeout:20000,maxBuffer:8*1024*1024,stdio:['ignore','pipe','pipe']}));}
+function getCompareStatus(path){
+  return execFileSync('gh',['api',path,'--jq','.status'],{encoding:'utf8',timeout:20000,maxBuffer:64*1024,stdio:['ignore','pipe','pipe']}).trim();
+}
 try{
  validate();
  if(process.argv.includes('--self-test'))console.log('ACTIVE_FAMILY_SELF_TEST_PASS '+c.repo);
@@ -26,8 +29,8 @@ try{
    const ref=getJson('repos/'+c.repo+'/git/ref/heads/'+c.active_ref);
    assert.ok(sha.test(ref.object?.sha||''),'Missing authoritative active ref');
    const current=execFileSync('git',['rev-parse','HEAD'],{encoding:'utf8'}).trim();
-   const comparison=getJson('repos/'+c.repo+'/compare/'+ref.object.sha+'...'+current);
-   assert.ok(['ahead','identical'].includes(comparison.status),'WRONG_FAMILY: source does not descend from currently verified active ref');
+   const comparisonStatus=getCompareStatus('repos/'+c.repo+'/compare/'+ref.object.sha+'...'+current);
+   assert.ok(['ahead','identical'].includes(comparisonStatus),'WRONG_FAMILY: source does not descend from currently verified active ref');
    console.log('ACTIVE_FAMILY_PASS repo='+c.repo+' ref='+c.active_ref+' base='+ref.object.sha+' current='+current+' Scudo=REQUIRED');
  }
 }catch(e){console.error('ACTIVE_FAMILY_BLOCKED '+(e.stderr?.toString()||e.message));process.exitCode=71;}
