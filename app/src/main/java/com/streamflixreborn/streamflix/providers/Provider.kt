@@ -139,7 +139,7 @@ interface Provider {
         )
 
         // CineSearch entries are distinct UI/provider identities backed by compatible native engines.
-        private val cineSearchProviders = mapOf(
+        private val cineSearchProviders = listOf(
             CineSearchAliasProvider("CineSearch · CB01", CB01Provider),
             CineSearchAliasProvider("CineSearch · StreamingCommunity", StreamingCommunityProvider("it")),
             CineSearchAliasProvider("CineSearch · GuardaSerie", GuardaSerieProvider),
