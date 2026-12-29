@@ -34,6 +34,7 @@ import retrofit2.http.Query
 import android.os.Looper
 import com.google.gson.reflect.TypeToken
 import java.lang.reflect.Type
+import java.net.URI
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import org.jsoup.Jsoup
@@ -572,7 +573,12 @@ class StreamingCommunityProvider(private val _language: String? = null) : Endpoi
         
         Log.d(TAG, "Fetching iframe from: $iframeUrl")
         val document = StreamingCommunityService.fetchDocumentWithRedirectsAndSslFallback(iframeUrl, base, language)
-        val src = document.selectFirst("iframe")?.attr("src") ?: ""
+        val rawSrc = document.selectFirst("iframe")?.let {
+            it.attr("src").ifBlank { it.attr("data-src") }
+        } ?: ""
+        val src = if (rawSrc.isBlank()) "" else runCatching {
+            URI(iframeUrl).resolve(rawSrc).toString()
+        }.getOrDefault(rawSrc)
 
         if (src.isEmpty()) {
             Log.e(TAG, "No iframe found in /iframe/ endpoint")
