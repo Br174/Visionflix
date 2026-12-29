@@ -159,7 +159,7 @@ class SettingsTvFragment : LeanbackPreferenceFragmentCompat() {
         episodeDao = db.episodeDao()
         seasonDao = db.seasonDao()
         
-        val allProvidersToBackup = Provider.providers.keys.toMutableList().apply {
+        val allProvidersToBackup = Provider.allProviders.keys.toMutableList().apply {
             listOf("it", "en", "es", "de", "fr").forEach { lang ->
                 add(TmdbProvider(lang))
             }
@@ -242,7 +242,56 @@ class SettingsTvFragment : LeanbackPreferenceFragmentCompat() {
         view.post { listView?.requestFocus() }
     }
 
+    private fun bindEngineProfile() {
+        if (currentScreenState.rootKey != null || findPreference<Preference>("vision_engine_profile") != null) return
+        val context = requireContext()
+        val mode = com.streamflixreborn.streamflix.providers.TvProviderProfile.current()
+        val selector = ListPreference(context).apply {
+            key = "vision_engine_profile"
+            title = "Motore dei provider"
+            entries = arrayOf("Vision originale", "CineSearch compatibile")
+            entryValues = arrayOf("ORIGINAL", "CINESEARCH")
+            isPersistent = false
+            isIconSpaceReserved = false
+            order = 0
+            value = mode.name
+            summary = entry
+            setOnPreferenceChangeListener { _, newValue ->
+                val oldMode = com.streamflixreborn.streamflix.providers.TvProviderProfile.current()
+                val target = com.streamflixreborn.streamflix.providers.TvEngineGroupPolicy.mode(true, newValue.toString())
+                if (oldMode == target) return@setOnPreferenceChangeListener true
+                val previous = UserPreferences.currentProvider
+                com.streamflixreborn.streamflix.providers.TvProviderProfile.remember(context,oldMode,previous?.name)
+                com.streamflixreborn.streamflix.providers.TvProviderProfile.rememberLanguage(context,oldMode,UserPreferences.providerLanguage)
+                if (!com.streamflixreborn.streamflix.providers.TvProviderProfile.select(context,target)) {
+                    Toast.makeText(context,"Impossibile salvare il motore",Toast.LENGTH_SHORT).show()
+                    return@setOnPreferenceChangeListener false
+                }
+                val remembered = com.streamflixreborn.streamflix.providers.TvProviderProfile.remembered(context,target)
+                val restored = if (remembered?.startsWith("TMDb (") == true && remembered.endsWith(")")) {
+                    val lang = remembered.substringAfter("TMDb (").substringBefore(")")
+                    TmdbProvider(if (target.name == "CINESEARCH") "it" else lang)
+                } else Provider.providers.keys.firstOrNull { it.name == remembered }
+                    ?: Provider.providers.keys.firstOrNull { it.name == previous?.name }
+                    ?: TmdbProvider("it")
+                UserPreferences.providerLanguage = if(target.name == "CINESEARCH") "it"
+                    else com.streamflixreborn.streamflix.providers.TvProviderProfile.rememberedLanguage(context,target)
+                Provider.allProviders.keys.filterIsInstance<com.streamflixreborn.streamflix.providers.EndpointManagedProvider>()
+                     .forEach { runCatching {
+                        if (it is StreamingCommunityProvider) it.resetProfileService()
+                        else it.onEndpointSelectionChanged()
+                    } }
+                UserPreferences.currentProvider = restored
+                summary = if (target.name == "CINESEARCH") "CineSearch compatibile" else "Vision originale"
+                view?.post { activity?.recreate() }
+                true
+            }
+        }
+        preferenceScreen.addPreference(selector)
+    }
+
     private fun displaySettings() {
+        bindEngineProfile()
         findPreference<Preference>("p_vision_guide")?.setOnPreferenceClickListener {
             com.streamflixreborn.streamflix.fragments.settings.VisionGuideUi.choose(this) {
                 try { visionGuideLauncher.launch(arrayOf("application/xml", "text/xml", "application/octet-stream")) }

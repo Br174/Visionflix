@@ -122,6 +122,11 @@ abstract class Extractor {
         )
 
         suspend fun extract(link: String, server: Video.Server? = null): Video {
+            // The alternate profile can reuse the native Vixcloud adapter without changing
+            // the registry of the original engine or of mobile.
+            val activeExtractors = if (com.streamflixreborn.streamflix.providers.TvProviderProfile.current() ==
+                com.streamflixreborn.streamflix.providers.TvEngineGroupPolicy.Mode.CINESEARCH)
+                extractors + VixcloudExtractor() else extractors
             var finalLink = link
             
             // 1. RISOLUZIONE BRIDGE UNIVERSALE (StreamHG/Sync/Cuevana)
@@ -160,7 +165,7 @@ abstract class Extractor {
 
             var foundExtractor: Extractor? = null
 
-            for (extractor in extractors) {
+            for (extractor in activeExtractors) {
                 if (compareUrl.startsWith(extractor.mainUrl.replace(urlRegex, ""))) {
                     foundExtractor = extractor
                     break
@@ -176,7 +181,7 @@ abstract class Extractor {
             }
 
             if (foundExtractor == null) {
-                for (extractor in extractors) {
+                for (extractor in activeExtractors) {
                     if (compareUrl.startsWith(
                             extractor.mainUrl.replace(
                                 Regex("^(https?://)?(www\\.)?(.*?)(\\.[a-z]+)"),
@@ -205,7 +210,7 @@ abstract class Extractor {
             }
 
             if (foundExtractor == null) {
-                for (extractor in extractors) {
+                for (extractor in activeExtractors) {
                     if (extractor.rotatingDomain.any { it.containsMatchIn(compareUrl) }) {
                         foundExtractor = extractor
                         break
@@ -214,7 +219,7 @@ abstract class Extractor {
             }
 
             if (foundExtractor == null) {
-                for (extractor in extractors) {
+                for (extractor in activeExtractors) {
                     if ((server?.name?.lowercase() ?: "").contains(extractor.name.lowercase())) {
                         foundExtractor = extractor
                         break

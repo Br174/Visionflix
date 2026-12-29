@@ -107,6 +107,11 @@ class StreamingCommunityProvider(private val _language: String? = null) : Endpoi
         version = ""
     }
 
+    internal fun resetProfileService() {
+        _domain = null
+        invalidateService()
+    }
+
     override fun onEndpointSelectionChanged() {
         if (language == "it") {
             val managed = ProviderEndpointRegistry.effectiveBaseUrl(name, builtInBaseUrl)

@@ -87,25 +87,32 @@ object UserPreferences {
             ProviderChangeNotifier.notifyProviderChanged()
         }
 
+    private fun profileCacheKey(providerName: String): String =
+        if (com.streamflixreborn.streamflix.providers.ProviderEndpointRegistry.currentRegistryMode() ==
+            com.streamflixreborn.streamflix.providers.TvEngineGroupPolicy.Mode.CINESEARCH)
+            "cinesearch:" + providerName else providerName
+
     fun getProviderCache(provider: Provider, key: String): String {
         return providerCache
-            .optJSONObject(provider.name)
+            .optJSONObject(profileCacheKey(provider.name))
             ?.optString(key)
             .orEmpty()
     }
 
     fun setProviderCache(provider: Provider?, key: String, value: String) {
         val providerName = provider?.name ?: currentProvider?.name ?: return
-        val innerJson = providerCache.optJSONObject(providerName)
-            ?: JSONObject().also { providerCache.put(providerName, it) }
+        val scopedName = profileCacheKey(providerName)
+        val innerJson = providerCache.optJSONObject(scopedName)
+            ?: JSONObject().also { providerCache.put(scopedName, it) }
         innerJson.put(key, value)
         Key.PROVIDER_CACHE.setString(providerCache.toString())
     }
 
     fun clearProviderCache(providerName: String) {
-        if (providerCache.has(providerName)) {
+        val scopedName = profileCacheKey(providerName)
+        if (providerCache.has(scopedName)) {
             debugLog { "CACHE: removing stored data for $providerName" }
-            providerCache.remove(providerName)
+            providerCache.remove(scopedName)
             Key.PROVIDER_CACHE.setString(providerCache.toString())
         }
     }
@@ -349,7 +356,7 @@ object UserPreferences {
                 Log.e(TAG, "streamingcommunityDomain GET: prefs is not initialized")
                 return DEFAULT_STREAMINGCOMMUNITY_DOMAIN
             }
-            val storedValue = prefs.getString(Key.STREAMINGCOMMUNITY_DOMAIN.name, null)
+            val storedValue = prefs.getString(profileCacheKey(Key.STREAMINGCOMMUNITY_DOMAIN.name), null)
             return if (storedValue.isNullOrEmpty()) {
                 DEFAULT_STREAMINGCOMMUNITY_DOMAIN
             } else {
@@ -357,7 +364,7 @@ object UserPreferences {
             }
         }
         set(value) {
-            val oldDomain = if (::prefs.isInitialized) prefs.getString(Key.STREAMINGCOMMUNITY_DOMAIN.name, null) else null
+            val oldDomain = if (::prefs.isInitialized) prefs.getString(profileCacheKey(Key.STREAMINGCOMMUNITY_DOMAIN.name), null) else null
             if (!::prefs.isInitialized) {
                 Log.e(TAG, "streamingcommunityDomain SET: prefs is not initialized")
                 return
@@ -369,9 +376,9 @@ object UserPreferences {
 
             with(prefs.edit()) {
                 if (value.isNullOrEmpty()) {
-                    remove(Key.STREAMINGCOMMUNITY_DOMAIN.name)
+                    remove(profileCacheKey(Key.STREAMINGCOMMUNITY_DOMAIN.name))
                 } else {
-                    putString(Key.STREAMINGCOMMUNITY_DOMAIN.name, value)
+                    putString(profileCacheKey(Key.STREAMINGCOMMUNITY_DOMAIN.name), value)
                 }
                 apply()
             }

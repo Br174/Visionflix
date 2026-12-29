@@ -36,7 +36,9 @@ class ProvidersViewModel : ViewModel() {
 
         try {
             fun render(remoteEntries: List<ProviderEndpointRegistry.RemoteEntry>): State.SuccessLoading {
-                val isFavoritesFilter = language == "favorites"
+                val cineMode = com.streamflixreborn.streamflix.providers.TvProviderProfile.current() == com.streamflixreborn.streamflix.providers.TvEngineGroupPolicy.Mode.CINESEARCH
+                val selectedLanguage = if (cineMode && language != "favorites") "it" else language
+                val isFavoritesFilter = selectedLanguage == "favorites"
                 val favorites = UserPreferences.favoriteProviders
 
                 val providers = Provider.providers.keys.filter { it !== AdaptiveCinemaProvider || AdaptiveCinemaProvider.manualReady() }
@@ -44,13 +46,13 @@ class ProvidersViewModel : ViewModel() {
                         if (isFavoritesFilter) {
                             favorites.contains(it.name)
                         } else {
-                            language == null || it.language == language
+                            selectedLanguage == null || it.language == selectedLanguage
                         }
                     }
                     .sortedBy { it.name }
                     .toMutableList()
 
-                if (language == null || isFavoritesFilter) {
+                if (selectedLanguage == null || isFavoritesFilter) {
                     val availableLanguages = Provider.providers.keys.map { it.language }.distinct()
                     availableLanguages.forEach { lang ->
                         if (lang != "pl") {
@@ -60,8 +62,8 @@ class ProvidersViewModel : ViewModel() {
                             }
                         }
                     }
-                } else if (language != "pl") {
-                    providers.add(TmdbProvider(language))
+                } else if (selectedLanguage != "pl") {
+                    providers.add(TmdbProvider(selectedLanguage))
                 }
 
                 val originalModels = providers.map {
@@ -83,9 +85,9 @@ class ProvidersViewModel : ViewModel() {
                         .thenBy { it.name.lowercase(Locale.ROOT) }
                 )
 
-                val remoteModels = remoteEntries.filter { it.engineName != AdaptiveCinemaProvider.name || (it.healthy && AdaptiveCinemaProvider.ready(it.url)) }
+                val remoteModels = (if (com.streamflixreborn.streamflix.BuildConfig.APP_LAYOUT == "tv") emptyList() else remoteEntries).filter { it.engineName != AdaptiveCinemaProvider.name || (it.healthy && AdaptiveCinemaProvider.ready(it.url)) }
                     .filter { entry ->
-                        !isFavoritesFilter && (language == null || entry.language == language)
+                        !isFavoritesFilter && (selectedLanguage == null || entry.language == selectedLanguage)
                     }
                     .mapNotNull { entry ->
                         val engine = Provider.providers.keys.firstOrNull { it.name == entry.engineName }
@@ -104,7 +106,7 @@ class ProvidersViewModel : ViewModel() {
 
                 val items = buildList<AppAdapter.Item> {
                     if (originalModels.isNotEmpty()) {
-                        add(ProviderSectionHeader("Provider originali"))
+                        add(ProviderSectionHeader(if (com.streamflixreborn.streamflix.providers.TvProviderProfile.current() == com.streamflixreborn.streamflix.providers.TvEngineGroupPolicy.Mode.CINESEARCH) "Provider CineSearch" else "Provider originali"))
                         addAll(originalModels)
                     }
                     if (remoteModels.isNotEmpty()) {
@@ -117,7 +119,7 @@ class ProvidersViewModel : ViewModel() {
             }
             val cached = ProviderEndpointRegistry.cachedRemoteEntries()
             _state.emit(render(cached))
-            val fresh = ProviderEndpointRegistry.refreshIfNeeded(Provider.providers.keys)
+            val fresh = ProviderEndpointRegistry.refreshIfNeeded(Provider.registryProviders.keys)
             _state.emit(render(fresh))
         } catch (e: Exception) {
             Log.e("ProvidersViewModel", "getProviders: ", e)

@@ -30,7 +30,8 @@
         "app/src/test/java/com/streamflixreborn/streamflix/utils/WebChallengePresentationPolicyTest.kt",
         "app/src/test/java/com/streamflixreborn/streamflix/fragments/search/StrictItalianSearchPolicyTest.kt",
         "app/src/test/java/com/streamflixreborn/streamflix/utils/Lab186AudioEvidencePolicyTest.kt",
-        "app/src/test/java/com/streamflixreborn/streamflix/fragments/search/Lab152GlobalCatalogTest.kt"
+        "app/src/test/java/com/streamflixreborn/streamflix/fragments/search/Lab152GlobalCatalogTest.kt",
+        "app/src/test/java/com/streamflixreborn/streamflix/providers/TvEngineGroupPolicyTest.kt"
       ],
       "junitDir": "app/build/test-results/testDebugUnitTest",
       "timeoutMs": 1200000
@@ -290,6 +291,20 @@
         "com.streamflixreborn.streamflix.utils.Lab186AudioEvidencePolicyTest",
         "com.streamflixreborn.streamflix.fragments.search.Lab152GlobalCatalogTest",
         "com.streamflixreborn.streamflix.utils.TrailerPreviewPolicyTest"
+      ]
+    },
+    {
+      "id": "visionflix.lab220.tv.reversible.engine.groups",
+      "priority": "P1",
+      "suites": [
+        "android-jvm-complete"
+      ],
+      "requiredAt": [
+        "lab",
+        "promotion"
+      ],
+      "junitClasses": [
+        "com.streamflixreborn.streamflix.providers.TvEngineGroupPolicyTest"
       ]
     }
   ]

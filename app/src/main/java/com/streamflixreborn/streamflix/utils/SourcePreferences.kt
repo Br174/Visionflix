@@ -22,6 +22,7 @@ object SourcePreferences {
 
     @Synchronized
     fun get(context: Context, type: SourceType): List<String> {
+        if (BuildConfig.APP_LAYOUT == "tv" && type == SourceType.WEB) return emptyList()
         val key = if (type == SourceType.IPTV) KEY_IPTV else KEY_WEB
         val defaults = if (type == SourceType.IPTV) {
             listOf(DEFAULT_IPTV_SOURCE)
@@ -55,6 +56,7 @@ object SourcePreferences {
 
     @Synchronized
     fun set(context: Context, type: SourceType, values: List<String>) {
+        if (BuildConfig.APP_LAYOUT == "tv" && type == SourceType.WEB) return
         val key = if (type == SourceType.IPTV) KEY_IPTV else KEY_WEB
         val normalized = values
             .map { it.trim() }
@@ -64,6 +66,7 @@ object SourcePreferences {
     }
 
     fun add(context: Context, type: SourceType, value: String): Boolean {
+        if (BuildConfig.APP_LAYOUT == "tv" && type == SourceType.WEB) return false
         val normalized = value.trim()
         if (!normalized.startsWith("http://") && !normalized.startsWith("https://")) return false
         val current = get(context, type)

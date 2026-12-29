@@ -51,9 +51,15 @@ object ProviderEndpointRegistry {
         .build()
 
     private val trial = ThreadLocal<Pair<String, String>?>()
-    private fun tvFeedPriority(name: String): Boolean = BuildConfig.APP_LAYOUT == "tv" &&
+    private val profileScope = ThreadLocal<TvEngineGroupPolicy.Mode?>()
+    private fun mode() = profileScope.get() ?: TvProviderProfile.current()
+    internal fun currentRegistryMode(): TvEngineGroupPolicy.Mode = mode()
+    private val isTv get() = BuildConfig.APP_LAYOUT == "tv"
+    private const val CINE_FEED = "https://raw.githubusercontent.com/CineSearch/CineSearch/main/App/Providers/providers.json"
+    private fun tvFeedPriority(name: String): Boolean = isTv &&
+        (mode() == TvEngineGroupPolicy.Mode.CINESEARCH ||
         name in setOf(Altadefinizione01Provider.name, AnimeUnityProvider.name, GuardaSerieProvider.name,
-            EuroSeriesProvider.name, EuroArchiveProvider.name)
+            EuroSeriesProvider.name, EuroArchiveProvider.name))
     internal fun diagnosticAddress(name: String): String? = trial.get()?.takeIf { it.first == name }?.second
 
     internal suspend fun <T> forAudioCheck(provider: Provider, endpoint: String?, check: suspend () -> T): T {
@@ -73,7 +79,7 @@ object ProviderEndpointRegistry {
     private val refreshMutex = Mutex()
 
     private fun prefs() = StreamFlixApp.instance.getSharedPreferences(
-        BuildConfig.APPLICATION_ID + PREFS_SUFFIX,
+        BuildConfig.APPLICATION_ID + PREFS_SUFFIX + TvEngineGroupPolicy.registrySuffix(mode()),
         Context.MODE_PRIVATE,
     )
 
@@ -144,7 +150,11 @@ object ProviderEndpointRegistry {
         }
     }
 
+    internal fun hasVerifiedCatalogue(name: String): Boolean =
+        cachedRemoteEntries("it").any { it.engineName == name && it.healthy }
+
     fun cachedRemoteEntries(language: String? = null): List<RemoteEntry> {
+        if (isTv && mode() == TvEngineGroupPolicy.Mode.ORIGINAL) return emptyList()
         val raw = runCatching { prefs().getString(KEY_REMOTE, null) }.getOrNull() ?: return emptyList()
         return runCatching {
             val array = JSONArray(raw)
@@ -167,9 +177,10 @@ object ProviderEndpointRegistry {
     }
 
     internal suspend fun watchWhileVisible() {
-        val engines = Provider.providers.keys.filterIsInstance<EndpointManagedProvider>()
-            .filter { it.language.startsWith("it", true) }
-        while (engines.isNotEmpty()) {
+        while (true) {
+            val engines = Provider.registryProviders.keys.filterIsInstance<EndpointManagedProvider>()
+                .filter { it.language.startsWith("it", true) }
+            if (engines.isEmpty()) return
             try {
                 refreshIfNeeded(engines)
             } catch (cancel: kotlinx.coroutines.CancellationException) {
@@ -189,7 +200,7 @@ object ProviderEndpointRegistry {
     private suspend fun refreshInternal(
         providers: Collection<Provider>, force: Boolean, verified: MutableMap<String, String>,
     ): List<RemoteEntry> = refreshMutex.withLock {
-        withContext(Dispatchers.IO) {
+        withContext(Dispatchers.IO + profileScope.asContextElement(TvProviderProfile.current())) {
         val now = System.currentTimeMillis()
         if(providers.singleOrNull() === ToonItaliaProvider) {
             val root=try { ToonItaliaProvider.verifiedRoot() }
@@ -200,20 +211,22 @@ object ProviderEndpointRegistry {
         }
         val lastRefresh = runCatching { prefs().getLong(KEY_REFRESH_AT, 0L) }.getOrDefault(0L)
         val managed = providers.filterIsInstance<EndpointManagedProvider>()
-        val full = managed.isNotEmpty() && Provider.providers.keys.filterIsInstance<EndpointManagedProvider>()
+        val full = managed.isNotEmpty() && Provider.registryProviders.keys.filterIsInstance<EndpointManagedProvider>()
             .filter { it.language.startsWith("it", true) }.all { it in managed }
         if (!force && now - lastRefresh in 0L until REFRESH_TTL_MS) {
             val cached = cachedRemoteEntries()
-            if (full && cached.isNotEmpty()) return@withContext cached
+            if (full && (cached.isNotEmpty() || (isTv && mode() == TvEngineGroupPolicy.Mode.ORIGINAL))) return@withContext cached
             if (managed.isNotEmpty() && managed.all { item ->
                     cached.any { it.healthy && it.engineName==item.name && it.url.trimEnd('/')==item.baseUrl.trimEnd('/') }
                 }) return@withContext cached
         }
 
-        val sourceUrls = Lab194WebFeed.prioritize(
+        val cineMode = isTv && mode() == TvEngineGroupPolicy.Mode.CINESEARCH
+        val sourceUrls = if (isTv) emptyList() else Lab194WebFeed.prioritize(
             SourcePreferences.get(StreamFlixApp.instance, SourcePreferences.SourceType.WEB),
             SourcePreferences.DEFAULT_WEB_SOURCE
         )
+        val cineEntries = if (cineMode) runCatching { readCineFeed() }.getOrNull() else emptyList()
         if (full) manualEndpoint(AdaptiveCinemaProvider.name)?.let { AdaptiveCinemaProvider.recognizesSite(it) }
         val previous = cachedRemoteEntries()
         val beforeUrls = managed.associateWith { effectiveBaseUrl(it.name, it.builtInBaseUrl) }
@@ -225,14 +238,14 @@ object ProviderEndpointRegistry {
             } }.awaitAll()
         }
         val rawEntries = lists.filterNotNull().flatten()
-        if (full && lists.none { it == null }) Lab200Sources.refresh(rawEntries)
+        if (!isTv && full && lists.none { it == null }) Lab200Sources.refresh(rawEntries)
 
         val providerByName = providers.associateBy { it.name }.toMutableMap()
         if (providers.any { it === EuroStreamingProvider }) {
             providerByName["Eurostreaming Serie"] = EuroSeriesProvider
             providerByName["Eurostreaming Archivio"] = EuroArchiveProvider
         }
-        val primaryEntries = lists.firstOrNull().orEmpty().mapNotNull(::parseEntry)
+        val primaryEntries = if (cineMode) cineEntries.orEmpty() else lists.firstOrNull().orEmpty().mapNotNull(::parseEntry)
             .filter { it.engineName != AdaptiveCinemaProvider.name }
         val initialTvCandidates = listOf(
             Triple(Altadefinizione01Provider.name, "altadefinizionex.ink", "https://altadefinizionex.press"),
@@ -240,7 +253,7 @@ object ProviderEndpointRegistry {
             Triple(GuardaSerieProvider.name, "guardaseriex.lol", "https://guardaseriex.my"),
             Triple(EuroSeriesProvider.name, "eurostreamings.digital", "https://eurostreamings.cc"),
         ).mapNotNull { (name, oldHost, newUrl) ->
-            if (!tvFeedPriority(name)) return@mapNotNull null
+            if (cineMode || !tvFeedPriority(name)) return@mapNotNull null
             val entries = primaryEntries.filter { it.engineName == name }
             val previous = entries.singleOrNull()
                 ?.takeIf { hostOf(it.url).removePrefix("www.") == oldHost }
@@ -250,7 +263,7 @@ object ProviderEndpointRegistry {
         // A newer primary-feed entry takes precedence over these one-time migration candidates.
         val preferred = (initialTvCandidates + primaryEntries)
             .map { it.engineName to it.url }.toSet()
-        val parsed = (initialTvCandidates + rawEntries.mapNotNull(::parseEntry))
+        val parsed = (initialTvCandidates + if(cineMode) cineEntries.orEmpty() else rawEntries.mapNotNull(::parseEntry))
             .mapNotNull { entry ->
                 val engine = providerByName[entry.engineName] ?: return@mapNotNull null
                 if (!engine.language.lowercase().startsWith(entry.language.lowercase())) return@mapNotNull null
@@ -320,7 +333,7 @@ object ProviderEndpointRegistry {
         }
         val retained = previous.filter { old ->
             old.engineName !in providerByName ||
-                (lists.any { it == null } && checked.none { it.engineName == old.engineName })
+                ((lists.any { it == null } || (cineMode && cineEntries == null)) && checked.none { it.engineName == old.engineName })
         }
         val updated = (checked + retained).filterNot { Lab200Sources.nonHtml(it.url) }.distinctBy { it.engineName to it.url }
         checked.filter { it.healthy }.groupBy { it.engineName }.forEach { (name, matches) ->
@@ -340,11 +353,11 @@ object ProviderEndpointRegistry {
         }
         persistRemoteEntries(updated)
         beforeUrls.forEach { (engine, old) ->
-            if (old != effectiveBaseUrl(engine.name, engine.builtInBaseUrl)) {
+            if (mode() == TvProviderProfile.current() && old != effectiveBaseUrl(engine.name, engine.builtInBaseUrl)) {
                 runCatching { engine.onEndpointSelectionChanged() }
             }
         }
-        if (full && lists.none { it == null } && checked.any { it.healthy })
+        if (full && lists.none { it == null } && (!cineMode || cineEntries != null) && (checked.any { it.healthy } || (!cineMode && isTv)))
             runCatching { prefs().edit().putLong(KEY_REFRESH_AT, now).apply() }
         updated.filter { it.enabled && it.engineName in providerByName }
         }
@@ -353,7 +366,7 @@ object ProviderEndpointRegistry {
     private suspend fun hasCatalogue(provider: EndpointManagedProvider, address: String): Boolean {
         if (provider === ToonItaliaProvider) return ToonItaliaProvider.indexAt(address)!=null
         if (provider is EuroBase) return provider.availableAt(address)
-        if (provider === Altadefinizione01Provider) return Altadefinizione01Provider.hasCatalogueAt(address)
+        if (provider is AltadefinizioneEngine) return provider.hasCatalogueAt(address)
         if (provider === AdaptiveCinemaProvider) return AdaptiveCinemaProvider.recognizesSite(address)
         return withContext(trial.asContextElement(provider.name to address)) {
             if (provider.baseUrl.trimEnd('/') != address.trimEnd('/')) return@withContext false
@@ -559,6 +572,20 @@ object ProviderEndpointRegistry {
             })
         }
         prefs().edit().putString(KEY_REMOTE, array.toString()).apply()
+    }
+
+    private fun readCineFeed(): List<RemoteEntry> {
+        val request = Request.Builder().url(CINE_FEED).header("Cache-Control", "no-cache").build()
+        return client.newCall(request).execute().use { response ->
+            if (!response.isSuccessful || response.request.url.host != "raw.githubusercontent.com")
+                throw java.io.IOException("Registro CineSearch non disponibile")
+            val body = response.body ?: throw java.io.IOException("Registro vuoto")
+            val data = body.source()
+            if (data.request(512L * 1024L + 1L)) throw java.io.IOException("Registro troppo grande")
+            TvEngineGroupPolicy.parseFeed(data.readUtf8()).map {
+                RemoteEntry(it.engine, it.engine, it.url, it.logo, language = "it")
+            }.ifEmpty { throw java.io.IOException("Registro non valido") }
+        }
     }
 
     private fun readRemoteSource(source: String): List<String> {

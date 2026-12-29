@@ -90,7 +90,7 @@ object SourceSettingsInjector {
                 order = 0
             }
         )
-        category.addPreference(
+        if (com.streamflixreborn.streamflix.BuildConfig.APP_LAYOUT != "tv") category.addPreference(
             SourceListPreference(
                 context = context,
                 sourceType = SourcePreferences.SourceType.WEB,

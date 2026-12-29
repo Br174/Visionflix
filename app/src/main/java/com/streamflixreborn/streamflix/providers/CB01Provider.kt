@@ -33,15 +33,21 @@ import okhttp3.ResponseBody
 import java.util.concurrent.TimeUnit
 import org.json.JSONObject
 
-object CB01Provider : EndpointManagedProvider {
+object CB01Provider : CB01Engine("CB01", "https://cb01official.uno")
 
-    override val name = "CB01"
-    override val builtInBaseUrl = "https://cb01official.uno"
+internal object CBUnoProvider : CB01Engine("CBUno", "https://unconfigured.invalid")
+
+open class CB01Engine(
+    override val name: String,
+    override val builtInBaseUrl: String,
+) : EndpointManagedProvider {
     override val baseUrl: String get() = ProviderEndpointRegistry.effectiveBaseUrl(name, builtInBaseUrl)
     override val logo: String get() = "$baseUrl/apple-icon-180x180px.png"
     override val language = "it"
 
-    private const val USER_AGENT = "User-Agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
+    private companion object {
+        const val USER_AGENT = "User-Agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
+    }
 
     private interface CB01Service {
         @Headers(USER_AGENT)
@@ -146,7 +152,7 @@ object CB01Provider : EndpointManagedProvider {
 
     private val stayService = StayService.build()
 
-    private const val DEFAULT_USER_AGENT =
+    private val DEFAULT_USER_AGENT =
         "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/121.0.0.0 Safari/537.36"
 
     private fun cleanTitle(raw: String): String {
