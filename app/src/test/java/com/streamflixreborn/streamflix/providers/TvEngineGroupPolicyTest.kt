@@ -42,7 +42,7 @@ class TvEngineGroupPolicyTest {
         assertEquals("Frembed", TvEngineGroupPolicy.engineForFeed("FrembedS6"))
         assertEquals("fr", TvEngineGroupPolicy.feedLanguage("Frembed"))
         assertEquals("es", TvEngineGroupPolicy.feedLanguage("Anime Online Ninja"))
-        assertEquals("it", TvEngineGroupPolicy.feedLanguage("Eurostreaming Serie"))
+        assertEquals("it", TvEngineGroupPolicy.feedLanguage("Eurostreaming"))
         assertEquals("it", TvEngineGroupPolicy.feedLanguage("Filmez"))
     }
     @Test fun feedMapsOnlyExplicitCompatibleKeys() {
