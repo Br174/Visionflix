@@ -114,7 +114,8 @@ open class StreamWishExtractor : Extractor() {
     )
 
     protected var referer = ""
-    val context = StreamFlixApp.instance.applicationContext
+    val context: android.content.Context
+        get() = StreamFlixApp.instance.applicationContext
 
     override suspend fun extract(link: String): Video {
         if (referer.isEmpty()) {
