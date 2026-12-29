@@ -19,7 +19,7 @@ class TvEngineGroupPolicyTest {
         assertFalse(TvEngineGroupPolicy.active(mode,"FrenchAnime","fr",false))
         assertFalse(TvEngineGroupPolicy.active(mode,"Unverified","it",false))
         assertFalse(TvEngineGroupPolicy.active(TvEngineGroupPolicy.Mode.ORIGINAL,"CBUno","it",false))
-        assertEquals("Eurostreaming Serie",TvEngineGroupPolicy.engineForFeed("Eurostreaming"))
+        assertEquals("Eurostreaming",TvEngineGroupPolicy.engineForFeed("Eurostreaming"))
         assertEquals("CBUno",TvEngineGroupPolicy.engineForFeed("CBUno"))
         assertEquals("Frembed",TvEngineGroupPolicy.engineForFeed("FrembedS6"))
     }
