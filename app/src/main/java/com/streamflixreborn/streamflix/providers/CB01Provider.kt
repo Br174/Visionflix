@@ -35,7 +35,7 @@ import org.json.JSONObject
 
 object CB01Provider : CB01Engine("CB01", "https://cb01official.uno")
 
-internal object CBUnoProvider : CB01Engine("CBUno", "https://unconfigured.invalid")
+internal object CBUnoProvider : CB01Engine("CBUno", "https://cb01official.uno")
 
 open class CB01Engine(
     override val name: String,
