@@ -484,7 +484,12 @@ class PlayerTvFragment : Fragment() {
 
                     }
                         is PlayerViewModel.State.FailedLoadingServers -> {
-                            sourceFailure(state.error.message ?: "Nessun lettore disponibile.")
+                            if (viewModel.canAsk) {
+                                lookupStatus("Provider non disponibile\nRicerca su tutti gli altri provider italiani…")
+                                viewModel.searchElsewhere()
+                            } else {
+                                sourceFailure(state.error.message ?: "Nessun lettore disponibile.")
+                            }
                         }
 
                         is PlayerViewModel.State.LoadingVideo -> {
@@ -505,8 +510,11 @@ class PlayerTvFragment : Fragment() {
                             val nextServer = nextUntried(state.server)
                             if (nextServer != null) {
                                 viewModel.getVideo(nextServer)
+                            } else if (viewModel.canAsk) {
+                                lookupStatus("Lettore non disponibile\nRicerca su tutti gli altri provider italiani…")
+                                viewModel.searchElsewhere()
                             } else {
-                            val reason = state.error.message?.takeIf { it.startsWith("Audio ") }
+                                                        val reason = state.error.message?.takeIf { it.startsWith("Audio ") }
                                 ?: if(triedServers.size==1) "Riproduzione fallita dopo un tentativo." else "Riproduzione fallita dopo ${triedServers.size} tentativi."
                             sourceFailure(reason + "\nUltimo lettore · " + state.server.name.take(50))
                             }
