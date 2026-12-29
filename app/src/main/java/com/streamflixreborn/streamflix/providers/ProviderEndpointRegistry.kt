@@ -222,10 +222,8 @@ object ProviderEndpointRegistry {
         }
 
         val cineMode = isTv && mode() == TvEngineGroupPolicy.Mode.CINESEARCH
-        val sourceUrls = if (isTv) emptyList() else Lab194WebFeed.prioritize(
-            SourcePreferences.get(StreamFlixApp.instance, SourcePreferences.SourceType.WEB),
-            SourcePreferences.DEFAULT_WEB_SOURCE
-        )
+        // CineSearch is the sole remote registry; legacy Pastebin/web lists are disabled.
+        val sourceUrls = emptyList<String>()
         val cineEntries = if (cineMode) runCatching { readCineFeed() }.getOrNull() else emptyList()
         if (full) manualEndpoint(AdaptiveCinemaProvider.name)?.let { AdaptiveCinemaProvider.recognizesSite(it) }
         val previous = cachedRemoteEntries()
@@ -589,20 +587,8 @@ object ProviderEndpointRegistry {
         }
     }
 
-    private fun readRemoteSource(source: String): List<String> {
-        try {
-            return readRawSource(source)
-        } catch (failure: Exception) {
-            if (source != SourcePreferences.DEFAULT_WEB_SOURCE) throw failure
-            val request = Request.Builder().url(source.replace("/raw/", "/"))
-                .header("Cache-Control", "no-cache").build()
-            return client.newCall(request).execute().use { response ->
-                if (!response.isSuccessful || response.request.url.host != "pastebin.com") throw failure
-                Lab194WebFeed.pastePage(response.body?.string().orEmpty()).filter { it.startsWith("https://") && normalizeUrl(it) != null }
-                    .ifEmpty { throw failure }
-            }
-        }
-    }
+    private fun readRemoteSource(source: String): List<String> =
+        readRawSource(source)
 
     private fun readRawSource(source: String): List<String> {
         val fetchSource = normalizeSourceUrl(source)
