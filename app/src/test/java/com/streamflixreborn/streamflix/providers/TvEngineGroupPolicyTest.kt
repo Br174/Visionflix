@@ -21,7 +21,7 @@ class TvEngineGroupPolicyTest {
         assertFalse(TvEngineGroupPolicy.active(TvEngineGroupPolicy.Mode.ORIGINAL,"CBUno","it",false))
         assertEquals("Eurostreaming Serie",TvEngineGroupPolicy.engineForFeed("Eurostreaming"))
         assertEquals("CBUno",TvEngineGroupPolicy.engineForFeed("CBUno"))
-        assertNull(TvEngineGroupPolicy.engineForFeed("FrembedS6"))
+        assertEquals("FrembedS6",TvEngineGroupPolicy.engineForFeed("FrembedS6"))
     }
     @Test fun feedMapsOnlyExplicitItalianCompatibleKeys() {
         val entries=TvEngineGroupPolicy.parseFeed("""{"providers":{"CB01":{"baseUrl":"https://one.example.org"},"CBUno":{"baseUrl":"https://two.example.org"},"AltadefinizioneALT":{"baseUrl":"https://three.example.org"},"FrenchAnime":{"baseUrl":"https://foreign.example.org"},"GuardaSerie":{"baseUrl":"file:///etc/passwd"},"AnimeWorld":{"baseUrl":"https://127.0.0.1"},"AnimeUnity":{"baseUrl":"https://user:pass@example.org"}}}""")
