@@ -59,7 +59,7 @@ object ProviderEndpointRegistry {
     private fun tvFeedPriority(name: String): Boolean = isTv &&
         (mode() == TvEngineGroupPolicy.Mode.CINESEARCH ||
         name in setOf(Altadefinizione01Provider.name, AnimeUnityProvider.name, GuardaSerieProvider.name,
-            EuroSeriesProvider.name, EuroArchiveProvider.name))
+            EuroSeriesProvider.name, EuroArchiveProvider.name, EuroStreamingProvider.name))
     internal fun diagnosticAddress(name: String): String? = trial.get()?.takeIf { it.first == name }?.second
 
     internal suspend fun <T> forAudioCheck(provider: Provider, endpoint: String?, check: suspend () -> T): T {
