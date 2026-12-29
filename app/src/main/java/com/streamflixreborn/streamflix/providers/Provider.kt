@@ -64,7 +64,7 @@ interface Provider {
             val tvShows: Boolean
         )
 
-        val providers = mapOf(
+        private val builtInProviders = mapOf(
             SflixProvider to ProviderSupport(movies = true, tvShows = true),
             FanpelisProvider to ProviderSupport(movies = true, tvShows = true),
             SerienStreamProvider to ProviderSupport(movies = false, tvShows = true),
@@ -138,19 +138,34 @@ interface Provider {
             VavooProvider("pl") to ProviderSupport(movies = false, tvShows = true)
         )
 
+        // Variants are TV-only and never enter the original engine.
+        val allProviders: Map<Provider, ProviderSupport> get() = if (com.streamflixreborn.streamflix.BuildConfig.APP_LAYOUT == "tv")
+            builtInProviders + mapOf(CBUnoProvider to ProviderSupport(true,true), AltadefinizioneAltProvider to ProviderSupport(true,true))
+            else builtInProviders
+
+        internal val registryProviders: Map<Provider, ProviderSupport> get() {
+            val mode = TvProviderProfile.current()
+            return allProviders.filterKeys { TvEngineGroupPolicy.active(mode,it.name,it.language,it is IptvProvider) }
+        }
+
+        // New variants are not searchable or selectable until their actual catalogue is verified.
+        val providers: Map<Provider, ProviderSupport> get() = registryProviders.filterKeys {
+            !TvEngineGroupPolicy.isVariant(it.name) || ProviderEndpointRegistry.hasVerifiedCatalogue(it.name)
+        }
+
         // Helper functions to check support
         fun supportsMovies(provider: Provider): Boolean {
-            val support = providers[provider] ?: ProviderSupport(movies = true, tvShows = true)
+            val support = allProviders[provider] ?: ProviderSupport(movies = true, tvShows = true)
             return support.movies
         }
 
         fun supportsTvShows(provider: Provider): Boolean {
-            val support = providers[provider] ?: ProviderSupport(movies = true, tvShows = true)
+            val support = allProviders[provider] ?: ProviderSupport(movies = true, tvShows = true)
             return support.tvShows
         }
 
         fun findByName(name: String): Provider? {
-            return providers.keys.find { it.name == name }
+            return allProviders.keys.find { it.name == name }
         }
     }
 }
