@@ -5,8 +5,13 @@ import android.os.Bundle
 import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.streamflixreborn.streamflix.adapters.AppAdapter
+import com.streamflixreborn.streamflix.models.Movie
+import com.streamflixreborn.streamflix.models.TvShow
 import com.streamflixreborn.streamflix.models.Video
 import com.streamflixreborn.streamflix.providers.IptvProvider
+import com.streamflixreborn.streamflix.providers.Provider
+import com.streamflixreborn.streamflix.providers.TmdbProvider
 import com.streamflixreborn.streamflix.providers.WebSourceFallback
 import com.streamflixreborn.streamflix.utils.CustomTabHelper
 import com.streamflixreborn.streamflix.utils.EpisodeManager
@@ -28,6 +33,9 @@ class PlayerViewModel(
 
     private val _state = MutableStateFlow<State>(State.LoadingServers)
     val state: Flow<State> = _state
+
+    // Provider used by the current playback session.
+    private var playbackProvider: Provider? = null
 
     private val _subtitleState = MutableSharedFlow<SubtitleState>()
     val subtitleState: SharedFlow<SubtitleState> = _subtitleState
@@ -80,20 +88,72 @@ class PlayerViewModel(
     }
 
     enum class Direction { PREVIOUS, NEXT }
-    fun playPreviousEpisode() =
-        playEpisode(Direction.PREVIOUS)
-
-    fun playNextEpisode() =
-        playEpisode(Direction.NEXT)
-
-    fun autoplayNextEpisode() {
-        if (UserPreferences.autoplay) {
-            playEpisode(Direction.NEXT)
-        }
+        private fun titleOf(videoType: Video.Type): String = when (videoType) {
+        is Video.Type.Movie -> videoType.title
+        is Video.Type.Episode -> videoType.tvShow.title
     }
-    fun playEpisode(episode: Video.Type.Episode) {
-        getServers(episode, episode.id)
-        getSubtitles(episode)
+
+    private fun normalizedTitle(value: String): String =
+        value.lowercase().replace(Regex("[^a-z0-9àèéìòù]"), "")
+
+    private fun matchesTitle(item: AppAdapter.Item, target: String, videoType: Video.Type): Boolean {
+        val candidate = when (item) {
+            is Movie -> item.title
+            is TvShow -> item.title
+            else -> return false
+        }
+        val correctType = if (videoType is Video.Type.Movie) item is Movie else item is TvShow
+        if (!correctType) return false
+        val normalizedCandidate = normalizedTitle(candidate)
+        val normalizedTarget = normalizedTitle(target)
+        return normalizedCandidate == normalizedTarget ||
+            normalizedCandidate.contains(normalizedTarget) ||
+            normalizedTarget.contains(normalizedCandidate)
+    }
+
+    private suspend fun findItalianProviderServers(
+        currentProvider: Provider,
+        videoType: Video.Type,
+    ): Pair<Provider, List<Video.Server>>? {
+        val targetTitle = titleOf(videoType).trim()
+        if (targetTitle.isEmpty()) return null
+
+        val candidates = Provider.providers.keys
+            .filter { provider ->
+                provider !== currentProvider &&
+                    provider.language.equals("it", ignoreCase = true) &&
+                    provider !is IptvProvider &&
+                    !provider.name.startsWith("CineSearch ·") &&
+                    !provider.name.startsWith("TMDb (")
+            }
+            .distinctBy { provider -> provider.name to provider.baseUrl }
+
+        for (candidate in candidates) {
+            try {
+                val match = candidate.search(targetTitle, 1)
+                    .firstOrNull { item -> matchesTitle(item, targetTitle, videoType) }
+                    ?: continue
+                val matchedId = when (match) {
+                    is Movie -> match.id
+                    is TvShow -> match.id
+                    else -> continue
+                }
+                val servers = candidate.getServers(matchedId, videoType)
+                if (servers.isNotEmpty()) {
+                    Log.i(
+                        "PlayerViewModel",
+                        "Fallback provider selezionato: ${candidate.name} per '$targetTitle'",
+                    )
+                    return candidate to servers
+                }
+            } catch (error: Throwable) {
+                Log.w(
+                    "PlayerViewModel",
+                    "Provider italiano non disponibile ${candidate.name}: ${error.message}",
+                )
+            }
+        }
+        return null
     }
 
     private fun getServers(videoType: Video.Type, id: String) = viewModelScope.launch(Dispatchers.IO) {
@@ -105,18 +165,37 @@ class PlayerViewModel(
         val provider = UserPreferences.currentProvider
         if (provider == null) {
             _state.emit(State.FailedLoadingServers(Exception("Provider non disponibile")))
-            return@launch
+            return$launch
         }
 
+        playbackProvider = provider
         var primaryError: Throwable? = null
-        val primaryServers = runCatching {
-            provider.getServers(id, videoType)
-        }.onFailure {
-            primaryError = it
-            Log.e("PlayerViewModel", "Errore server nativi ${provider.name}: ${it.message}")
-        }.getOrDefault(emptyList())
 
-        val fallbackServers = if (provider is IptvProvider) {
+        // TMDB Italia è solo catalogo: non usa i propri estrattori.
+        val primaryServers = if (provider is TmdbProvider && provider.language.equals("it", true)) {
+            emptyList()
+        } else {
+            runCatching {
+                provider.getServers(id, videoType)
+            }.onFailure {
+                primaryError = it
+                Log.e("PlayerViewModel", "Errore server nativi ${provider.name}: ${it.message}")
+            }.getOrDefault(emptyList())
+        }
+
+        val resolved = if (primaryServers.isEmpty()) {
+            findItalianProviderServers(provider, videoType)
+        } else {
+            null
+        }
+
+        val effectiveProvider = resolved?.first ?: provider
+        val resolvedServers = resolved?.second.orEmpty()
+        if (resolved != null) playbackProvider = effectiveProvider
+
+        val fallbackServers = if (
+            primaryServers.isNotEmpty() || resolvedServers.isNotEmpty() || provider is IptvProvider
+        ) {
             emptyList()
         } else {
             runCatching { WebSourceFallback.fallbackPlaceholders(provider.name) }
@@ -124,19 +203,20 @@ class PlayerViewModel(
                 .getOrDefault(emptyList())
         }
 
-        val servers = (primaryServers + fallbackServers).distinctBy { it.id }
+        val servers = (primaryServers + resolvedServers + fallbackServers).distinctBy { it.id }
         if (servers.isEmpty()) {
             _state.emit(
                 State.FailedLoadingServers(
                     (primaryError as? Exception) ?: Exception("No servers found")
                 )
             )
-            return@launch
+            return$launch
         }
 
         Log.i(
             "StreamFlixES",
-            "[SERVERS LIST] -> Provider: ${provider.name}; nativi=${primaryServers.size}, fallback=${fallbackServers.size}",
+            "[SERVERS LIST] -> Richiesto: ${provider.name}; effettivo: ${effectiveProvider.name}; " +
+                "nativi=${primaryServers.size}, fallback italiani=${resolvedServers.size}, web=${fallbackServers.size}",
         )
         Log.i("StreamFlixES", "[SERVERS LIST] -> Found ${servers.size} servers: ${servers.joinToString { it.name }}")
 
