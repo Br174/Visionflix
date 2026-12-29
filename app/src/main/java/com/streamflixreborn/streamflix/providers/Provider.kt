@@ -159,7 +159,7 @@ interface Provider {
             CineSearchAliasProvider("CineSearch · AniKoto", AnikotoProvider),
             CineSearchAliasProvider("CineSearch · ToonItalia", ToonItaliaProvider),
             CineSearchAliasProvider("CineSearch · FrembedS6", FrembedProvider),
-        ).associateBy { it }
+        ).associateWith { ProviderSupport(movies = true, tvShows = true) }
 
         // Variants are TV-only and never enter the original engine.
         val allProviders: Map<Provider, ProviderSupport> get() = if (com.streamflixreborn.streamflix.BuildConfig.APP_LAYOUT == "tv")
