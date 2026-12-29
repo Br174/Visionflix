@@ -36,7 +36,7 @@ internal object TvEngineGroupPolicy {
         "CB01", "StreamingCommunity", "GuardaSerie", "CBUno",
         "AltadefinizioneALT", "Altadefinizione01", "Eurostreaming",
         "AnimeWorld", "AnimeUnity", "AnimeSaturn", "GuardaFlix", "Filmez",
-        "ToonItalia",
+        "ToonItalia", "Pluto TV",
     )
     private val catalogueLanguages = linkedMapOf(
         "CB01" to "it", "StreamingCommunity" to "it", "GuardaSerie" to "it",
