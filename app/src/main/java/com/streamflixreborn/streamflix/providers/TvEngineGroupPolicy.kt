@@ -16,7 +16,7 @@ internal object TvEngineGroupPolicy {
         "CBUno" to "CBUno",
         "AltadefinizioneALT" to "AltadefinizioneALT",
         "Altadefinizione01" to "Altadefinizione01",
-        "Eurostreaming" to "Eurostreaming Serie",
+        "Eurostreaming" to "Eurostreaming",
         "AnimeWorld" to "AnimeWorld",
         "AnimeUnity" to "AnimeUnity",
         "AnimeSaturn" to "AnimeSaturn",
@@ -47,7 +47,7 @@ internal object TvEngineGroupPolicy {
         "AniWorld" to "de", "Anikoto" to "en", "ToonItalia" to "it", "Frembed" to "fr"
     )
     fun catalogueNames(): Set<String> = catalogueLanguages.keys
-    fun feedLanguage(engine: String): String? = catalogueLanguages[if (engine == "Eurostreaming Serie") "Eurostreaming" else engine]
+    fun feedLanguage(engine: String): String? = catalogueLanguages[engine]
     fun mode(tv: Boolean, raw: String?): Mode =
         if (tv && raw == Mode.CINESEARCH.name) Mode.CINESEARCH else Mode.ORIGINAL
     fun isVariant(name: String): Boolean = name == "CBUno" || name == "AltadefinizioneALT"
