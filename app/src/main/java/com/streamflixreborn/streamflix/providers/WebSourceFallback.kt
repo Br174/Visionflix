@@ -156,7 +156,7 @@ object WebSourceFallback {
                     ?: throw Exception("Timeout server ${server.name}")
             }.onFailure { lastError = it }.getOrNull()
 
-            if (video != null && video.source.isNotBlank()) {
+            if (video != null && isPlayableSource(video.source)) {
                 Log.i(TAG, "Fallback OK: ${provider.name} / ${server.name}")
                 return video
             }
@@ -246,6 +246,19 @@ object WebSourceFallback {
             .filter { it.second > 0 }
             .maxByOrNull { it.second }
             ?.first
+    }
+
+    private fun isPlayableSource(source: String): Boolean {
+        val value = source.trim().lowercase()
+        if (value.isBlank()) return false
+        if (value.startsWith("http://") || value.startsWith("https://")) {
+            if (value.contains(".m3u8") || value.contains(".mp4") || value.contains(".mkv") ||
+                value.contains(".webm") || value.contains(".mov") || value.contains("/video") ||
+                value.contains("/stream") || value.contains("/playlist")) return true
+            return !value.contains("<html") && !value.contains("captcha") &&
+                !value.contains("cloudflare") && !value.contains("access-denied")
+        }
+        return false
     }
 
     private fun canonicalKey(item: AppAdapter.Item): String = when (item) {
