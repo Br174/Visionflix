@@ -59,7 +59,7 @@ interface Provider {
             val tvShows: Boolean
         )
 
-        val providers = mapOf(
+        private val builtInProviders = mapOf(
             SflixProvider to ProviderSupport(movies = true, tvShows = true),
             FanpelisProvider to ProviderSupport(movies = true, tvShows = true),
             SerienStreamProvider to ProviderSupport(movies = false, tvShows = true),
@@ -152,8 +152,10 @@ interface Provider {
             CineSearchAliasProvider("CineSearch · FrembedS6", FrembedProvider),
         )
 
-        val allProviders: Map<Provider, ProviderSupport> =
-            providers + cineSearchProviders.associateWith { ProviderSupport(movies = true, tvShows = true) }
+        val providers: Map<Provider, ProviderSupport> =
+            builtInProviders + cineSearchProviders.associateWith { ProviderSupport(movies = true, tvShows = true) }
+
+        val allProviders: Map<Provider, ProviderSupport> = providers
 
         // Helper functions to check support
         fun supportsMovies(provider: Provider): Boolean {
