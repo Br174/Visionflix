@@ -123,7 +123,6 @@ class PlayerViewModel(
                 provider !== currentProvider &&
                     provider.language.equals("it", ignoreCase = true) &&
                     provider !is IptvProvider &&
-                    !provider.name.startsWith("CineSearch ·") &&
                     !provider.name.startsWith("TMDb (")
             }
             .distinctBy { provider -> provider.name to provider.baseUrl }
@@ -227,7 +226,8 @@ class PlayerViewModel(
         Log.d("PlayerViewModel", "Inizio estrazione video dal server: ${server.name}")
         _state.emit(State.LoadingVideo(server))
         try {
-            val provider = UserPreferences.currentProvider ?: throw Exception("Provider non disponibile")
+            val provider = playbackProvider ?: UserPreferences.currentProvider
+                ?: throw Exception("Provider non disponibile")
             val video = if (WebSourceFallback.isFallbackPlaceholder(server)) {
                 val type = lastVideoType ?: throw Exception("Contenuto non disponibile per il fallback")
                 WebSourceFallback.resolveFallbackVideo(server, type)
