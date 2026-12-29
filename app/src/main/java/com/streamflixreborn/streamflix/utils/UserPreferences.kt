@@ -85,6 +85,7 @@ object UserPreferences {
         }
 
     fun getProviderCache(provider: Provider, key: String): String {
+        if (!::providerCache.isInitialized) return ""
         return providerCache
             .optJSONObject(provider.name)
             ?.optString(key)
