@@ -130,6 +130,31 @@ interface Provider {
             VavooProvider("pl") to ProviderSupport(movies = false, tvShows = true)
         )
 
+        private val cineSearchProviders = listOf(
+            CineSearchAliasProvider("CineSearch · CB01", CB01Provider),
+            CineSearchAliasProvider("CineSearch · StreamingCommunity", StreamingCommunityProvider("it")),
+            CineSearchAliasProvider("CineSearch · GuardaSerie", GuardaSerieProvider),
+            CineSearchAliasProvider("CineSearch · CBUno", CB01Provider),
+            CineSearchAliasProvider("CineSearch · Altadefinizione", Altadefinizione01Provider),
+            CineSearchAliasProvider("CineSearch · Altadefinizione01", Altadefinizione01Provider),
+            CineSearchAliasProvider("CineSearch · Eurostreaming", AdaptiveCinemaProvider),
+            CineSearchAliasProvider("CineSearch · AnimeWorld", AnimeWorldProvider),
+            CineSearchAliasProvider("CineSearch · AnimeUnity", AnimeUnityProvider),
+            CineSearchAliasProvider("CineSearch · AnimeSaturn", AnimeSaturnProvider),
+            CineSearchAliasProvider("CineSearch · GuardaFlix", GuardaFlixProvider),
+            CineSearchAliasProvider("CineSearch · AnimeAV1", AnimeAv1Provider),
+            CineSearchAliasProvider("CineSearch · AnimeNinja", AnimeOnlineNinjaProvider),
+            CineSearchAliasProvider("CineSearch · FrenchAnime", FrenchAnimeProvider),
+            CineSearchAliasProvider("CineSearch · FrenchManga", FrenchMangaProvider),
+            CineSearchAliasProvider("CineSearch · AniWorld", AniWorldProvider),
+            CineSearchAliasProvider("CineSearch · AniKoto", AnikotoProvider),
+            CineSearchAliasProvider("CineSearch · ToonItalia", AdaptiveCinemaProvider),
+            CineSearchAliasProvider("CineSearch · FrembedS6", FrembedProvider),
+        )
+
+        val allProviders: Map<Provider, ProviderSupport> =
+            providers + cineSearchProviders.associateWith { ProviderSupport(movies = true, tvShows = true) }
+
         // Helper functions to check support
         fun supportsMovies(provider: Provider): Boolean {
             val support = providers[provider] ?: ProviderSupport(movies = true, tvShows = true)
