@@ -130,27 +130,7 @@ interface Provider {
             VavooProvider("pl") to ProviderSupport(movies = false, tvShows = true)
         )
 
-        private val cineSearchProviders = listOf(
-            CineSearchAliasProvider("CineSearch · CB01", CB01Provider),
-            CineSearchAliasProvider("CineSearch · StreamingCommunity", StreamingCommunityProvider("it")),
-            CineSearchAliasProvider("CineSearch · GuardaSerie", GuardaSerieProvider),
-            CineSearchAliasProvider("CineSearch · CBUno", CB01Provider),
-            CineSearchAliasProvider("CineSearch · Altadefinizione", Altadefinizione01Provider),
-            CineSearchAliasProvider("CineSearch · Altadefinizione01", Altadefinizione01Provider),
-            CineSearchAliasProvider("CineSearch · Eurostreaming", GuardaFlixProvider),
-            CineSearchAliasProvider("CineSearch · AnimeWorld", AnimeWorldProvider),
-            CineSearchAliasProvider("CineSearch · AnimeUnity", AnimeUnityProvider),
-            CineSearchAliasProvider("CineSearch · AnimeSaturn", AnimeSaturnProvider),
-            CineSearchAliasProvider("CineSearch · GuardaFlix", GuardaFlixProvider),
-            CineSearchAliasProvider("CineSearch · AnimeAV1", AnimeAv1Provider),
-            CineSearchAliasProvider("CineSearch · AnimeNinja", AnimeOnlineNinjaProvider),
-            CineSearchAliasProvider("CineSearch · FrenchAnime", FrenchAnimeProvider),
-            CineSearchAliasProvider("CineSearch · FrenchManga", FrenchMangaProvider),
-            CineSearchAliasProvider("CineSearch · AniWorld", AniWorldProvider),
-            CineSearchAliasProvider("CineSearch · AniKoto", AnikotoProvider),
-            CineSearchAliasProvider("CineSearch · ToonItalia", GuardaFlixProvider),
-            CineSearchAliasProvider("CineSearch · FrembedS6", FrembedProvider),
-        )
+        private val cineSearchProviders = CineSearchProviderCatalog.providers
 
         val providers: Map<Provider, ProviderSupport> =
             builtInProviders + cineSearchProviders.associateWith { ProviderSupport(movies = true, tvShows = true) }
