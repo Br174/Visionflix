@@ -108,6 +108,7 @@ interface Provider {
             AnimeSaturnProvider to ProviderSupport(movies = false, tvShows = true),
             FrenchStreamProvider to ProviderSupport(movies = true, tvShows = true),
             ToonItaliaProvider to ProviderSupport(movies = true, tvShows = true),
+            FilmezProvider to ProviderSupport(movies = true, tvShows = false),
             GuardaSerieProvider to ProviderSupport(movies = true, tvShows = true),
             EinschaltenProvider to ProviderSupport(movies = true, tvShows = false),
             HDFilmeProvider to ProviderSupport(movies = true, tvShows = true),
