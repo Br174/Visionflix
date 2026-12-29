@@ -19,7 +19,15 @@ internal object TvEngineGroupPolicy {
         "AnimeUnity" to "AnimeUnity",
         "AnimeSaturn" to "AnimeSaturn",
         "GuardaFlix" to "GuardaFlix",
+        "Filmez" to "Filmez",
+        "AnimeAV1" to "AnimeAV1",
+        "AnimeNinja" to "AnimeNinja",
+        "FrenchAnime" to "FrenchAnime",
+        "FrenchManga" to "FrenchManga",
+        "AniWorld" to "AniWorld",
+        "AniKoto" to "AniKoto",
         "ToonItalia" to "ToonItalia",
+        "FrembedS6" to "FrembedS6",
     )
     private val names = feedNames.values.toSet() + "Eurostreaming"
     fun mode(tv: Boolean, raw: String?): Mode =
