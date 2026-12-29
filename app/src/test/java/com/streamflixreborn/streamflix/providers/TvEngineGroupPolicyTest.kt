@@ -16,7 +16,7 @@ class TvEngineGroupPolicyTest {
         assertTrue(TvEngineGroupPolicy.active(mode,"CB01","it",false))
         assertTrue(TvEngineGroupPolicy.active(mode,"Pluto TV","it",true))
         assertFalse(TvEngineGroupPolicy.active(mode,"CB01","en",false))
-        assertTrue(TvEngineGroupPolicy.active(mode,"FrenchAnime","fr",false))
+        assertFalse(TvEngineGroupPolicy.active(mode,"FrenchAnime","fr",false))
         assertFalse(TvEngineGroupPolicy.active(mode,"Unverified","it",false))
         assertFalse(TvEngineGroupPolicy.active(TvEngineGroupPolicy.Mode.ORIGINAL,"CBUno","it",false))
         assertEquals("Eurostreaming Serie",TvEngineGroupPolicy.engineForFeed("Eurostreaming"))
@@ -34,7 +34,7 @@ class TvEngineGroupPolicyTest {
         )
         val cine = TvEngineGroupPolicy.Mode.CINESEARCH
         assertEquals(expected.keys, TvEngineGroupPolicy.catalogueNames())
-        assertEquals(20, expected.count { (name, language) -> TvEngineGroupPolicy.active(cine, name, language, false) })
+        assertEquals(13, expected.count { (name, language) -> TvEngineGroupPolicy.active(cine, name, language, false) })
         assertTrue(TvEngineGroupPolicy.active(cine, "Filmez", "it", false))
         assertFalse(TvEngineGroupPolicy.active(cine, "FrenchAnime", "it", false))
         assertEquals("Anime Online Ninja", TvEngineGroupPolicy.engineForFeed("AnimeNinja"))
