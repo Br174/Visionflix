@@ -5,6 +5,7 @@ import com.google.gson.JsonParser
 
 /** Exact profiles: independent provider catalogue, persisted endpoint namespace, and public feed. */
 internal object TvEngineGroupPolicy {
+    // LAB220 candidate: fixed Downloader publication uses the existing verified writer.
     enum class Mode { ORIGINAL, CINESEARCH }
     data class Endpoint(val engine: String, val url: String, val logo: String?)
     private val feedNames = linkedMapOf(
