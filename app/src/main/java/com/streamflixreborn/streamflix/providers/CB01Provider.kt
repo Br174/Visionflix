@@ -945,6 +945,6 @@ open class CB01Engine(
     }
 
     override suspend fun getVideo(server: Video.Server): Video {
-        return Extractor.extract(server.src, server)
+        return Lab201Playback.video(server)
     }
 }
