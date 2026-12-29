@@ -32,6 +32,12 @@ internal object TvEngineGroupPolicy {
         "FrembedS6" to "Frembed",
     )
     // Feed identifiers are not necessarily the actual native provider display names.
+    private val italianEngines = setOf(
+        "CB01", "StreamingCommunity", "GuardaSerie", "CBUno",
+        "AltadefinizioneALT", "Altadefinizione01", "Eurostreaming",
+        "AnimeWorld", "AnimeUnity", "AnimeSaturn", "GuardaFlix", "Filmez",
+        "ToonItalia",
+    )
     private val catalogueLanguages = linkedMapOf(
         "CB01" to "it", "StreamingCommunity" to "it", "GuardaSerie" to "it",
         "CBUno" to "it", "AltadefinizioneALT" to "it", "Altadefinizione01" to "it",
@@ -47,6 +53,7 @@ internal object TvEngineGroupPolicy {
     fun isVariant(name: String): Boolean = name == "CBUno" || name == "AltadefinizioneALT"
     fun active(mode: Mode, name: String, language: String, live: Boolean): Boolean =
         if (mode == Mode.ORIGINAL) !isVariant(name)
+        else if (name !in italianEngines && !name.startsWith("TMDb (it)")) false
         else catalogueLanguages[name]?.equals(language, true) == true ||
             (language.equals("it", true) && (live || name.startsWith("TMDb (it)")))
     fun registrySuffix(mode: Mode): String = if (mode == Mode.ORIGINAL) "" else ".cinesearch"
