@@ -23,7 +23,7 @@ class TvEngineGroupPolicyTest {
         assertEquals("CBUno",TvEngineGroupPolicy.engineForFeed("CBUno"))
         assertEquals("Frembed",TvEngineGroupPolicy.engineForFeed("FrembedS6"))
     }
-    @Test fun cineProfileUsesNineteenRealNativeEnginesNotDuplicateAliases() {
+    @Test fun cineFeedKeepsTwentyEntriesButActivatesOnlyItalianEngines() {
         val expected = linkedMapOf(
             "CB01" to "it", "StreamingCommunity" to "it", "GuardaSerie" to "it",
             "CBUno" to "it", "AltadefinizioneALT" to "it", "Altadefinizione01" to "it",
