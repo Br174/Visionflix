@@ -31,7 +31,7 @@ import retrofit2.http.Header
 
 object Altadefinizione01Provider : AltadefinizioneEngine("Altadefinizione01", "https://altadefinizionex.ink")
 
-internal object AltadefinizioneAltProvider : AltadefinizioneEngine("AltadefinizioneALT", "https://unconfigured.invalid")
+internal object AltadefinizioneAltProvider : AltadefinizioneEngine("AltadefinizioneALT", "https://altadefinizionex.ink")
 
 open class AltadefinizioneEngine(
     override val name: String,
