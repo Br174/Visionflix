@@ -59,7 +59,7 @@ interface Provider {
             val tvShows: Boolean
         )
 
-        val providers = mapOf(
+        private val builtInProviders = mapOf(
             SflixProvider to ProviderSupport(movies = true, tvShows = true),
             FanpelisProvider to ProviderSupport(movies = true, tvShows = true),
             SerienStreamProvider to ProviderSupport(movies = false, tvShows = true),
@@ -129,6 +129,33 @@ interface Provider {
             VavooProvider("es") to ProviderSupport(movies = false, tvShows = true),
             VavooProvider("pl") to ProviderSupport(movies = false, tvShows = true)
         )
+
+        private val cineSearchProviders = listOf(
+            CineSearchAliasProvider("CineSearch · CB01", CB01Provider),
+            CineSearchAliasProvider("CineSearch · StreamingCommunity", StreamingCommunityProvider("it")),
+            CineSearchAliasProvider("CineSearch · GuardaSerie", GuardaSerieProvider),
+            CineSearchAliasProvider("CineSearch · CBUno", CB01Provider),
+            CineSearchAliasProvider("CineSearch · Altadefinizione", Altadefinizione01Provider),
+            CineSearchAliasProvider("CineSearch · Altadefinizione01", Altadefinizione01Provider),
+            CineSearchAliasProvider("CineSearch · Eurostreaming", GuardaFlixProvider),
+            CineSearchAliasProvider("CineSearch · AnimeWorld", AnimeWorldProvider),
+            CineSearchAliasProvider("CineSearch · AnimeUnity", AnimeUnityProvider),
+            CineSearchAliasProvider("CineSearch · AnimeSaturn", AnimeSaturnProvider),
+            CineSearchAliasProvider("CineSearch · GuardaFlix", GuardaFlixProvider),
+            CineSearchAliasProvider("CineSearch · AnimeAV1", AnimeAv1Provider),
+            CineSearchAliasProvider("CineSearch · AnimeNinja", AnimeOnlineNinjaProvider),
+            CineSearchAliasProvider("CineSearch · FrenchAnime", FrenchAnimeProvider),
+            CineSearchAliasProvider("CineSearch · FrenchManga", FrenchMangaProvider),
+            CineSearchAliasProvider("CineSearch · AniWorld", AniWorldProvider),
+            CineSearchAliasProvider("CineSearch · AniKoto", AnikotoProvider),
+            CineSearchAliasProvider("CineSearch · ToonItalia", GuardaFlixProvider),
+            CineSearchAliasProvider("CineSearch · FrembedS6", FrembedProvider),
+        )
+
+        val providers: Map<Provider, ProviderSupport> =
+            builtInProviders + cineSearchProviders.associateWith { ProviderSupport(movies = true, tvShows = true) }
+
+        val allProviders: Map<Provider, ProviderSupport> = providers
 
         // Helper functions to check support
         fun supportsMovies(provider: Provider): Boolean {
