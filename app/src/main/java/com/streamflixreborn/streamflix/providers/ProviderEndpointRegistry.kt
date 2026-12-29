@@ -582,8 +582,9 @@ object ProviderEndpointRegistry {
             val body = response.body ?: throw java.io.IOException("Registro vuoto")
             val data = body.source()
             if (data.request(512L * 1024L + 1L)) throw java.io.IOException("Registro troppo grande")
-            TvEngineGroupPolicy.parseFeed(data.readUtf8()).map {
-                RemoteEntry(it.engine, it.engine, it.url, it.logo, language = "it")
+            TvEngineGroupPolicy.parseFeed(data.readUtf8()).mapNotNull {
+                val language = TvEngineGroupPolicy.feedLanguage(it.engine) ?: return@mapNotNull null
+                RemoteEntry(it.engine, it.engine, it.url, it.logo, language = language)
             }.ifEmpty { throw java.io.IOException("Registro non valido") }
         }
     }

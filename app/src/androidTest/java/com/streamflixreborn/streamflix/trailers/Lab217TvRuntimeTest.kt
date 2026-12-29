@@ -203,7 +203,11 @@ class Lab217TvRuntimeTest {
                 assertNotEquals(originalAddress, registry.selectedOverride(originalName))
                 registry.selectRemote(originalName, alternativeAddress)
                 assertEquals(alternativeAddress, registry.selectedOverride(originalName))
-                assertTrue(provider.registryProviders.keys.all { it.language.equals("it", true) })
+                val catalogues = provider.registryProviders.keys.filterNot { it is com.streamflixreborn.streamflix.providers.IptvProvider }
+                assertEquals(com.streamflixreborn.streamflix.providers.TvEngineGroupPolicy.catalogueNames(), catalogues.map { it.name }.toSet())
+                assertEquals(19, catalogues.size)
+                assertTrue(catalogues.any { it.name == "FrenchAnime" && it.language == "fr" })
+                assertTrue(catalogues.any { it.name == "Anime Online Ninja" && it.language == "es" })
                 assertTrue(provider.registryProviders.keys.any { it.name == "CBUno" })
                 assertTrue(provider.registryProviders.keys.any { it.name == "AltadefinizioneALT" })
                 assertTrue(prefs.currentProvider is com.streamflixreborn.streamflix.providers.TmdbProvider)

@@ -93,6 +93,13 @@ class ProviderViewHolder(
     private fun displayTvItem(binding: ItemProviderTvBinding) {
         binding.root.apply {
             setOnClickListener {
+                if (com.streamflixreborn.streamflix.providers.TvProviderProfile.current() ==
+                    com.streamflixreborn.streamflix.providers.TvEngineGroupPolicy.Mode.CINESEARCH &&
+                    com.streamflixreborn.streamflix.providers.TvEngineGroupPolicy.isVariant(provider.provider.name) &&
+                    !provider.endpointHealthy) {
+                    Toast.makeText(context, "Catalogo in verifica: tieni premuto per aggiornare", Toast.LENGTH_SHORT).show()
+                    return@setOnClickListener
+                }
                 val retryEuro = provider.provider is com.streamflixreborn.streamflix.providers.EuroBase && !provider.endpointHealthy
                 val endpointOverride = provider.endpointOverride.takeUnless { retryEuro }
                 if (provider.origin == Provider.Origin.PASTEBIN && !provider.endpointHealthy && !retryEuro) {
@@ -125,7 +132,7 @@ class ProviderViewHolder(
 
         loadProviderLogo(binding.ivProviderLogo)
 
-        binding.tvProviderName.text = provider.name + "  ⟳"
+        binding.tvProviderName.text = provider.name + if (provider.endpointHealthy) "  ⟳" else " · in verifica  ⟳"
         binding.root.contentDescription = "${provider.name}. Tieni premuto per Aggiorna provider, Inserisci link manuale, Ripristina link, Aggiorna tutti o Preferiti"
 
         binding.tvProviderLanguage.text = Locale.forLanguageTag(provider.language)

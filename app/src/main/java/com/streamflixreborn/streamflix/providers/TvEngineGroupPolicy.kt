@@ -23,21 +23,33 @@ internal object TvEngineGroupPolicy {
         "GuardaFlix" to "GuardaFlix",
         "Filmez" to "Filmez",
         "AnimeAV1" to "AnimeAV1",
-        "AnimeNinja" to "AnimeNinja",
+        "AnimeNinja" to "Anime Online Ninja",
         "FrenchAnime" to "FrenchAnime",
         "FrenchManga" to "FrenchManga",
         "AniWorld" to "AniWorld",
-        "AniKoto" to "AniKoto",
+        "AniKoto" to "Anikoto",
         "ToonItalia" to "ToonItalia",
-        "FrembedS6" to "FrembedS6",
+        "FrembedS6" to "Frembed",
     )
-    private val names = feedNames.values.toSet() + "Eurostreaming"
+    // Filmez is registry metadata only: no native engine exists in the latest 19-engine update.
+    // Feed identifiers are not necessarily the actual native provider display names.
+    private val catalogueLanguages = linkedMapOf(
+        "CB01" to "it", "StreamingCommunity" to "it", "GuardaSerie" to "it",
+        "CBUno" to "it", "AltadefinizioneALT" to "it", "Altadefinizione01" to "it",
+        "Eurostreaming" to "it", "AnimeWorld" to "it", "AnimeUnity" to "it",
+        "AnimeSaturn" to "it", "GuardaFlix" to "it", "AnimeAV1" to "es",
+        "Anime Online Ninja" to "es", "FrenchAnime" to "fr", "FrenchManga" to "fr",
+        "AniWorld" to "de", "Anikoto" to "en", "ToonItalia" to "it", "Frembed" to "fr"
+    )
+    fun catalogueNames(): Set<String> = catalogueLanguages.keys
+    fun feedLanguage(engine: String): String? = catalogueLanguages[if (engine == "Eurostreaming Serie") "Eurostreaming" else engine]
     fun mode(tv: Boolean, raw: String?): Mode =
         if (tv && raw == Mode.CINESEARCH.name) Mode.CINESEARCH else Mode.ORIGINAL
     fun isVariant(name: String): Boolean = name == "CBUno" || name == "AltadefinizioneALT"
     fun active(mode: Mode, name: String, language: String, live: Boolean): Boolean =
         if (mode == Mode.ORIGINAL) !isVariant(name)
-        else language.equals("it", true) && (live || name in names || name.startsWith("TMDb (it)"))
+        else catalogueLanguages[name]?.equals(language, true) == true ||
+            (language.equals("it", true) && (live || name.startsWith("TMDb (it)")))
     fun registrySuffix(mode: Mode): String = if (mode == Mode.ORIGINAL) "" else ".cinesearch"
     fun engineForFeed(id: String): String? = feedNames[id]
     private fun https(raw: String): String? {

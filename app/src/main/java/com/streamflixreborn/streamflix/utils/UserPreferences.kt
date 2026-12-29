@@ -93,6 +93,7 @@ object UserPreferences {
             "cinesearch:" + providerName else providerName
 
     fun getProviderCache(provider: Provider, key: String): String {
+        if (!::providerCache.isInitialized) return ""
         return providerCache
             .optJSONObject(profileCacheKey(provider.name))
             ?.optString(key)
@@ -476,7 +477,7 @@ object UserPreferences {
         }
 
     var dohProviderUrl: String
-        get() = Key.DOH_PROVIDER_URL.getString() ?: DEFAULT_DOH_PROVIDER_URL
+        get() = if (::prefs.isInitialized) Key.DOH_PROVIDER_URL.getString() ?: DEFAULT_DOH_PROVIDER_URL else DEFAULT_DOH_PROVIDER_URL
         set(value) {
             Key.DOH_PROVIDER_URL.setString(value)
             DnsResolver.setDnsUrl(value)

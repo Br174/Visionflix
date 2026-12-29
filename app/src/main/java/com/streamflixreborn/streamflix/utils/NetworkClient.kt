@@ -167,7 +167,8 @@ object NetworkClient {
                 
                 builder.sslSocketFactory(sslContext.socketFactory, combinedTrustManager)
             } catch (e: Exception) {
-                Log.e(TAG, "Error setting up SSL compatibility: ${e.message}")
+                // JVM regression gate: logging must not mask the SSL fallback itself.
+                runCatching { Log.e(TAG, "Error setting up SSL compatibility: ${e.message}") }
             }
         }
 

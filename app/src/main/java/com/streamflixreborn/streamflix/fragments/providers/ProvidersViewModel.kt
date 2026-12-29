@@ -28,6 +28,11 @@ class ProvidersViewModel : ViewModel() {
     }
 
     init {
+        if (com.streamflixreborn.streamflix.providers.TvProviderProfile.current() ==
+            com.streamflixreborn.streamflix.providers.TvEngineGroupPolicy.Mode.CINESEARCH) {
+            com.streamflixreborn.streamflix.providers.TvProviderProfile.prepareCatalogueLanguage(
+                com.streamflixreborn.streamflix.StreamFlixApp.instance)
+        }
         getProviders(UserPreferences.providerLanguage)
     }
 
@@ -37,11 +42,12 @@ class ProvidersViewModel : ViewModel() {
         try {
             fun render(remoteEntries: List<ProviderEndpointRegistry.RemoteEntry>): State.SuccessLoading {
                 val cineMode = com.streamflixreborn.streamflix.providers.TvProviderProfile.current() == com.streamflixreborn.streamflix.providers.TvEngineGroupPolicy.Mode.CINESEARCH
-                val selectedLanguage = if (cineMode && language != "favorites") "it" else language
+                val selectedLanguage = language
                 val isFavoritesFilter = selectedLanguage == "favorites"
                 val favorites = UserPreferences.favoriteProviders
 
-                val providers = Provider.providers.keys.filter { it !== AdaptiveCinemaProvider || AdaptiveCinemaProvider.manualReady() }
+                val providerKeys = if (cineMode) Provider.registryProviders.keys else Provider.providers.keys
+                val providers = providerKeys.filter { it !== AdaptiveCinemaProvider || AdaptiveCinemaProvider.manualReady() }
                     .filter {
                         if (isFavoritesFilter) {
                             favorites.contains(it.name)
@@ -52,7 +58,10 @@ class ProvidersViewModel : ViewModel() {
                     .sortedBy { it.name }
                     .toMutableList()
 
-                if (selectedLanguage == null || isFavoritesFilter) {
+                if (cineMode) {
+                    val tmdbName = "TMDb (${getLanguageDisplayName("it")})"
+                    if (!isFavoritesFilter || favorites.contains(tmdbName)) providers.add(TmdbProvider("it"))
+                } else if (selectedLanguage == null || isFavoritesFilter) {
                     val availableLanguages = Provider.providers.keys.map { it.language }.distinct()
                     availableLanguages.forEach { lang ->
                         if (lang != "pl") {
@@ -79,6 +88,8 @@ class ProvidersViewModel : ViewModel() {
                         provider = it,
                         isFavorite = favorites.contains(name),
                         origin = ModelProvider.Origin.ORIGINAL,
+                        endpointHealthy = !cineMode || !com.streamflixreborn.streamflix.providers.TvEngineGroupPolicy.isVariant(it.name) ||
+                            ProviderEndpointRegistry.hasVerifiedCatalogue(it.name),
                     )
                 }.sortedWith(
                     compareBy<ModelProvider> { it.provider is TmdbProvider }

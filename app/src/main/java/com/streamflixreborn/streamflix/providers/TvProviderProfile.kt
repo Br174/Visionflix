@@ -21,10 +21,19 @@ internal object TvProviderProfile {
     fun remembered(context: Context, mode: TvEngineGroupPolicy.Mode): String? =
         prefs(context).getString("provider_" + mode.name,null)
     fun rememberLanguage(context: Context, mode: TvEngineGroupPolicy.Mode, language: String?) {
-        prefs(context).edit().putString("language_" + mode.name,language ?: "it").apply()
+        prefs(context).edit().putString("language_" + mode.name,language ?: "__all__").apply()
     }
-    fun rememberedLanguage(context: Context, mode: TvEngineGroupPolicy.Mode): String =
-        prefs(context).getString("language_" + mode.name,"it") ?: "it"
+    fun rememberedLanguage(context: Context, mode: TvEngineGroupPolicy.Mode): String? =
+        prefs(context).getString("language_" + mode.name,
+            if (mode == TvEngineGroupPolicy.Mode.CINESEARCH) "__all__" else "it")?.takeUnless { it == "__all__" }
+    /** Migrate an already-selected CineSearch profile once; later user filters are respected. */
+    fun prepareCatalogueLanguage(context: Context) {
+        if (current() == TvEngineGroupPolicy.Mode.CINESEARCH &&
+            !prefs(context).getBoolean("cine_all_languages_migrated", false)) {
+            com.streamflixreborn.streamflix.utils.UserPreferences.providerLanguage = null
+            prefs(context).edit().putBoolean("cine_all_languages_migrated", true).apply()
+        }
+    }
     /** Shared entry point for the TV preference and actual Android regression tests. */
     fun switchProfile(context: Context, target: TvEngineGroupPolicy.Mode): Boolean {
         if (BuildConfig.APP_LAYOUT != "tv") return false
@@ -42,8 +51,9 @@ internal object TvProviderProfile {
         } else Provider.providers.keys.firstOrNull { it.name == saved }
             ?: Provider.providers.keys.firstOrNull { it.name == previous?.name }
             ?: TmdbProvider("it")
-        preferences.providerLanguage = if (target == TvEngineGroupPolicy.Mode.CINESEARCH) "it"
-            else rememberedLanguage(context,target)
+        // Start the CineSearch list with all actual catalogues; the user can still choose Italiano.
+        preferences.providerLanguage = rememberedLanguage(context,target)
+        prepareCatalogueLanguage(context)
         Provider.allProviders.keys.filterIsInstance<EndpointManagedProvider>().forEach {
             runCatching { if (it is StreamingCommunityProvider) it.resetProfileService() else it.onEndpointSelectionChanged() }
         }
