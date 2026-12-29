@@ -37,7 +37,7 @@ internal object TvEngineGroupPolicy {
     fun isVariant(name: String): Boolean = name == "CBUno" || name == "AltadefinizioneALT"
     fun active(mode: Mode, name: String, language: String, live: Boolean): Boolean =
         if (mode == Mode.ORIGINAL) !isVariant(name)
-        else language.equals("it", true) && (live || name in names || name.startsWith("TMDb (it)"))
+        else language.equals("it", true) && (live || name in names || name.startsWith("CineSearch ·") || name.startsWith("TMDb (it)"))
     fun registrySuffix(mode: Mode): String = if (mode == Mode.ORIGINAL) "" else ".cinesearch"
     fun engineForFeed(id: String): String? = feedNames[id]
     private fun https(raw: String): String? {
