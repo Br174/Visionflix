@@ -185,6 +185,15 @@ object WebSourceFallback {
             result.putIfAbsent(provider.name, provider)
         }
 
+        // Il feed remoto aggiorna gli endpoint, ma non è l'autorità dell'elenco provider.
+        // Mantieni sempre tutti i provider nativi registrati; un feed vuoto o un check
+        // temporaneamente fallito non deve farli sparire dall'app.
+        Provider.providers.keys
+            .filter { it !is IptvProvider && it !is TmdbProvider }
+            .filter { targetLanguage == null || it.language == targetLanguage }
+            .filter { it.name != excludeProviderName }
+            .forEach { result.putIfAbsent(it.name, it) }
+
         if (targetLanguage == "it") Provider.providers.keys.filterIsInstance<EndpointManagedProvider>()
             .filter { it.language == "it" && it !== AdaptiveCinemaProvider && it.name != excludeProviderName }
             .forEach { result.putIfAbsent(it.name,it) }
