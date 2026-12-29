@@ -1233,7 +1233,7 @@ object AnimeUnityProvider : EndpointManagedProvider {
     }
 
     override suspend fun getVideo(server: Video.Server): Video {
-        return VixcloudExtractor().extract(server.src)
+        return VixcloudExtractor(preferredLanguage = "it", customReferer = server.src).extract(server.src)
     }
 
     override suspend fun getServers(id: String, videoType: Video.Type): List<Video.Server> {
