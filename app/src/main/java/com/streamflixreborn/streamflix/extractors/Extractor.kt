@@ -124,9 +124,11 @@ abstract class Extractor {
         suspend fun extract(link: String, server: Video.Server? = null): Video {
             // The alternate profile can reuse the native Vixcloud adapter without changing
             // the registry of the original engine or of mobile.
-            val activeExtractors = if (com.streamflixreborn.streamflix.providers.TvProviderProfile.current() ==
-                com.streamflixreborn.streamflix.providers.TvEngineGroupPolicy.Mode.CINESEARCH)
-                extractors + VixcloudExtractor() else extractors
+            val cineMode = com.streamflixreborn.streamflix.providers.TvProviderProfile.current() ==
+                com.streamflixreborn.streamflix.providers.TvEngineGroupPolicy.Mode.CINESEARCH
+            if (cineMode && CineOpenMediaPolicy.engine(link) != null)
+                return CineOpenMediaExtractor.extract(link)
+            val activeExtractors = if (cineMode) extractors + VixcloudExtractor() else extractors
             var finalLink = link
             
             // 1. RISOLUZIONE BRIDGE UNIVERSALE (StreamHG/Sync/Cuevana)

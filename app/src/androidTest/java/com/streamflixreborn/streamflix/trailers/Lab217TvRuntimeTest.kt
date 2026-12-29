@@ -176,4 +176,55 @@ class Lab217TvRuntimeTest {
             }
         }
     }
+    @Test fun tvEngineProfileSwitchPreservesOriginalEndpointAndItalianCatalogue() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val context = instrumentation.targetContext
+        val profile = com.streamflixreborn.streamflix.providers.TvProviderProfile
+        val original = com.streamflixreborn.streamflix.providers.TvEngineGroupPolicy.Mode.ORIGINAL
+        val cine = com.streamflixreborn.streamflix.providers.TvEngineGroupPolicy.Mode.CINESEARCH
+        val registry = com.streamflixreborn.streamflix.providers.ProviderEndpointRegistry
+        val provider = com.streamflixreborn.streamflix.providers.Provider
+        val prefs = com.streamflixreborn.streamflix.utils.UserPreferences
+        val priorMode = profile.current()
+        val priorProvider = prefs.currentProvider
+        val priorLanguage = prefs.providerLanguage
+        instrumentation.runOnMainSync {
+            val originalName = "CB01"
+            val originalAddress = "https://original.example.org"
+            val alternativeAddress = "https://alternate.example.org"
+            try {
+                assertTrue(profile.switchProfile(context, original))
+                prefs.currentProvider = com.streamflixreborn.streamflix.providers.TmdbProvider("it")
+                registry.selectRemote(originalName, originalAddress)
+                assertEquals(originalAddress, registry.selectedOverride(originalName))
+                assertFalse(provider.providers.keys.any { it.name == "CBUno" })
+                assertTrue(profile.switchProfile(context, cine))
+                assertEquals(cine, profile.current())
+                assertNotEquals(originalAddress, registry.selectedOverride(originalName))
+                registry.selectRemote(originalName, alternativeAddress)
+                assertEquals(alternativeAddress, registry.selectedOverride(originalName))
+                assertTrue(provider.registryProviders.keys.all { it.language.equals("it", true) })
+                assertTrue(provider.registryProviders.keys.any { it.name == "CBUno" })
+                assertTrue(provider.registryProviders.keys.any { it.name == "AltadefinizioneALT" })
+                assertTrue(prefs.currentProvider is com.streamflixreborn.streamflix.providers.TmdbProvider)
+                assertTrue(com.streamflixreborn.streamflix.utils.SourcePreferences.get(context,
+                    com.streamflixreborn.streamflix.utils.SourcePreferences.SourceType.WEB).isEmpty())
+                assertTrue(profile.switchProfile(context, original))
+                assertEquals(original, profile.current())
+                assertEquals(originalAddress, registry.selectedOverride(originalName))
+                assertFalse(provider.providers.keys.any { it.name == "CBUno" })
+                assertTrue(profile.switchProfile(context, cine))
+                assertEquals(alternativeAddress, registry.selectedOverride(originalName))
+            } finally {
+                profile.select(context, cine)
+                registry.selectOriginal(originalName)
+                profile.select(context, original)
+                registry.selectOriginal(originalName)
+                profile.select(context, priorMode)
+                prefs.currentProvider = priorProvider
+                prefs.providerLanguage = priorLanguage
+            }
+        }
+    }
+
 }

@@ -5,7 +5,7 @@ import argparse
 import json
 import xml.etree.ElementTree as ET
 
-BASE = {'nativePlayerRendersSyntheticVideoWithoutNetwork','repeatedNativePlayerCreationAndReleaseOnAndroid','newPipeEncodingActuallyWorksOnOldAndroid','repeatedPreviewStopRestoresLayout','movieAudioGuardRestoresVolumeOnLocalSourceTransition'}
+BASE = {'nativePlayerRendersSyntheticVideoWithoutNetwork','repeatedNativePlayerCreationAndReleaseOnAndroid','newPipeEncodingActuallyWorksOnOldAndroid','repeatedPreviewStopRestoresLayout','movieAudioGuardRestoresVolumeOnLocalSourceTransition','tvEngineProfileSwitchPreservesOriginalEndpointAndItalianCatalogue'}
 LOCAL = {'localNativePosterExpandsThreeCardsAndRestores','localNativeHomeRowExpandsThreeCardsAndRestores','localNativeFeaturedRendersAndRestores','localNativeUnavailableSourceRestoresPosterWithoutFallback'}
 LIVE = {'liveNativePosterExpandsThreeCardsAndRestoresOnFocusChange','liveNativeFeaturedRendersAndRestoresOnFocusChange'}
 TRIAL_BRANCH = 'lab/vision-evolution-lab218-tv-native-preview-20261223'

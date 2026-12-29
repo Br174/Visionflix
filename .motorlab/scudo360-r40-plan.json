@@ -67,6 +67,14 @@
         "visionflix.search.filters",
         "visionflix.playback.recovery"
       ]
+    },
+    {
+      "id": "lab220-cinesearch-public-media-and-switch",
+      "contractIds": [
+        "visionflix.lab220.cinesearch.explicit.media",
+        "visionflix.lab220.tv.reversible.engine.groups",
+        "visionflix.playback.recovery"
+      ]
     }
   ],
   "baselineCommit": "6c3c9b57b2ea4e2b8bdb0f09af6ad9290fb85247",

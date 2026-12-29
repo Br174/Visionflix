@@ -25,4 +25,29 @@ internal object TvProviderProfile {
     }
     fun rememberedLanguage(context: Context, mode: TvEngineGroupPolicy.Mode): String =
         prefs(context).getString("language_" + mode.name,"it") ?: "it"
+    /** Shared entry point for the TV preference and actual Android regression tests. */
+    fun switchProfile(context: Context, target: TvEngineGroupPolicy.Mode): Boolean {
+        if (BuildConfig.APP_LAYOUT != "tv") return false
+        val oldMode = current()
+        if (oldMode == target) return true
+        val preferences = com.streamflixreborn.streamflix.utils.UserPreferences
+        val previous = preferences.currentProvider
+        remember(context,oldMode,previous?.name)
+        rememberLanguage(context,oldMode,preferences.providerLanguage)
+        if (!select(context,target)) return false
+        val saved = remembered(context,target)
+        val restored = if (saved?.startsWith("TMDb (") == true && saved.endsWith(")")) {
+            val language = saved.substringAfter("TMDb (").substringBefore(")")
+            TmdbProvider(if (target == TvEngineGroupPolicy.Mode.CINESEARCH) "it" else language)
+        } else Provider.providers.keys.firstOrNull { it.name == saved }
+            ?: Provider.providers.keys.firstOrNull { it.name == previous?.name }
+            ?: TmdbProvider("it")
+        preferences.providerLanguage = if (target == TvEngineGroupPolicy.Mode.CINESEARCH) "it"
+            else rememberedLanguage(context,target)
+        Provider.allProviders.keys.filterIsInstance<EndpointManagedProvider>().forEach {
+            runCatching { if (it is StreamingCommunityProvider) it.resetProfileService() else it.onEndpointSelectionChanged() }
+        }
+        preferences.currentProvider = restored
+        return true
+    }
 }

@@ -260,28 +260,10 @@ class SettingsTvFragment : LeanbackPreferenceFragmentCompat() {
                 val oldMode = com.streamflixreborn.streamflix.providers.TvProviderProfile.current()
                 val target = com.streamflixreborn.streamflix.providers.TvEngineGroupPolicy.mode(true, newValue.toString())
                 if (oldMode == target) return@setOnPreferenceChangeListener true
-                val previous = UserPreferences.currentProvider
-                com.streamflixreborn.streamflix.providers.TvProviderProfile.remember(context,oldMode,previous?.name)
-                com.streamflixreborn.streamflix.providers.TvProviderProfile.rememberLanguage(context,oldMode,UserPreferences.providerLanguage)
-                if (!com.streamflixreborn.streamflix.providers.TvProviderProfile.select(context,target)) {
+                if (!com.streamflixreborn.streamflix.providers.TvProviderProfile.switchProfile(context,target)) {
                     Toast.makeText(context,"Impossibile salvare il motore",Toast.LENGTH_SHORT).show()
                     return@setOnPreferenceChangeListener false
                 }
-                val remembered = com.streamflixreborn.streamflix.providers.TvProviderProfile.remembered(context,target)
-                val restored = if (remembered?.startsWith("TMDb (") == true && remembered.endsWith(")")) {
-                    val lang = remembered.substringAfter("TMDb (").substringBefore(")")
-                    TmdbProvider(if (target.name == "CINESEARCH") "it" else lang)
-                } else Provider.providers.keys.firstOrNull { it.name == remembered }
-                    ?: Provider.providers.keys.firstOrNull { it.name == previous?.name }
-                    ?: TmdbProvider("it")
-                UserPreferences.providerLanguage = if(target.name == "CINESEARCH") "it"
-                    else com.streamflixreborn.streamflix.providers.TvProviderProfile.rememberedLanguage(context,target)
-                Provider.allProviders.keys.filterIsInstance<com.streamflixreborn.streamflix.providers.EndpointManagedProvider>()
-                     .forEach { runCatching {
-                        if (it is StreamingCommunityProvider) it.resetProfileService()
-                        else it.onEndpointSelectionChanged()
-                    } }
-                UserPreferences.currentProvider = restored
                 summary = if (target.name == "CINESEARCH") "CineSearch compatibile" else "Vision originale"
                 view?.post { activity?.recreate() }
                 true
