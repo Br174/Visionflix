@@ -167,7 +167,7 @@ object NetworkClient {
                 
                 builder.sslSocketFactory(sslContext.socketFactory, combinedTrustManager)
             } catch (e: Exception) {
-                Log.e(TAG, "Error setting up SSL compatibility: ${e.message}")
+                runCatching { Log.e(TAG, "Error setting up SSL compatibility: ${e.message}") }
             }
         }
 
