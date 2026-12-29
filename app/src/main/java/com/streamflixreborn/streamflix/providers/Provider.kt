@@ -148,10 +148,9 @@ interface Provider {
             return allProviders.filterKeys { TvEngineGroupPolicy.active(mode,it.name,it.language,it is IptvProvider) }
         }
 
-        // New variants are not searchable or selectable until their actual catalogue is verified.
-        val providers: Map<Provider, ProviderSupport> get() = registryProviders.filterKeys {
-            !TvEngineGroupPolicy.isVariant(it.name) || ProviderEndpointRegistry.hasVerifiedCatalogue(it.name)
-        }
+        // Le varianti CineSearch già registrate devono restare visibili.
+        // La verifica del catalogo aggiorna l'endpoint, ma non può rimuovere il provider.
+        val providers: Map<Provider, ProviderSupport> get() = registryProviders
 
         // Helper functions to check support
         fun supportsMovies(provider: Provider): Boolean {
