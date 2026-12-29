@@ -1,7 +1,7 @@
 package com.streamflixreborn.streamflix.providers
 
 import java.net.URI
-import org.json.JSONObject
+import com.google.gson.JsonParser
 
 /** Exact profiles: independent provider catalogue, persisted endpoint namespace, and public feed. */
 internal object TvEngineGroupPolicy {
@@ -38,13 +38,17 @@ internal object TvEngineGroupPolicy {
         }?.let { value.trimEnd('/') }
     }
     fun parseFeed(json: String): List<Endpoint> {
-        val root = JSONObject(json).getJSONObject("providers")
+        val root = JsonParser.parseString(json).asJsonObject.getAsJsonObject("providers")
+            ?: throw IllegalArgumentException("Invalid provider registry")
         return feedNames.mapNotNull { (id, engine) ->
-            val item = root.optJSONObject(id) ?: return@mapNotNull null
-            val endpoint = https(item.optString("baseUrl")) ?: return@mapNotNull null
+            val item = root.get(id)?.takeIf { it.isJsonObject }?.asJsonObject ?: return@mapNotNull null
+            fun field(key: String) = item.get(key)?.takeIf {
+                it.isJsonPrimitive && it.asJsonPrimitive.isString
+            }?.asString.orEmpty()
+            val endpoint = https(field("baseUrl")) ?: return@mapNotNull null
             val uri = URI(endpoint)
             if (!uri.path.isNullOrEmpty() || uri.query != null || uri.fragment != null) return@mapNotNull null
-            Endpoint(engine, endpoint, https(item.optString("logoUrl")))
+            Endpoint(engine, endpoint, https(field("logoUrl")))
         }.distinctBy { it.engine }
     }
 }

@@ -36,4 +36,7 @@ class TvEngineGroupPolicyTest {
         assertTrue(TvEngineGroupPolicy.isVariant("AltadefinizioneALT"))
         assertFalse(TvEngineGroupPolicy.isVariant("Altadefinizione01"))
     }
+    @Test fun feedRejectsMalformedAndNonStringEntries() {
+        assertTrue(TvEngineGroupPolicy.parseFeed("""{"providers":{"CB01":{"baseUrl":123},"CBUno":true,"AnimeWorld":{"baseUrl":"https://valid.example.org/a"}}}""").isEmpty())
+    }
 }
