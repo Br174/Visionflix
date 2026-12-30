@@ -57,12 +57,10 @@ class StreamingCommunityProvider(private val _language: String? = null) : Endpoi
     private val BLOCKED_DOMAINS = setOf("streamingcommunityz.green", "streamingunity.club", "streamingunity.bike", "streamingcommunityz.buzz")
     override val builtInBaseUrl: String = "https://streamingunity.cc"
 
-    // Match Streamflix: start from the known working upstream domain.
-    // Only an explicit user-selected endpoint may override it.
+    // Use the verified automatic endpoint after refresh; a newly entered manual
+    // endpoint is active only until the next verified automatic update.
     override val baseUrl: String
-        get() = ProviderEndpointRegistry.manualEndpoint(name)
-            ?.takeIf { it.isNotBlank() }
-            ?: builtInBaseUrl
+        get() = ProviderEndpointRegistry.effectiveBaseUrl(name, builtInBaseUrl)
     private var _domain: String? = null
     private var domain: String
         get() {
