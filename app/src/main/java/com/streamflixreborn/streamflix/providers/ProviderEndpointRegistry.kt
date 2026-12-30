@@ -112,7 +112,7 @@ object ProviderEndpointRegistry {
     fun effectiveBaseUrl(providerName: String, builtInBaseUrl: String): String =
         runCatching {
             val p = prefs()
-            trial.get()?.takeIf { it.first == providerName }?.second
+            val candidate = trial.get()?.takeIf { it.first == providerName }?.second
                 ?: activeManualEndpoint(providerName)?.takeIf { it.isNotBlank() }
                 ?: p.getString(key("tvfeed", providerName), null)
                     ?.takeIf { tvFeedPriority(providerName) && activeManualEndpoint(providerName)==null && it.isNotBlank() }
@@ -123,6 +123,12 @@ object ProviderEndpointRegistry {
                 ?: Lab204Guarda.migrate(providerName, p.getString(key("lastgood", providerName), null))
                     ?.takeIf { it.isNotBlank() }
                 ?: builtInBaseUrl
+            val manual = activeManualEndpoint(providerName)
+            if (manual.isNullOrBlank() && providerName.startsWith("StreamingCommunity", ignoreCase = true) &&
+                hostOf(candidate) in setOf("streamingunity.day", "streamingunity.dog", "streamingunity.club", "streamingunity.bike")) {
+                // These automatic mirrors pass a homepage probe but return 403 from Vixcloud.
+                builtInBaseUrl
+            } else candidate
         }.getOrDefault(builtInBaseUrl).trimEnd('/')
 
     /** The latest manual URL, retained as the head of a three-entry history. */
