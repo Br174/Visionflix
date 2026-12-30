@@ -355,13 +355,11 @@ object ProviderEndpointRegistry {
                             val feedKey = key("tvfeed", name)
                             val previous = p.getString(feedKey, null)
                             val next = Lab205TvEndpointPriority.next(previous, hasFeedEntry, fromFeed)
-                            if (next != previous) {
-                                val edits = p.edit()
-                                if (next == null) edits.remove(feedKey) else edits.putString(feedKey, next)
-                                if (fromFeed.isNotEmpty()) edits.remove(key("manual_active", name))
-                                edits.apply()
-                            }
-                            // Preserve selected, manual and prior automatic entries as fallbacks.
+                            val edits = p.edit()
+                            if (next == null) edits.remove(feedKey) else edits.putString(feedKey, next)
+                            if (fromFeed.isNotEmpty()) edits.remove(key("manual_active", name))
+                            edits.apply()
+                            // Preserve the manual URL in history while activating the verified feed.
                             return@async result
                         }
                     }
@@ -370,7 +368,9 @@ object ProviderEndpointRegistry {
                     if (candidate != null) {
                         val p = prefs()
                         p.edit().putString(key("auto", name), candidate)
-                            .putString(key("lastgood", name), candidate).apply()
+                            .putString(key("lastgood", name), candidate)
+                            .remove(key("manual_active", name))
+                            .apply()
                     }
                     result
                 }
