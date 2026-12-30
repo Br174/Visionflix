@@ -39,6 +39,7 @@ object ProviderEndpointRegistry {
     private const val PREFS_SUFFIX = ".provider_endpoint_registry"
     private const val KEY_REMOTE = "remote_entries"
     private const val KEY_REFRESH_AT = "refresh_at_lab200"
+    private const val KEY_MANUAL_HANDOFF_V3 = "manual_handoff_v3_done"
     private const val REFRESH_TTL_MS = 10 * 60 * 1000L
 
     private val client = OkHttpClient.Builder()
@@ -77,6 +78,28 @@ object ProviderEndpointRegistry {
     }
 
     private val refreshMutex = Mutex()
+
+    /**
+     * One-time migration: the manual URL remains in history, but the currently
+     * active manual override is handed back to the automatic verified endpoint.
+     * The preference namespace is already scoped by ORIGINAL/CINESEARCH mode.
+     */
+    private fun handoffManualEndpointsToAutomatic(providers: Collection<Provider>) {
+        runCatching {
+            val p = prefs()
+            if (p.getBoolean(KEY_MANUAL_HANDOFF_V3, false)) return
+            val edit = p.edit()
+            providers.forEach { provider ->
+                val manual = manualEndpoint(provider.name)?.trimEnd('/')
+                val selected = selectedOverride(provider.name)?.trimEnd('/')
+                edit.remove(key("manual_active", provider.name))
+                if (!manual.isNullOrBlank() && selected == manual) {
+                    edit.remove(key("selected", provider.name))
+                }
+            }
+            edit.putBoolean(KEY_MANUAL_HANDOFF_V3, true).apply()
+        }
+    }
 
     private fun prefs() = StreamFlixApp.instance.getSharedPreferences(
         BuildConfig.APPLICATION_ID + PREFS_SUFFIX + TvEngineGroupPolicy.registrySuffix(mode()),
@@ -247,6 +270,7 @@ object ProviderEndpointRegistry {
         providers: Collection<Provider>, force: Boolean, verified: MutableMap<String, String>,
     ): List<RemoteEntry> = refreshMutex.withLock {
         withContext(Dispatchers.IO + profileScope.asContextElement(TvProviderProfile.current())) {
+        handoffManualEndpointsToAutomatic(providers)
         val now = System.currentTimeMillis()
         if(providers.singleOrNull() === ToonItaliaProvider) {
             val root=try { ToonItaliaProvider.verifiedRoot() }
