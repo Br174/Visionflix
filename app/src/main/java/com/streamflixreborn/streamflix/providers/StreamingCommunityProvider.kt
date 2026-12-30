@@ -4,6 +4,8 @@ import android.util.Log
 import com.google.gson.annotations.SerializedName
 import com.tanasi.retrofit_jsoup.converter.JsoupConverterFactory
 import com.streamflixreborn.streamflix.adapters.AppAdapter
+import com.streamflixreborn.streamflix.BuildConfig
+import com.streamflixreborn.streamflix.extractors.VixSrcExtractor
 import com.streamflixreborn.streamflix.extractors.VixcloudExtractor
 import com.streamflixreborn.streamflix.models.Category
 import com.streamflixreborn.streamflix.models.Episode
@@ -42,6 +44,8 @@ import org.jsoup.Jsoup
 class StreamingCommunityProvider(private val _language: String? = null) : EndpointManagedProvider {
 
     private val mutex = Mutex()
+    private val readers = StreamingCommunityReaders()
+    private val italianTv get() = BuildConfig.APP_LAYOUT == "tv" && language == "it"
     private val totalCounts = mutableMapOf<String, Int>()
 
     override val language: String
@@ -105,6 +109,7 @@ class StreamingCommunityProvider(private val _language: String? = null) : Endpoi
     private var _serviceDomain: String? = null
 
     private fun invalidateService() {
+        readers.clear()
         _service = null
         _serviceLanguage = null
         _serviceDomain = null
@@ -434,6 +439,7 @@ class StreamingCommunityProvider(private val _language: String? = null) : Endpoi
             }
         }
         val title = res.props!!.title
+        if (italianTv) readers.remember(domain, title.id, title.tmdbId)
         val tmdbMovieDeferred = async { title.tmdbId?.let { TmdbUtils.getMovieById(it, language = language) } }
         val tmdbMovie = tmdbMovieDeferred.await()
 
@@ -480,6 +486,7 @@ class StreamingCommunityProvider(private val _language: String? = null) : Endpoi
             }
         }
         val title = res.props!!.title
+        if (italianTv) readers.remember(domain, title.id, title.tmdbId)
         val tmdbShowDeferred = async { title.tmdbId?.let { TmdbUtils.getTvShowById(it, language = language) } }
         val tmdbShow = tmdbShowDeferred.await()
 
@@ -564,42 +571,27 @@ class StreamingCommunityProvider(private val _language: String? = null) : Endpoi
     }
 
     override suspend fun getServers(id: String, videoType: Video.Type): List<Video.Server> {
-        Log.i("StreamFlixES", "[PROV] -> StreamingCommunity: getServers for $id")
-        val base = "https://$domain/"
-        
-        val isEpisode = videoType is Video.Type.Episode || id.contains("?episode_id=")
-        val iframeUrl = if (isEpisode) {
-            base + "$LANG/iframe/" + id.substringBefore("?") + "?episode_id=" + id.substringAfter("episode_id=").substringBefore("&") + "&next_episode=1" + "&language=$LANG"
-        } else {
-            base + "$LANG/iframe/" + id.substringBefore("-") + "?language=$LANG"
-        }
-        
-        Log.d(TAG, "Fetching iframe from: $iframeUrl")
+        val host = domain
+        val base = "https://$host/"
+        val iframeUrl = StreamingCommunityReaders.iframe(host, LANG, id)
         val document = StreamingCommunityService.fetchDocumentWithRedirectsAndSslFallback(iframeUrl, base, language)
-        val src = document.selectFirst("iframe")?.attr("src") ?: ""
+        val cloud = document.selectFirst("iframe")?.attr("src")?.trim()?.takeIf { it.isNotEmpty() }
+            ?.let { Video.Server(id = id, name = "Vixcloud", src = it) }
+        if (!italianTv) return listOfNotNull(cloud)
 
-        if (src.isEmpty()) {
-            Log.e(TAG, "No iframe found in /iframe/ endpoint")
-            return listOf()
-        }
-
-        Log.i("StreamFlixES", "[PROV] -> Found Vixcloud src: $src")
-        return listOf(Video.Server(id = id, name = "Vixcloud", src = src))
+        return readers.servers(host, id, videoType, cloud, lookup = { titleId ->
+            val currentVersion = ensureVersion()
+            val details = getService().getDetails(titleId, version = currentVersion, language = LANG)
+            details.props?.title?.takeIf { it.id == titleId }?.tmdbId
+        }, makeServer = { VixSrcExtractor().server(it) })
     }
 
     override suspend fun getVideo(server: Video.Server): Video {
-        Log.i("StreamFlixES", "[SERVER] -> StreamingCommunity: Using ${server.name} (Src: ${server.src})")
-        
-        val base = "https://$domain/"
-        val isEpisode = server.id.contains("?episode_id=")
-        val iframeUrl = if (isEpisode) {
-            base + "$LANG/iframe/" + server.id.substringBefore("?") + "?episode_id=" + server.id.substringAfter("episode_id=").substringBefore("&") + "&next_episode=1" + "&language=$LANG"
-        } else {
-            base + "$LANG/iframe/" + server.id.substringBefore("-") + "?language=$LANG"
-        }
+        if (italianTv && server.name == "VixSrc") return VixSrcExtractor().extract(server.src)
 
-        Log.i(TAG, "Vixcloud request: iframe=$iframeUrl")
-        Log.i(TAG, "Vixcloud request: src=${server.src}; referer=$iframeUrl")
+        val host = domain
+        val base = "https://$host/"
+        val iframeUrl = StreamingCommunityReaders.iframe(host, LANG, server.id)
         return try {
             VixcloudExtractor(language, customReferer = iframeUrl).extract(server.src)
         } catch (e: Exception) {

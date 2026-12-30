@@ -57,6 +57,9 @@ class PlayerViewModel(
             com.streamflixreborn.streamflix.fragments.search.StrictItalianSearchPolicy.italianCatalogue(it.language)
     } == true
     private val address = (origin as? EndpointManagedProvider)?.baseUrl
+    internal val communityTv = com.streamflixreborn.streamflix.BuildConfig.APP_LAYOUT == "tv" &&
+        origin is com.streamflixreborn.streamflix.providers.StreamingCommunityProvider &&
+        origin.language == "it"
     private val audioEvidenceMirror = origin?.name?.let { ProviderEndpointRegistry.selectedOverride(it) }.orEmpty()
     val originLabel = Lab202Scope.label(origin?.name ?: "Provider",address)
     var externalOnly = false
@@ -198,9 +201,7 @@ class PlayerViewModel(
         var servers = try {
             val native: suspend () -> List<Video.Server> = {
                 ProviderEndpointRegistry.forAudioCheck(provider,address) {
-                    // Streaming Community follows Streamflix's direct native path.
-                    // Endpoint refresh/diagnostic wrappers must not alter the iframe
-                    // and Vixcloud request context during playback.
+                    // Keep the address of this playback session for both lookups.
                     if (provider is EndpointManagedProvider &&
                         !provider.name.startsWith("StreamingCommunity", ignoreCase = true)) {
                         try {
@@ -288,8 +289,7 @@ class PlayerViewModel(
                 val type = lastVideoType ?: throw Exception("Contenuto non disponibile per il fallback")
                 WebSourceFallback.resolveFallbackVideo(server, type, matches)
             } else {
-                if (provider.name.startsWith("StreamingCommunity", ignoreCase = true)) {
-                    // Exact Streamflix behavior: no Vision endpoint/audio wrapper.
+                if (!communityTv && provider.name.startsWith("StreamingCommunity", ignoreCase = true)) {
                     provider.getVideo(server)
                 } else {
                     ProviderEndpointRegistry.forAudioCheck(provider,address) { provider.getVideo(server) }
@@ -321,7 +321,12 @@ class PlayerViewModel(
         } catch (e: Exception) {
             Log.e("PlayerViewModel", "Errore estrazione video: ", e)
             kotlinx.coroutines.currentCoroutineContext().ensureActive()
-            val host = runCatching { java.net.URI(server.src).host }.getOrNull() ?: "Lettore"
+            val host = if (communityTv && !externalOnly) {
+                val http = generateSequence<Throwable>(e) { it.cause }.take(6)
+                    .filterIsInstance<retrofit2.HttpException>().firstOrNull()
+                val responseHost = http?.response()?.raw()?.request?.url?.host
+                listOfNotNull(server.name, responseHost).joinToString(" · ")
+            } else runCatching { java.net.URI(server.src).host }.getOrNull() ?: "Lettore"
             if(canAsk) com.streamflixreborn.streamflix.providers.Lab210Page.offer(server.src,externalOnly,e)?.let { webPlayerUrl=it }
             outcomes.add(host + " · " + com.streamflixreborn.streamflix.providers.Lab203Player.diagnostic(e))
             _state.emit(State.FailedLoadingVideo(e, server))

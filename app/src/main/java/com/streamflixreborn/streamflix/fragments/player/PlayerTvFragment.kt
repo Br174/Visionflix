@@ -503,6 +503,9 @@ class PlayerTvFragment : Fragment() {
                                 Toast.LENGTH_SHORT,
                             ).show()
                         }
+                        if (viewModel.communityTv && !viewModel.externalOnly && state.server.name == "VixSrc") {
+                            Toast.makeText(requireContext(), "StreamingCommunity · VixSrc", Toast.LENGTH_SHORT).show()
+                        }
                             PlayerSettingsView.Settings.ExtraBuffering.init(state.video.extraBuffering)
                             PlayerSettingsView.Settings.SoftwareDecoder.init(false)
                             displayVideo(state.video, state.server)
@@ -519,7 +522,13 @@ class PlayerTvFragment : Fragment() {
                                     ?: if(triedServers.size==1) "Riproduzione fallita dopo un tentativo." else "Riproduzione fallita dopo ${triedServers.size} tentativi."
                                 // Do not jump to other providers automatically. The failure
                                 // dialog exposes the explicit external-search action.
-                                sourceFailure(reason + "\nUltimo lettore · " + state.server.name.take(50))
+                                val detail = if (viewModel.communityTv && !viewModel.externalOnly) {
+                                    val version = com.streamflixreborn.streamflix.BuildConfig.VERSION_NAME
+                                    val hint = if (servers.size == 1 && state.server.name == "Vixcloud")
+                                        "\nVixSrc non disponibile per questo titolo." else ""
+                                    "\nTV $version · Ultimo lettore · ${state.server.name}$hint"
+                                } else "\nUltimo lettore · " + state.server.name.take(50)
+                                sourceFailure(reason + detail)
                             }
                         }
                     }
