@@ -549,7 +549,10 @@ object ProviderEndpointRegistry {
         providers.map { provider ->
             async(Dispatchers.IO) {
                 gate.withPermit {
-                    withTimeoutOrNull(15_000) { refreshOne(provider, refreshRegistry = false) }
+                    withTimeoutOrNull(45_000) {
+                            // Automatic health requires catalogue + server + playable URL evidence.
+                            refreshOne(provider, refreshRegistry = false, verifyServer = true)
+                        }
                         ?: RefreshResult(provider.name, false, "Timeout di verifica (15s)")
                 }
             }
