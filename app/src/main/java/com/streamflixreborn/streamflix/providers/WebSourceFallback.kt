@@ -194,8 +194,9 @@ object WebSourceFallback {
             result.putIfAbsent(provider.name, provider)
         }
 
-        if (targetLanguage == "it") Provider.providers.keys.filterIsInstance<EndpointManagedProvider>()
-            .filter { it.language == "it" && it !== AdaptiveCinemaProvider && it.name != excludeProviderName }
+        if (targetLanguage == "it") Provider.providers.keys
+            .filter { it !is IptvProvider && it !is TmdbProvider &&
+                it.language == "it" && it !== AdaptiveCinemaProvider && it.name != excludeProviderName }
             .forEach { result.putIfAbsent(it.name,it) }
         return result.values.toList()
     }
