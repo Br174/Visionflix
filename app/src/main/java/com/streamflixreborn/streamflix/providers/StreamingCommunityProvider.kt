@@ -585,6 +585,8 @@ class StreamingCommunityProvider(private val _language: String? = null) : Endpoi
 
         Log.i("StreamFlixES", "[PROV] -> Found Vixcloud src: $src")
         return listOf(Video.Server(id = id, name = "Vixcloud", src = src))
+    }
+
     override suspend fun getVideo(server: Video.Server): Video {
         Log.i("StreamFlixES", "[SERVER] -> StreamingCommunity: Using ${server.name} (Src: ${server.src})")
         
