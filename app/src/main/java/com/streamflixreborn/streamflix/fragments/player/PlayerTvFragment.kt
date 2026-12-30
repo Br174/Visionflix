@@ -483,12 +483,9 @@ class PlayerTvFragment : Fragment() {
 
                     }
                         is PlayerViewModel.State.FailedLoadingServers -> {
-                            if (viewModel.canAsk) {
-                                lookupStatus("Provider non disponibile\nRicerca su tutti gli altri provider italiani…")
-                                viewModel.searchElsewhere()
-                            } else {
-                                sourceFailure(state.error.message ?: "Nessun lettore disponibile.")
-                            }
+                            // Keep the search on the selected provider. The dialog offers
+                            // an explicit action to search the other Italian providers.
+                            sourceFailure(state.error.message ?: "Nessun lettore disponibile.")
                         }
 
                         is PlayerViewModel.State.LoadingVideo -> {
@@ -517,13 +514,12 @@ class PlayerTvFragment : Fragment() {
                             val nextServer = nextUntried(state.server)
                             if (nextServer != null) {
                                 viewModel.getVideo(nextServer)
-                            } else if (viewModel.canAsk) {
-                                lookupStatus("Lettore non disponibile\nRicerca su tutti gli altri provider italiani…")
-                                viewModel.searchElsewhere()
                             } else {
-                                                        val reason = state.error.message?.takeIf { it.startsWith("Audio ") }
-                                ?: if(triedServers.size==1) "Riproduzione fallita dopo un tentativo." else "Riproduzione fallita dopo ${triedServers.size} tentativi."
-                            sourceFailure(reason + "\nUltimo lettore · " + state.server.name.take(50))
+                                val reason = state.error.message?.takeIf { it.startsWith("Audio ") }
+                                    ?: if(triedServers.size==1) "Riproduzione fallita dopo un tentativo." else "Riproduzione fallita dopo ${triedServers.size} tentativi."
+                                // Do not jump to other providers automatically. The failure
+                                // dialog exposes the explicit external-search action.
+                                sourceFailure(reason + "\nUltimo lettore · " + state.server.name.take(50))
                             }
                         }
                     }
