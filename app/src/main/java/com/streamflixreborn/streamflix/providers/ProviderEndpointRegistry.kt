@@ -102,8 +102,28 @@ object ProviderEndpointRegistry {
                 ?: builtInBaseUrl
         }.getOrDefault(builtInBaseUrl).trimEnd('/')
 
-    /** Historical manual URL. It is retained for the user but is not always active. */
+    /** The latest manual URL, retained as the head of a three-entry history. */
     fun manualEndpoint(providerName: String): String? =
+        runCatching {
+            prefs().getString(key("manual", providerName), null)
+                ?: manualHistory(providerName).firstOrNull()
+        }.getOrNull()
+
+    private fun manualHistory(providerName: String): List<String> {
+        val raw = runCatching { prefs().getString(key("manual_history", providerName), null) }.getOrNull()
+        if (raw.isNullOrBlank()) {
+            return manualEndpointLegacy(providerName)?.let { listOf(it) }.orEmpty()
+        }
+        return runCatching {
+            val array = JSONArray(raw)
+            List(array.length()) { index -> array.optString(index) }
+                .filter { it.isNotBlank() }
+                .distinct()
+                .take(3)
+        }.getOrDefault(emptyList())
+    }
+
+    private fun manualEndpointLegacy(providerName: String): String? =
         runCatching { prefs().getString(key("manual", providerName), null) }.getOrNull()
 
     private fun activeManualEndpoint(providerName: String): String? =
@@ -114,6 +134,7 @@ object ProviderEndpointRegistry {
             prefs().edit()
                 .remove(key("manual", providerName))
                 .remove(key("manual_active", providerName))
+                .remove(key("manual_history", providerName))
                 .apply()
         }
     }
@@ -121,10 +142,15 @@ object ProviderEndpointRegistry {
     fun saveManualEndpoint(providerName: String, rawUrl: String): Boolean {
         val url = normalizeUrl(rawUrl) ?: return false
         return runCatching {
+            val history = (listOf(url) + manualHistory(providerName))
+                .map { it.trimEnd('/') }
+                .distinct()
+                .take(3)
             prefs().edit()
                 .remove(key("selected", providerName))
                 .remove(key("tvfeed", providerName))
                 .putString(key("manual", providerName), url)
+                .putString(key("manual_history", providerName), JSONArray(history).toString())
                 .putString(key("manual_active", providerName), url)
                 .commit()
         }.getOrDefault(false)
@@ -332,6 +358,7 @@ object ProviderEndpointRegistry {
                             if (next != previous) {
                                 val edits = p.edit()
                                 if (next == null) edits.remove(feedKey) else edits.putString(feedKey, next)
+                                if (fromFeed.isNotEmpty()) edits.remove(key("manual_active", name))
                                 edits.apply()
                             }
                             // Preserve selected, manual and prior automatic entries as fallbacks.
@@ -410,8 +437,7 @@ object ProviderEndpointRegistry {
                     val auto = key("auto", provider.name)
                     val good = key("lastgood", provider.name)
                     if(provider === ToonItaliaProvider) {
-                        if(false) return@withPermit null
-                        val found=try { ToonItaliaProvider.verifiedRoot() }
+                            val found=try { ToonItaliaProvider.verifiedRoot() }
                             catch(e:kotlinx.coroutines.CancellationException) { throw e }
                             catch(_:Exception) { null } ?: return@withPermit null
                         return@withPermit provider.name to found
