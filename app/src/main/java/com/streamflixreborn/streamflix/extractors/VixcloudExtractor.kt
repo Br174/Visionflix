@@ -71,41 +71,6 @@ class VixcloudExtractor(
         return jsonString
     }
 
-    private fun balancedObject(script: String, start: Int): String? {
-        if (start < 0 || start >= script.length || script[start] != '{') return null
-        var depth = 0
-        var quote: Char? = null
-        var escaped = false
-        for (index in start until script.length) {
-            val ch = script[index]
-            if (quote != null) {
-                if (escaped) escaped = false
-                else if (ch == '\\') escaped = true
-                else if (ch == quote) quote = null
-            } else {
-                when (ch) {
-                    '"', '\'' -> quote = ch
-                    '{' -> depth++
-                    '}' -> {
-                        depth--
-                        if (depth == 0) return script.substring(start, index + 1)
-                    }
-                }
-            }
-        }
-        return null
-    }
-
-    private fun assignedObject(script: String, assignment: String): String? {
-        val marker = Regex(Regex.escape(assignment) + """\s*=\s*""").find(script) ?: return null
-        return balancedObject(script, script.indexOf('{', marker.range.last + 1))
-    }
-
-    private fun propertyObject(script: String, property: String): String? {
-        val marker = Regex("""\b${Regex.escape(property)}\s*:\s*\{""").find(script) ?: return null
-        return balancedObject(script, script.indexOf('{', marker.range.first))
-    }
-
     override suspend fun extract(link: String): Video {
         Log.d("VixcloudDebug", "Extracting link: $link with preferredLanguage: $preferredLanguage")
         
@@ -121,30 +86,51 @@ class VixcloudExtractor(
             throw e
         }
 
-        val scriptText = source.body().select("script")
-            .joinToString("\n") { it.data().ifBlank { it.html() } }
+        val scriptText = source.body().selectFirst("script")?.data() ?: ""
+        
+        var videoJson = scriptText
+            .substringAfter("window.video = ", "")
+            .substringBefore(";", "")
+            .trim()
+        
+        // Fallback: Prova a cercare window.video senza spazi o con altre varianti
+        if (videoJson.isEmpty()) {
+            videoJson = scriptText
+                .substringAfter("window.video=", "")
+                .substringBefore(";", "")
+                .trim()
+        }
 
-        var videoJson = assignedObject(scriptText, "window.video").orEmpty()
         if (videoJson.isNotEmpty()) {
             videoJson = sanitizeJsonKeysAndQuotes(videoJson)
             videoJson = removeTrailingCommaFromJsonObjectString(videoJson)
+            if (!videoJson.startsWith("{") && videoJson.contains(":")) videoJson = "{$videoJson"
+            if (!videoJson.endsWith("}") && videoJson.contains(":")) videoJson = "$videoJson}"
         } else {
-            throw IllegalStateException("Vixcloud: dati video non trovati")
+            Log.e("VixcloudDebug", "Could not find window.video in script")
         }
 
-        val tokenFallback = Regex("""\btoken\s*:\s*[\"']([^\"']+)[\"']""")
-            .find(scriptText)?.groupValues?.getOrNull(1).orEmpty()
-        val expiresFallback = Regex("""\bexpires\s*:\s*[\"']([^\"']+)[\"']""")
-            .find(scriptText)?.groupValues?.getOrNull(1).orEmpty()
-        // Vixcloud keeps the playlist authorization in
-        // window.masterPlaylist.params. Losing these values produces a 403
-        // even when the iframe itself was found successfully.
-        val masterPlaylistJson = propertyObject(
-            scriptText.substringAfter("window.masterPlaylist", ""),
-            "params"
-        )?.let { rawParams ->
-            removeTrailingCommaFromJsonObjectString(sanitizeJsonKeysAndQuotes(rawParams))
-        } ?: "{}"
+        val paramsObjectContent = scriptText
+            .substringAfter("window.masterPlaylist", "")
+            .substringAfter("params: {", "")
+            .substringBefore("},", "")
+            .trim()
+        
+        // Altro fallback per i parametri
+        val tokenFallback = scriptText.substringAfter("token: \"", "").substringBefore("\"")
+        val expiresFallback = scriptText.substringAfter("expires: \"", "").substringBefore("\"")
+
+        var masterPlaylistJson: String
+        if (paramsObjectContent.isNotEmpty()) {
+            var processedParams = sanitizeJsonKeysAndQuotes(paramsObjectContent)
+            processedParams = processedParams.trim()
+            if (processedParams.endsWith(",")) {
+                processedParams = processedParams.dropLast(1).trim()
+            }
+            masterPlaylistJson = "{${processedParams}}"
+        } else {
+            masterPlaylistJson = "{}"
+        }
 
         val hasBParam = scriptText
             .substringAfter("url:", "")
