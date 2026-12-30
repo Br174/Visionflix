@@ -195,7 +195,7 @@ class PlayerViewModel(
             return@launch
         }
         var primaryError: Throwable? = null
-        val servers = try {
+        var servers = try {
             val native: suspend () -> List<Video.Server> = {
                 ProviderEndpointRegistry.forAudioCheck(provider,address) {
                     try { provider.getServers(id,videoType) } catch (e: kotlinx.coroutines.CancellationException) { throw e }
@@ -224,6 +224,19 @@ class PlayerViewModel(
         } catch (e: kotlinx.coroutines.CancellationException) { throw e }
           catch (e: Exception) { primaryError = e; emptyList() }
         kotlinx.coroutines.currentCoroutineContext().ensureActive()
+        if (servers.isEmpty() && !elsewhere && !aggregate && !searchItalianCatalogues) {
+            // Provider-first policy: only after the native catalogue has failed,
+            // automatically search the other Italian providers.
+            externalOnly = true
+            _state.emit(State.LoadingServers)
+            val fallbackServers = runCatching {
+                WebSourceFallback.fallbackPlaceholders(provider.name, videoType, found)
+            }.getOrDefault(emptyList())
+            if (fallbackServers.isNotEmpty()) {
+                servers = fallbackServers
+            }
+        }
+
         if (servers.isEmpty()) {
             _state.emit(
                 State.FailedLoadingServers(
