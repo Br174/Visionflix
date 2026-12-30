@@ -44,9 +44,13 @@ class PlayerViewModel(
     private var lookupJob: kotlinx.coroutines.Job? = null
     private var matches = java.util.concurrent.ConcurrentHashMap<String,com.streamflixreborn.streamflix.adapters.AppAdapter.Item>()
 
-    private val searchItalianCatalogues = com.streamflixreborn.streamflix.BuildConfig.APP_LAYOUT == "tv" &&
-        (videoType as? Video.Type.Movie)?.searchItalianCatalogues == true
     private val origin = UserPreferences.currentProvider
+
+    // The catalogue-only fallback is allowed only when the origin really is TMDb/DMDB.
+    // A concrete provider must always get the first attempt inside its own catalogue.
+    private val searchItalianCatalogues = com.streamflixreborn.streamflix.BuildConfig.APP_LAYOUT == "tv" &&
+        (videoType as? Video.Type.Movie)?.searchItalianCatalogues == true &&
+        origin is com.streamflixreborn.streamflix.providers.TmdbProvider
     val italianCatalogueOrigin: Boolean get() = searchItalianCatalogues || origin?.let {
         it !is com.streamflixreborn.streamflix.providers.TmdbProvider &&
             com.streamflixreborn.streamflix.fragments.search.StrictItalianSearchPolicy.italianCatalogue(it.language)
