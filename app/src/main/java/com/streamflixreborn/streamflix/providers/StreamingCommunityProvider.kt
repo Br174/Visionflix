@@ -574,42 +574,17 @@ class StreamingCommunityProvider(private val _language: String? = null) : Endpoi
             base + "$LANG/iframe/" + id.substringBefore("-") + "?language=$LANG"
         }
         
-        // Streamflix fix: try /watch/ first, then preserve the legacy /iframe/ fallback.
-        val watchUrl = if (isEpisode) {
-            base + "watch/" + id.substringBefore("?") + "?episode_id=" +
-                id.substringAfter("episode_id=").substringBefore("&")
-        } else {
-            base + "watch/" + id.substringBefore("-")
-        }
-        var activeUrl = watchUrl
-        Log.d(TAG, "Fetching StreamingCommunity watch URL: $watchUrl")
-        var document = StreamingCommunityService.fetchDocumentWithRedirectsAndSslFallback(activeUrl, base, language)
-        var rawSrc = document.selectFirst("iframe")?.let {
-            it.attr("src").ifBlank { it.attr("data-src") }
-        } ?: ""
-
-        if (rawSrc.isBlank()) {
-            activeUrl = iframeUrl
-            Log.d(TAG, "Falling back to legacy iframe URL: $iframeUrl")
-            document = StreamingCommunityService.fetchDocumentWithRedirectsAndSslFallback(activeUrl, base, language)
-            rawSrc = document.selectFirst("iframe")?.let {
-                it.attr("src").ifBlank { it.attr("data-src") }
-            } ?: ""
-        }
-
-        val src = if (rawSrc.isBlank()) "" else runCatching {
-            URI(activeUrl).resolve(rawSrc).toString()
-        }.getOrDefault(rawSrc)
+        Log.d(TAG, "Fetching iframe from: $iframeUrl")
+        val document = StreamingCommunityService.fetchDocumentWithRedirectsAndSslFallback(iframeUrl, base, language)
+        val src = document.selectFirst("iframe")?.attr("src") ?: ""
 
         if (src.isEmpty()) {
-            Log.e(TAG, "No iframe found in /watch/ or /iframe/ endpoint")
+            Log.e(TAG, "No iframe found in /iframe/ endpoint")
             return listOf()
         }
 
         Log.i("StreamFlixES", "[PROV] -> Found Vixcloud src: $src")
         return listOf(Video.Server(id = id, name = "Vixcloud", src = src))
-    }
-
     override suspend fun getVideo(server: Video.Server): Video {
         Log.i("StreamFlixES", "[SERVER] -> StreamingCommunity: Using ${server.name} (Src: ${server.src})")
         
