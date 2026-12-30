@@ -198,11 +198,12 @@ class PlayerViewModel(
         var servers = try {
             val native: suspend () -> List<Video.Server> = {
                 ProviderEndpointRegistry.forAudioCheck(provider,address) {
-                    if (provider is EndpointManagedProvider) {
+                    // Streaming Community follows Streamflix's direct native path.
+                    // Endpoint refresh/diagnostic wrappers must not alter the iframe
+                    // and Vixcloud request context during playback.
+                    if (provider is EndpointManagedProvider &&
+                        !provider.name.startsWith("StreamingCommunity", ignoreCase = true)) {
                         try {
-                            // Refresh the selected provider before its native search.
-                            // The verified automatic endpoint replaces an old active
-                            // manual endpoint while preserving it in the three-item history.
                             ProviderEndpointRegistry.refreshIfNeeded(listOf(provider))
                         } catch (e: kotlinx.coroutines.CancellationException) {
                             throw e
@@ -210,7 +211,15 @@ class PlayerViewModel(
                             Log.w("StreamFlixES", "Provider endpoint refresh failed")
                         }
                     }
-                    try { provider.getServers(id,videoType) } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+                    try {
+                        if (provider.name.startsWith("StreamingCommunity", ignoreCase = true)) {
+                            provider.getServers(id, videoType)
+                        } else {
+                            ProviderEndpointRegistry.forAudioCheck(provider,address) {
+                                provider.getServers(id, videoType)
+                            }
+                        }
+                    } catch (e: kotlinx.coroutines.CancellationException) { throw e }
                     catch (e: Exception) { if (aggregate) emptyList() else throw e }
                 }
             }
@@ -279,7 +288,12 @@ class PlayerViewModel(
                 val type = lastVideoType ?: throw Exception("Contenuto non disponibile per il fallback")
                 WebSourceFallback.resolveFallbackVideo(server, type, matches)
             } else {
-                ProviderEndpointRegistry.forAudioCheck(provider,address) { provider.getVideo(server) }
+                if (provider.name.startsWith("StreamingCommunity", ignoreCase = true)) {
+                    // Exact Streamflix behavior: no Vision endpoint/audio wrapper.
+                    provider.getVideo(server)
+                } else {
+                    ProviderEndpointRegistry.forAudioCheck(provider,address) { provider.getVideo(server) }
+                }
             }
             val video = resolvedVideo.copy(type=com.streamflixreborn.streamflix.providers.Lab209Compatibility.mime(resolvedVideo.source,resolvedVideo.type))
             if (video.source.isBlank()) throw Exception("Il lettore non ha restituito un indirizzo video")
