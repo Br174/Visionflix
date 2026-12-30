@@ -58,6 +58,13 @@ internal object TvEngineGroupPolicy {
             (language.equals("it", true) && (live || name.startsWith("TMDb (it)")))
     fun registrySuffix(mode: Mode): String = if (mode == Mode.ORIGINAL) "" else ".cinesearch"
     fun engineForFeed(id: String): String? = feedNames[id]
+
+    /** Returns provider names sharing the same normalized base address. */
+    fun duplicateEndpointGroups(entries: List<Endpoint>): Map<String, List<String>> =
+        entries
+            .groupBy { it.url.trim().trimEnd('/').lowercase() }
+            .filterValues { it.size > 1 }
+            .mapValues { (_, values) -> values.map { it.engine } }
     private fun https(raw: String): String? {
         val value = raw.trim()
         if (!AdaptiveSourceRules.isPublicHttpUrl(value)) return null
