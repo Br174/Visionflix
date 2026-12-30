@@ -198,6 +198,18 @@ class PlayerViewModel(
         var servers = try {
             val native: suspend () -> List<Video.Server> = {
                 ProviderEndpointRegistry.forAudioCheck(provider,address) {
+                    if (provider is EndpointManagedProvider) {
+                        try {
+                            // Refresh the selected provider before its native search.
+                            // The verified automatic endpoint replaces an old active
+                            // manual endpoint while preserving it in the three-item history.
+                            ProviderEndpointRegistry.refreshIfNeeded(listOf(provider))
+                        } catch (e: kotlinx.coroutines.CancellationException) {
+                            throw e
+                        } catch (_: Exception) {
+                            Log.w("StreamFlixES", "Provider endpoint refresh failed")
+                        }
+                    }
                     try { provider.getServers(id,videoType) } catch (e: kotlinx.coroutines.CancellationException) { throw e }
                     catch (e: Exception) { if (aggregate) emptyList() else throw e }
                 }
