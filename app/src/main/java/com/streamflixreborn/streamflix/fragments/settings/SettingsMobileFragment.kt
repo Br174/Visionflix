@@ -63,6 +63,12 @@ class SettingsMobileFragment : PreferenceFragmentCompat() {
         val title: String?,
     )
 
+    private fun communityMobile() = (UserPreferences.currentProvider as? StreamingCommunityProvider)
+        ?.takeIf { it.language == "it" && BuildConfig.APP_LAYOUT == "mobile" }
+
+    private fun communityDisplay() = communityMobile()?.baseUrl?.removePrefix("https://")
+        ?: UserPreferences.streamingcommunityDomain
+
     private val DEFAULT_DOMAIN_VALUE = "streamingunity.cc"
     private val DEFAULT_SERIENSTREAM_DOMAIN_VALUE = "serienstream.to"
     private val DEFAULT_MOFLIX_DOMAIN_VALUE = "moflix-stream.xyz"
@@ -254,9 +260,9 @@ class SettingsMobileFragment : PreferenceFragmentCompat() {
         }
 
         findPreference<EditTextPreference>("provider_streamingcommunity_domain")?.apply {
-            val currentValue = UserPreferences.streamingcommunityDomain
+            val currentValue = communityDisplay()
             summary = currentValue
-            if (currentValue == DEFAULT_DOMAIN_VALUE || currentValue == PREFS_ERROR_VALUE) {
+            if ((communityMobile() == null && currentValue == DEFAULT_DOMAIN_VALUE) || currentValue == PREFS_ERROR_VALUE) {
                 text = null
             } else {
                 text = currentValue
@@ -265,6 +271,20 @@ class SettingsMobileFragment : PreferenceFragmentCompat() {
                 val typed = (newValue as String).trim()
                 val BLOCKED = listOf("streamingcommunityz.green", "streamingunity.club", "streamingunity.bike", "streamingcommunityz.buzz")
                 val effectiveDomain = if (BLOCKED.any { typed.contains(it) }) DEFAULT_DOMAIN_VALUE else typed
+                val engine = communityMobile()
+                if (engine != null) {
+                    val url = com.streamflixreborn.streamflix.providers.Lab209Compatibility.manual(typed)
+                    val host = url?.let { java.net.URI(it).host }
+                    if (url == null || host == null || url != "https://$host" || effectiveDomain != typed ||
+                        !com.streamflixreborn.streamflix.providers.ProviderEndpointRegistry.saveManualEndpoint(engine.name, url)) {
+                        Toast.makeText(requireContext(), "Dominio non applicato. Inserisci un dominio HTTPS valido", Toast.LENGTH_LONG).show()
+                        return@setOnPreferenceChangeListener false
+                    }
+                    engine.onEndpointSelectionChanged()
+                    preference.summary = communityDisplay()
+                    text = communityDisplay()
+                    return@setOnPreferenceChangeListener false
+                }
                 UserPreferences.streamingcommunityDomain = effectiveDomain
                 preference.summary = effectiveDomain
                 if (effectiveDomain != typed) {
@@ -285,6 +305,16 @@ class SettingsMobileFragment : PreferenceFragmentCompat() {
         }
 
         findPreference<Preference>("provider_streamingcommunity_domain_reset")?.setOnPreferenceClickListener {
+            val engine = communityMobile()
+            if (engine != null) {
+                val ok = com.streamflixreborn.streamflix.providers.ProviderEndpointRegistry.resetCommunity(engine)
+                findPreference<EditTextPreference>("provider_streamingcommunity_domain")?.apply {
+                    summary = communityDisplay()
+                    text = communityDisplay()
+                }
+                Toast.makeText(requireContext(), if (ok) "Dominio ripristinato" else "Ripristino non riuscito", Toast.LENGTH_SHORT).show()
+                return@setOnPreferenceClickListener true
+            }
             UserPreferences.streamingcommunityDomain = DEFAULT_DOMAIN_VALUE
             findPreference<EditTextPreference>("provider_streamingcommunity_domain")?.apply {
                 summary = DEFAULT_DOMAIN_VALUE
@@ -1462,9 +1492,9 @@ class SettingsMobileFragment : PreferenceFragmentCompat() {
         updateProviderVisibilityState()
 
         findPreference<EditTextPreference>("provider_streamingcommunity_domain")?.apply {
-            val currentValue = UserPreferences.streamingcommunityDomain
+            val currentValue = communityDisplay()
             summary = currentValue
-            if (currentValue == DEFAULT_DOMAIN_VALUE || currentValue == PREFS_ERROR_VALUE) {
+            if ((communityMobile() == null && currentValue == DEFAULT_DOMAIN_VALUE) || currentValue == PREFS_ERROR_VALUE) {
                 text = null
             } else {
                 text = currentValue

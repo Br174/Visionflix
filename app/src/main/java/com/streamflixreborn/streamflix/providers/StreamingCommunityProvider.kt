@@ -45,7 +45,7 @@ class StreamingCommunityProvider(private val _language: String? = null) : Endpoi
 
     private val mutex = Mutex()
     private val readers = StreamingCommunityReaders()
-    private val italianTv get() = BuildConfig.APP_LAYOUT == "tv" && language == "it"
+    private val italianPlayback get() = BuildConfig.APP_LAYOUT in listOf("tv", "mobile") && language == "it"
     private val totalCounts = mutableMapOf<String, Int>()
 
     override val language: String
@@ -59,18 +59,18 @@ class StreamingCommunityProvider(private val _language: String? = null) : Endpoi
 
     private val DEFAULT_DOMAIN: String = "streamingunity.cc"
     private val BLOCKED_DOMAINS = setOf("streamingcommunityz.green", "streamingunity.club", "streamingunity.bike", "streamingcommunityz.buzz")
-    override val builtInBaseUrl: String get() = if (italianTv) "https://streamingunity.fun" else "https://streamingunity.cc"
+    override val builtInBaseUrl: String get() = if (italianPlayback) "https://streamingunity.fun" else "https://streamingunity.cc"
 
     // Use the verified automatic endpoint after refresh; a newly entered manual
     // endpoint is active only until the next verified automatic update.
     override val baseUrl: String
-        get() = if (italianTv) ProviderEndpointRegistry.communityAddress(name, builtInBaseUrl)
+        get() = if (italianPlayback) ProviderEndpointRegistry.communityAddress(name, builtInBaseUrl)
             else ProviderEndpointRegistry.effectiveBaseUrl(name, builtInBaseUrl)
     private var _domain: String? = null
     private var domain: String
         get() {
             val endpoint = baseUrl
-            if (italianTv || ProviderEndpointRegistry.diagnosticAddress(name) != null || endpoint != builtInBaseUrl) {
+            if (italianPlayback || ProviderEndpointRegistry.diagnosticAddress(name) != null || endpoint != builtInBaseUrl) {
                 java.net.URI(endpoint).host?.let { return it }
             }
             if (!_domain.isNullOrEmpty())
@@ -440,7 +440,7 @@ class StreamingCommunityProvider(private val _language: String? = null) : Endpoi
             }
         }
         val title = res.props!!.title
-        if (italianTv) readers.remember(domain, title.id, title.tmdbId)
+        if (italianPlayback) readers.remember(domain, title.id, title.tmdbId)
         val tmdbMovieDeferred = async { title.tmdbId?.let { TmdbUtils.getMovieById(it, language = language) } }
         val tmdbMovie = tmdbMovieDeferred.await()
 
@@ -487,7 +487,7 @@ class StreamingCommunityProvider(private val _language: String? = null) : Endpoi
             }
         }
         val title = res.props!!.title
-        if (italianTv) readers.remember(domain, title.id, title.tmdbId)
+        if (italianPlayback) readers.remember(domain, title.id, title.tmdbId)
         val tmdbShowDeferred = async { title.tmdbId?.let { TmdbUtils.getTvShowById(it, language = language) } }
         val tmdbShow = tmdbShowDeferred.await()
 
@@ -578,7 +578,7 @@ class StreamingCommunityProvider(private val _language: String? = null) : Endpoi
         val document = StreamingCommunityService.fetchDocumentWithRedirectsAndSslFallback(iframeUrl, base, language)
         val cloud = document.selectFirst("iframe")?.attr("src")?.trim()?.takeIf { it.isNotEmpty() }
             ?.let { Video.Server(id = id, name = "Vixcloud", src = it) }
-        if (!italianTv) return listOfNotNull(cloud)
+        if (!italianPlayback) return listOfNotNull(cloud)
 
         return readers.servers(host, id, videoType, cloud, lookup = { titleId ->
             val currentVersion = ensureVersion()
@@ -588,7 +588,7 @@ class StreamingCommunityProvider(private val _language: String? = null) : Endpoi
     }
 
     override suspend fun getVideo(server: Video.Server): Video {
-        if (italianTv && server.name == "VixSrc") return VixSrcExtractor().extract(server.src)
+        if (italianPlayback && server.name == "VixSrc") return VixSrcExtractor().extract(server.src)
 
         val host = domain
         val base = "https://$host/"

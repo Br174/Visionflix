@@ -92,7 +92,7 @@ object ProviderEndpointRegistry {
             providers.forEach { provider ->
                 val manual = manualEndpoint(provider.name)?.trimEnd('/')
                 val selected = selectedOverride(provider.name)?.trimEnd('/')
-                if (communityTv(provider.name)) return@forEach
+                if (unifiedCommunity(provider.name)) return@forEach
                 edit.remove(key("manual_active", provider.name))
                 if (!manual.isNullOrBlank() && selected == manual) {
                     edit.remove(key("selected", provider.name))
@@ -110,12 +110,12 @@ object ProviderEndpointRegistry {
     private fun key(prefix: String, providerName: String) =
         prefix + "_" + providerName.lowercase().replace(Regex("[^a-z0-9]+"), "_")
 
-    private fun communityTv(name: String) = isTv && name == "StreamingCommunity"
+    private fun unifiedCommunity(name: String) = (isTv || BuildConfig.APP_LAYOUT == "mobile") && name == "StreamingCommunity"
 
-    // Import the previously separate TV setting once per profile. Never revive history.
+    // Import the previously separate domain setting once per profile. Never revive history.
     @Synchronized
     internal fun communityAddress(name: String, builtIn: String): String {
-        if (communityTv(name) && trial.get() == null) {
+        if (unifiedCommunity(name) && trial.get() == null) {
             val p = prefs()
             val marker = key("unified_v1", name)
             if (!p.getBoolean(marker, false)) {
@@ -132,7 +132,7 @@ object ProviderEndpointRegistry {
 
     internal fun resetCommunity(provider: StreamingCommunityProvider): Boolean {
         val name = provider.name
-        if (!communityTv(name)) return false
+        if (!unifiedCommunity(name)) return false
         val edit = prefs().edit()
         for (prefix in listOf("manual_active", "selected", "tvfeed", "auto", "lastgood"))
             edit.remove(key(prefix, name))
@@ -218,7 +218,7 @@ object ProviderEndpointRegistry {
     }
 
     fun selectOriginal(providerName: String) {
-        if (communityTv(providerName) && activeManualEndpoint(providerName) != null) return
+        if (unifiedCommunity(providerName) && activeManualEndpoint(providerName) != null) return
         runCatching {
             prefs().edit()
                 .remove(key("selected", providerName))
@@ -422,7 +422,7 @@ object ProviderEndpointRegistry {
                             if (next == null) edits.remove(feedKey) else edits.putString(feedKey, next)
                             val newAddress = next != null && next != previous &&
                                 hostOf(next) !in setOf("streamingunity.day", "streamingunity.dog", "streamingunity.club", "streamingunity.bike")
-                            if (fromFeed.isNotEmpty() && (!communityTv(name) || newAddress))
+                            if (fromFeed.isNotEmpty() && (!unifiedCommunity(name) || newAddress))
                                 edits.remove(key("manual_active", name))
                             edits.apply()
                             // Preserve the manual URL in history while activating the verified feed.

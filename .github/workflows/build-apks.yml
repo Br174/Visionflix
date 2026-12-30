@@ -1544,6 +1544,15 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
+      - name: Deliver verified phone APK separately for LAB222
+        if: success() && github.event_name == 'push' && github.ref_name == 'lab/vision-evolution-lab222-mobile-sc-20261230' && steps.stage.outputs.stage == 'LAB' && steps.publish_scope.outputs.enabled == 'false'
+        uses: actions/upload-artifact@v4
+        with:
+          name: Verlezza-Vision-Mobile-${{ github.run_number }}
+          path: /tmp/Verlezza-Vision-Mobile.apk
+          if-no-files-found: error
+          retention-days: 14
+
       - name: Bundle private LAB218 TV device trial only
         if: env.LAB218_DEVICE_TEST_ONLY == 'true'
         shell: bash

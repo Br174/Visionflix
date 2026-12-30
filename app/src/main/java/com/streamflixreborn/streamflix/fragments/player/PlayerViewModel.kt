@@ -57,7 +57,7 @@ class PlayerViewModel(
             com.streamflixreborn.streamflix.fragments.search.StrictItalianSearchPolicy.italianCatalogue(it.language)
     } == true
     private val address = (origin as? EndpointManagedProvider)?.baseUrl
-    internal val communityTv = com.streamflixreborn.streamflix.BuildConfig.APP_LAYOUT == "tv" &&
+    internal val communityTv = com.streamflixreborn.streamflix.BuildConfig.APP_LAYOUT in listOf("tv", "mobile") &&
         origin is com.streamflixreborn.streamflix.providers.StreamingCommunityProvider &&
         origin.language == "it"
     private val audioEvidenceMirror = origin?.name?.let { ProviderEndpointRegistry.selectedOverride(it) }.orEmpty()
