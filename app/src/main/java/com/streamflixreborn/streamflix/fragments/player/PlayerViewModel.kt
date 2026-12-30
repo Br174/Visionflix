@@ -50,8 +50,9 @@ class PlayerViewModel(
     // A concrete provider must always get the first attempt inside its own catalogue.
     private val searchItalianCatalogues = com.streamflixreborn.streamflix.BuildConfig.APP_LAYOUT == "tv" &&
         (videoType as? Video.Type.Movie)?.searchItalianCatalogues == true &&
-        origin is com.streamflixreborn.streamflix.providers.TmdbProvider
-    val italianCatalogueOrigin: Boolean get() = searchItalianCatalogues || origin?.let {
+        origin !is com.streamflixreborn.streamflix.providers.TmdbProvider
+    val italianCatalogueOrigin: Boolean get() = origin is com.streamflixreborn.streamflix.providers.TmdbProvider ||
+        searchItalianCatalogues || origin?.let {
         it !is com.streamflixreborn.streamflix.providers.TmdbProvider &&
             com.streamflixreborn.streamflix.fragments.search.StrictItalianSearchPolicy.italianCatalogue(it.language)
     } == true
@@ -195,16 +196,31 @@ class PlayerViewModel(
         }
         var primaryError: Throwable? = null
         val servers = try {
-            Lab202Scope.collect(elsewhere, aggregate, native = {
+            val native: suspend () -> List<Video.Server> = {
                 ProviderEndpointRegistry.forAudioCheck(provider,address) {
                     try { provider.getServers(id,videoType) } catch (e: kotlinx.coroutines.CancellationException) { throw e }
                     catch (e: Exception) { if (aggregate) emptyList() else throw e }
                 }
-            }, others = {
+            }
+            val others: suspend () -> List<Video.Server> = {
                 try { WebSourceFallback.fallbackPlaceholders(provider.name,if (aggregate) null else videoType,found) }
                 catch (e: kotlinx.coroutines.CancellationException) { throw e }
                 catch (_: Exception) { emptyList() }
-            })
+            }
+
+            // Streamflix fast path: TMDB exposes its native extractor first.
+            // Only if that path returns no server do we build cross-provider fallbacks.
+            if (aggregate && !elsewhere) {
+                val direct = Lab202Scope.allowed(native(), false)
+                if (direct.isNotEmpty()) {
+                    direct
+                } else {
+                    externalOnly = true
+                    Lab202Scope.allowed(others(), true)
+                }
+            } else {
+                Lab202Scope.collect(elsewhere, aggregate, native, others)
+            }
         } catch (e: kotlinx.coroutines.CancellationException) { throw e }
           catch (e: Exception) { primaryError = e; emptyList() }
         kotlinx.coroutines.currentCoroutineContext().ensureActive()
