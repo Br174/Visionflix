@@ -116,7 +116,9 @@ class PlayerViewModel(
             Log.e("PlayerViewModel", "Errore server nativi ${provider.name}: ${it.message}")
         }.getOrDefault(emptyList())
 
-        val fallbackServers = if (provider is IptvProvider) {
+        // Keep the selected provider authoritative. Other Italian providers are
+        // offered only when the selected provider has no native playable servers.
+        val fallbackServers = if (provider is IptvProvider || primaryServers.isNotEmpty()) {
             emptyList()
         } else {
             runCatching { WebSourceFallback.fallbackPlaceholders(provider.name) }
