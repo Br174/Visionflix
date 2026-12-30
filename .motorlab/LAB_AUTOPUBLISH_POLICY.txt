@@ -27,5 +27,6 @@ RUNTIME_PROVIDER_TESTS_ARE_DISTINCT_FROM_BUILD_TESTS=true
 SCOPE_NOTE=No automatic stable/main/MADRE promotion. LAB verified prerelease publication only. No overwriting previous prereleases.
 
 
-APPROVED_WORK_REF=lab/vision-evolution-lab220-filmez-followup-20261229
-APPROVAL_SCOPE=Existing owner-approved TV LAB family; exact work ref only, no mobile distribution or main/MADRE.
+
+APPROVED_WORK_REF=lab/vision-evolution-lab221-latest862-provider-repair-20261230
+APPROVAL_SCOPE=User-approved continuation of the latest 1.7.862-based TV LAB; TV Downloader publication only, no mobile distribution or main/MADRE.
