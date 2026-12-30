@@ -87,6 +87,7 @@ import java.util.Locale
 import com.streamflixreborn.streamflix.utils.UserPreferences
 import com.streamflixreborn.streamflix.providers.Provider
 import com.streamflixreborn.streamflix.providers.ProviderSelection
+import com.streamflixreborn.streamflix.providers.TmdbProvider
 import android.view.KeyEvent
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
@@ -187,6 +188,16 @@ class MovieViewHolder(
     private fun checkProviderAndRun(action: () -> Unit) {
         ProviderSelection.select(movie.providerName, movie.providerEndpoint)
         action()
+    }
+
+    /**
+     * TMDb/DMDB is a catalogue only. A title already opened from a concrete
+     * provider must be resolved by that provider first.
+     */
+    private fun shouldSearchItalianCatalogues(movie: Movie): Boolean {
+        val selected = movie.providerName?.let { Provider.findByName(it) }
+            ?: UserPreferences.currentProvider
+        return selected is TmdbProvider
     }
 
     private fun isPackageInstalled(packageName: String): Boolean {
@@ -966,7 +977,8 @@ class MovieViewHolder(
                         id = movie.id,
                         title = movie.title,
                         subtitle = movie.released?.format("yyyy") ?: "",
-                        videoType = Video.Type.Movie(id = movie.id, title = movie.title, releaseDate = movie.released?.format("yyyy-MM-dd") ?: "", poster = movie.poster ?: movie.banner ?: "", imdbId = movie.imdbId, searchItalianCatalogues = true),
+                        videoType = Video.Type.Movie(id = movie.id, title = movie.title, releaseDate = movie.released?.format("yyyy-MM-dd") ?: "", poster = movie.poster ?: movie.banner ?: "", imdbId = movie.imdbId,
+                                                searchItalianCatalogues = shouldSearchItalianCatalogues(movie)),
                     ))
                 }
             }
