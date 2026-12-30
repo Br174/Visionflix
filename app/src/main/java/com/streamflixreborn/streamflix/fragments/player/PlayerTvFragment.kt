@@ -1542,7 +1542,11 @@ class PlayerTvFragment : Fragment() {
                         Log.i("PlayerTvFragment", "Playback failed, trying next server: ${nextServer.name}")
                         viewModel.getVideo(nextServer)
                     } else if (isAdded) {
-                        sourceFailure("Il lettore non è riuscito a riprodurre il video.\nCodice: " + error.errorCodeName)
+                        val http = generateSequence<Throwable>(error) { it.cause }.take(8)
+                            .filterIsInstance<HttpDataSource.InvalidResponseCodeException>().firstOrNull()
+                        val detail = http?.let { "HTTP " + it.responseCode + " · " + it.dataSpec.uri.host.orEmpty() }
+                            ?: error.errorCodeName
+                        sourceFailure("Riproduzione fallita · " + currentServer?.name.orEmpty().take(55) + "\n" + detail)
                     }
                 }
                 })

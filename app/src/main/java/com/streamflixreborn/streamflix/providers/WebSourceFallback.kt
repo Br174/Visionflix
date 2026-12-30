@@ -60,6 +60,44 @@ object WebSourceFallback {
         }
     }
 
+    internal class TvReader(val provider: Provider, val endpoint: String?, val server: Video.Server) {
+        suspend fun play(): Video = withTimeoutOrNull(18_000L) {
+            ProviderEndpointRegistry.forAudioCheck(provider,endpoint) { provider.getVideo(server) }
+        } ?: throw Exception("Tempo scaduto per il lettore")
+    }
+
+    internal suspend fun tvAlternatives(origin: String, movie: Video.Type.Movie,
+        readers: MutableMap<String,TvReader>, report: (String) -> Unit): List<Video.Server> = coroutineScope {
+        val sources = configuredProviders(origin, "it", refresh = false)
+            .filter { it.name != origin && com.streamflixreborn.streamflix.fragments.search.StrictItalianSearchPolicy.italianCatalogue(it.language) }
+            .distinctBy { it.name }
+        val results = sources.map { provider -> async(Dispatchers.IO) {
+            try {
+                val endpoint = (provider as? EndpointManagedProvider)?.baseUrl
+                ProviderEndpointRegistry.forAudioCheck(provider,endpoint) {
+                    val item = findBestMatch(provider,movie,true) as? Movie ?: return@forAudioCheck emptyList<Video.Server>()
+                    val adapted = movie.copy(id=item.id,title=item.title,
+                        releaseDate=item.released?.format("yyyy-MM-dd") ?: movie.releaseDate,
+                        poster=item.poster ?: movie.poster, imdbId=item.imdbId ?: movie.imdbId)
+                    val available = withTimeoutOrNull(18_000L) { provider.getServers(item.id,adapted) }
+                        ?: throw Exception("Tempo scaduto")
+                    if (available.isEmpty()) report(provider.name + " · nessun lettore")
+                    available.distinctBy { it.id to it.src }.mapIndexed { index, server ->
+                        val key = PLACEHOLDER_PREFIX + Uri.encode(provider.name) + "/" + index
+                        readers[key] = TvReader(provider,endpoint,server)
+                        Video.Server(id=key,name="Alternativa · " + provider.name + " · " + (index+1))
+                    }
+                }
+            } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+              catch (e: Exception) {
+                report(provider.name + " · " + Lab203Player.diagnostic(e))
+                emptyList()
+            }
+        } }.awaitAll()
+        report("Provider consultati " + sources.size + " · con lettori " + results.count { it.isNotEmpty() })
+        results.flatten()
+    }
+
     suspend fun fallbackPlaceholders(excludeProviderName: String? = null, type: Video.Type? = null, matches: MutableMap<String,AppAdapter.Item>? = null): List<Video.Server> {
         val providers = if (com.streamflixreborn.streamflix.BuildConfig.APP_LAYOUT == "tv" && type is Video.Type.Movie)
             configuredProviders(excludeProviderName, targetLanguage = "it", refresh = false)
@@ -216,7 +254,7 @@ object WebSourceFallback {
         return result.values.toList()
     }
 
-    private suspend fun findBestMatch(provider: Provider, videoType: Video.Type): AppAdapter.Item? {
+    private suspend fun findBestMatch(provider: Provider, videoType: Video.Type, broaden: Boolean = false): AppAdapter.Item? {
         val targetTitle = when (videoType) {
             is Video.Type.Movie -> videoType.title
             is Video.Type.Episode -> videoType.tvShow.title
@@ -228,7 +266,13 @@ object WebSourceFallback {
         val clean = Lab201Playback.title(targetTitle)
         val targetNormalized = normalizeTitle(clean)
 
-        val results = withTimeoutOrNull(9_000L) { provider.search(clean, 1) }.orEmpty()
+        val results = if (broaden) withTimeoutOrNull(12_000L) {
+            val first = provider.search(clean,1)
+            val simplified = clean.replace(Regex("[^\\p{L}\\p{N}]+")," ").trim()
+            if (first.filterIsInstance<Movie>().any { normalizeTitle(Lab201Playback.title(it.title)) == targetNormalized } ||
+                simplified.isBlank() || simplified == clean) first
+            else first + withTimeoutOrNull(3500L) { provider.search(simplified,1) }.orEmpty()
+        } ?: throw Exception("Tempo scaduto") else withTimeoutOrNull(9_000L) { provider.search(clean, 1) }.orEmpty()
         if (videoType is Video.Type.Movie && videoType.searchItalianCatalogues) {
             return results.filterIsInstance<Movie>().firstOrNull { candidate ->
                 val candidateId = candidate.imdbId?.takeIf { it.isNotBlank() }

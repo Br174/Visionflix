@@ -661,6 +661,11 @@ open class AltadefinizioneEngine(
         val doc = Lab204Alta.enrich(service.getPage(pageAddress),pageAddress)
         
         val additional = Lab204Alta.discover(doc,Lab201Playback.page(baseUrl,id,name),videoType)
+        var mirrors = emptyList<Video.Server>()
+        fun combined(rest: List<Video.Server>) =
+            if (com.streamflixreborn.streamflix.BuildConfig.APP_LAYOUT == "tv")
+                (mirrors + rest).distinctBy { it.src.ifBlank { it.id } }
+            else rest
         val guardahdIframe = doc.selectFirst("iframe[src*='guardahd.stream'], iframe[data-src*='guardahd.stream']")
         if (guardahdIframe != null) {
             val iframeSrc = guardahdIframe.attr("data-src").ifBlank { guardahdIframe.attr("src") }
@@ -682,7 +687,10 @@ open class AltadefinizioneEngine(
                         Video.Server(id = normalized, name = name, src = normalized)
                     }
                     .filter { it.src.isNotBlank() }
-                if (servers.isNotEmpty()) return (servers + additional).distinctBy { it.src }
+                if (servers.isNotEmpty()) {
+                    if (com.streamflixreborn.streamflix.BuildConfig.APP_LAYOUT != "tv") return (servers + additional).distinctBy { it.src }
+                    mirrors = servers
+                }
             } catch (e: Exception) {
                 Log.e("Altadefinizione01", "Error fetching guardahd servers: ${e.message}")
             }
@@ -696,17 +704,17 @@ open class AltadefinizioneEngine(
             }
             if (imdbId != null) {
                 val vidxgoUrl = "https://v.vidxgo.co/$imdbId"
-                return additional + listOf(
+                return combined(additional + listOf(
                     Video.Server(
                         id = vidxgoUrl,
                         name = "VidxGo",
                         src = vidxgoUrl
                     )
-                )
+                ))
             }
         }
 
-        return additional
+        return combined(additional)
     }
 
     override suspend fun getServers(id: String, videoType: Video.Type): List<Video.Server> {

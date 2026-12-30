@@ -67,6 +67,7 @@ class PlayerViewModel(
     private val aggregate = Lab202Scope.automatic(origin is com.streamflixreborn.streamflix.providers.TmdbProvider,origin?.language.orEmpty())
     @Volatile var webPlayerUrl:String?=null
         private set
+    @Volatile private var tvReaders = java.util.concurrent.ConcurrentHashMap<String,WebSourceFallback.TvReader>()
     private val outcomes = java.util.concurrent.CopyOnWriteArrayList<String>()
     fun details(): String = outcomes.distinct().takeLast(5).joinToString("\n")
     /** Record actual selected track evidence only for the original direct item, not an external/aggregate source. */
@@ -162,6 +163,8 @@ class PlayerViewModel(
         videoJob?.cancel()
         val found = java.util.concurrent.ConcurrentHashMap<String,com.streamflixreborn.streamflix.adapters.AppAdapter.Item>()
         matches = found
+        val sessionReaders = java.util.concurrent.ConcurrentHashMap<String,WebSourceFallback.TvReader>()
+        tvReaders = sessionReaders
         lookupJob = viewModelScope.launch(Dispatchers.IO) {
         Log.d("PlayerViewModel", "Inizio ricerca server per ID: $id")
         lastVideoType = videoType
@@ -225,7 +228,11 @@ class PlayerViewModel(
                 }
             }
             val others: suspend () -> List<Video.Server> = {
-                try { WebSourceFallback.fallbackPlaceholders(provider.name,if (aggregate) null else videoType,found) }
+                if (elsewhere && videoType is Video.Type.Movie && com.streamflixreborn.streamflix.BuildConfig.APP_LAYOUT == "tv") {
+                    WebSourceFallback.tvAlternatives(provider.name,videoType,sessionReaders) {
+                        if (tvReaders === sessionReaders) outcomes.add(it)
+                    }
+                } else try { WebSourceFallback.fallbackPlaceholders(provider.name,if (aggregate) null else videoType,found) }
                 catch (e: kotlinx.coroutines.CancellationException) { throw e }
                 catch (_: Exception) { emptyList() }
             }
@@ -256,7 +263,7 @@ class PlayerViewModel(
             _state.emit(
                 State.FailedLoadingServers(
                     Exception(when {
-                        elsewhere -> "Nessuna corrispondenza sugli altri provider."
+                        elsewhere -> "Nessun lettore disponibile sugli altri provider."
                         primaryError != null -> com.streamflixreborn.streamflix.providers.Lab203Player.diagnostic(requireNotNull(primaryError))
                         else -> "Nessun lettore trovato per questo titolo o episodio."
                     })
@@ -287,7 +294,7 @@ class PlayerViewModel(
             require(aggregate || Lab202Scope.external(server) == externalOnly)
             val resolvedVideo = if ((externalOnly || aggregate) && WebSourceFallback.isFallbackPlaceholder(server)) {
                 val type = lastVideoType ?: throw Exception("Contenuto non disponibile per il fallback")
-                WebSourceFallback.resolveFallbackVideo(server, type, matches)
+                tvReaders[server.id]?.play() ?: WebSourceFallback.resolveFallbackVideo(server, type, matches)
             } else {
                 if (!communityTv && provider.name.startsWith("StreamingCommunity", ignoreCase = true)) {
                     provider.getVideo(server)
@@ -321,7 +328,7 @@ class PlayerViewModel(
         } catch (e: Exception) {
             Log.e("PlayerViewModel", "Errore estrazione video: ", e)
             kotlinx.coroutines.currentCoroutineContext().ensureActive()
-            val host = if (communityTv && !externalOnly) {
+            val host = tvReaders[server.id]?.provider?.name ?: if (communityTv && !externalOnly) {
                 val http = generateSequence<Throwable>(e) { it.cause }.take(6)
                     .filterIsInstance<retrofit2.HttpException>().firstOrNull()
                 val responseHost = http?.response()?.raw()?.request?.url?.host

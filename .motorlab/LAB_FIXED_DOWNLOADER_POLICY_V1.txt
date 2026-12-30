@@ -34,5 +34,5 @@ TARGET_NAMESPACE=lab/*
 DELIVERY_SCOPE=TV_ONLY
 ACTIVE_FAMILY_REF=motorlab/active-verlezza-vision
 EXPECTED_TV_LABEL=Vision Evolution
-APPROVED_WORK_REF=lab/vision-evolution-lab221-latest862-provider-repair-20261230
-APPROVAL_SCOPE=User-approved continuation of the latest 1.7.862-based TV LAB; TV Downloader publication only, no mobile distribution or main/MADRE.
+APPROVED_WORK_REF=lab/vision-evolution-lab223-tv-provider-recovery-20261230
+APPROVAL_SCOPE=LAB223 TV provider recovery only. Existing TV LAB channel, no mobile distribution or main/MADRE.
