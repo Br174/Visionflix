@@ -444,6 +444,14 @@ class PlayerMobileFragment : Fragment() {
 
                     is PlayerViewModel.State.SuccessLoadingVideo -> {
                         lookupStatus(null)
+                        if (viewModel.externalOnly) {
+                            val providerLabel = state.server.name.removePrefix("Alternativa · ")
+                            Toast.makeText(
+                                requireContext(),
+                                "Riproduzione dal provider: $providerLabel",
+                                Toast.LENGTH_SHORT,
+                            ).show()
+                        }
                         PlayerSettingsView.Settings.ExtraBuffering.init(state.video.extraBuffering)
                         PlayerSettingsView.Settings.SoftwareDecoder.init(false)
                         displayVideo(state.video, state.server)
