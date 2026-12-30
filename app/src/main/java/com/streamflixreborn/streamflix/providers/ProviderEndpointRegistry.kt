@@ -322,7 +322,7 @@ object ProviderEndpointRegistry {
                     val fromFeed = group.zip(result).filter { (original, tested) ->
                         tested.healthy && (name to original.url) in preferred
                     }.map { it.second.url }
-                    if (tvFeedPriority(name) && engine != null && activeManualEndpoint(name)==null) {
+                    if (tvFeedPriority(name) && engine != null) {
                         val p = prefs()
                         val hasFeedEntry = group.any { (name to it.url) in preferred }
                         if (hasFeedEntry) {
@@ -365,7 +365,7 @@ object ProviderEndpointRegistry {
             if (retainedWorking[name] == before) continue
             val replacement = if (name != AdaptiveCinemaProvider.name && checked.any { it.engineName == name && it.healthy }) verified[name] else Lab194WebFeed.successor(name, before,
                 checked.filter { it.engineName == name && it.healthy }.map { it.url })
-            if (replacement != null && selectedOverride(name) == before && activeManualEndpoint(name) == null) {
+            if (replacement != null && selectedOverride(name) == before) {
                 selectRemote(name, replacement)
             }
         }
@@ -410,7 +410,7 @@ object ProviderEndpointRegistry {
                     val auto = key("auto", provider.name)
                     val good = key("lastgood", provider.name)
                     if(provider === ToonItaliaProvider) {
-                        if(activeManualEndpoint(provider.name)!=null) return@withPermit null
+                        if(false) return@withPermit null
                         val found=try { ToonItaliaProvider.verifiedRoot() }
                             catch(e:kotlinx.coroutines.CancellationException) { throw e }
                             catch(_:Exception) { null } ?: return@withPermit null
