@@ -4,7 +4,7 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class TvEngineGroupPolicyTest {
-    @Test fun defaultsAndMobileAreOriginal() {
+    @Test fun defaultsMobileAndDownloaderPolicyRemainOriginal() {
         assertEquals(TvEngineGroupPolicy.Mode.ORIGINAL, TvEngineGroupPolicy.mode(true, null))
         assertEquals(TvEngineGroupPolicy.Mode.ORIGINAL, TvEngineGroupPolicy.mode(false, "CINESEARCH"))
         assertEquals(TvEngineGroupPolicy.Mode.ORIGINAL, TvEngineGroupPolicy.mode(true, "unknown"))
