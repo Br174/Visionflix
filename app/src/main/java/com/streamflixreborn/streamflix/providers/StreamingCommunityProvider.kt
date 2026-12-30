@@ -574,17 +574,35 @@ class StreamingCommunityProvider(private val _language: String? = null) : Endpoi
             base + "$LANG/iframe/" + id.substringBefore("-") + "?language=$LANG"
         }
         
-        Log.d(TAG, "Fetching iframe from: $iframeUrl")
-        val document = StreamingCommunityService.fetchDocumentWithRedirectsAndSslFallback(iframeUrl, base, language)
-        val rawSrc = document.selectFirst("iframe")?.let {
+        // Streamflix fix: try /watch/ first, then preserve the legacy /iframe/ fallback.
+        val watchUrl = if (isEpisode) {
+            base + "watch/" + id.substringBefore("?") + "?episode_id=" +
+                id.substringAfter("episode_id=").substringBefore("&")
+        } else {
+            base + "watch/" + id.substringBefore("-")
+        }
+        var activeUrl = watchUrl
+        Log.d(TAG, "Fetching StreamingCommunity watch URL: $watchUrl")
+        var document = StreamingCommunityService.fetchDocumentWithRedirectsAndSslFallback(activeUrl, base, language)
+        var rawSrc = document.selectFirst("iframe")?.let {
             it.attr("src").ifBlank { it.attr("data-src") }
         } ?: ""
+
+        if (rawSrc.isBlank()) {
+            activeUrl = iframeUrl
+            Log.d(TAG, "Falling back to legacy iframe URL: $iframeUrl")
+            document = StreamingCommunityService.fetchDocumentWithRedirectsAndSslFallback(activeUrl, base, language)
+            rawSrc = document.selectFirst("iframe")?.let {
+                it.attr("src").ifBlank { it.attr("data-src") }
+            } ?: ""
+        }
+
         val src = if (rawSrc.isBlank()) "" else runCatching {
-            URI(iframeUrl).resolve(rawSrc).toString()
+            URI(activeUrl).resolve(rawSrc).toString()
         }.getOrDefault(rawSrc)
 
         if (src.isEmpty()) {
-            Log.e(TAG, "No iframe found in /iframe/ endpoint")
+            Log.e(TAG, "No iframe found in /watch/ or /iframe/ endpoint")
             return listOf()
         }
 
