@@ -41,9 +41,8 @@ class ProviderEndpointRefreshWorker(
 
     override suspend fun doWork(): Result {
         return try {
-            ProviderEndpointRegistry.refreshIfNeeded(
-                providers = Provider.providers.keys,
-                force = true,
+            ProviderEndpointRegistry.refreshAll(
+                providers = Provider.providers.keys.toList(),
             )
             Result.success()
         } catch (error: Exception) {
