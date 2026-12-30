@@ -34,11 +34,16 @@ class VixcloudExtractor(
             .followRedirects(true)
             .followSslRedirects(true)
             .addInterceptor { chain ->
-                val request = chain.request().newBuilder()
-                    .header("Referer", chain.request().url.toString().substringBefore("/playlist/") + "/")
+                val request = chain.request()
+                // Preserve the provider iframe referer supplied by Retrofit. Replacing it
+                // with the Vixcloud root causes a 403 on StreamingCommunity mirrors.
+                val referer = request.header("Referer")
+                    ?: request.url.toString().substringBefore("/playlist/") + "/"
+                val enriched = request.newBuilder()
+                    .header("Referer", referer)
                     .header("X-Requested-With", "XMLHttpRequest")
                     .build()
-                chain.proceed(request)
+                chain.proceed(enriched)
             }
             .build()
 
@@ -80,22 +85,20 @@ class VixcloudExtractor(
         return jsonString
     }
 
-    private fun assignedObject(script: String, assignment: String): String? {
-        val marker = Regex(Regex.escape(assignment) + """\s*=\s*""").find(script) ?: return null
-        val start = script.indexOf('{', marker.range.last + 1)
-        if (start < 0) return null
+    private fun balancedObject(script: String, start: Int): String? {
+        if (start < 0 || start >= script.length || script[start] != '{') return null
         var depth = 0
-        var quoted = false
+        var quote: Char? = null
         var escaped = false
         for (index in start until script.length) {
             val ch = script[index]
-            if (quoted) {
+            if (quote != null) {
                 if (escaped) escaped = false
                 else if (ch == '\\') escaped = true
-                else if (ch == '"') quoted = false
+                else if (ch == quote) quote = null
             } else {
                 when (ch) {
-                    '"' -> quoted = true
+                    '"', '\'' -> quote = ch
                     '{' -> depth++
                     '}' -> {
                         depth--
@@ -105,6 +108,16 @@ class VixcloudExtractor(
             }
         }
         return null
+    }
+
+    private fun assignedObject(script: String, assignment: String): String? {
+        val marker = Regex(Regex.escape(assignment) + """\s*=\s*""").find(script) ?: return null
+        return balancedObject(script, script.indexOf('{', marker.range.last + 1))
+    }
+
+    private fun propertyObject(script: String, property: String): String? {
+        val marker = Regex("""\b${Regex.escape(property)}\s*:\s*\{""").find(script) ?: return null
+        return balancedObject(script, script.indexOf('{', marker.range.first))
     }
 
     override suspend fun extract(link: String): Video {
@@ -137,7 +150,15 @@ class VixcloudExtractor(
             .find(scriptText)?.groupValues?.getOrNull(1).orEmpty()
         val expiresFallback = Regex("""\bexpires\s*:\s*[\"']([^\"']+)[\"']""")
             .find(scriptText)?.groupValues?.getOrNull(1).orEmpty()
-        val masterPlaylistJson = "{}"
+        // Vixcloud keeps the playlist authorization in
+        // window.masterPlaylist.params. Losing these values produces a 403
+        // even when the iframe itself was found successfully.
+        val masterPlaylistJson = propertyObject(
+            scriptText.substringAfter("window.masterPlaylist", ""),
+            "params"
+        )?.let { rawParams ->
+            removeTrailingCommaFromJsonObjectString(sanitizeJsonKeysAndQuotes(rawParams))
+        } ?: "{}"
 
         val hasBParam = scriptText
             .substringAfter("url:", "")
