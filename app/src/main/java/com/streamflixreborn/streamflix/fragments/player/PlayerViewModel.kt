@@ -225,16 +225,9 @@ class PlayerViewModel(
           catch (e: Exception) { primaryError = e; emptyList() }
         kotlinx.coroutines.currentCoroutineContext().ensureActive()
         if (servers.isEmpty() && !elsewhere && !aggregate && !searchItalianCatalogues) {
-            // Provider-first policy: only after the native catalogue has failed,
-            // automatically search the other Italian providers.
-            externalOnly = true
-            _state.emit(State.LoadingServers)
-            val fallbackServers = runCatching {
-                WebSourceFallback.fallbackPlaceholders(provider.name, videoType, found)
-            }.getOrDefault(emptyList())
-            if (fallbackServers.isNotEmpty()) {
-                servers = fallbackServers
-            }
+            // Provider-first policy: stop on the selected provider.
+            // Cross-provider search is started only after an explicit user action.
+            Log.i("StreamFlixES", "[SERVERS LIST] -> No native result; waiting for explicit external search")
         }
 
         if (servers.isEmpty()) {
