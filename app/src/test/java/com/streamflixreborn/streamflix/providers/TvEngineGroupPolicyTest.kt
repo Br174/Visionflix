@@ -58,6 +58,18 @@ class TvEngineGroupPolicyTest {
         assertTrue(TvEngineGroupPolicy.isVariant("AltadefinizioneALT"))
         assertFalse(TvEngineGroupPolicy.isVariant("Altadefinizione01"))
     }
+    @Test fun duplicateEndpointDiagnosticsDistinguishSameAddressFromDistinctEngines() {
+        val duplicates = TvEngineGroupPolicy.duplicateEndpointGroups(
+            listOf(
+                TvEngineGroupPolicy.Endpoint("CB01", "https://same.example/", null),
+                TvEngineGroupPolicy.Endpoint("CBUno", "https://same.example", null),
+                TvEngineGroupPolicy.Endpoint("Filmez", "https://other.example", null),
+            )
+        )
+        assertEquals(listOf("CB01", "CBUno"), duplicates["https://same.example"])
+        assertFalse(duplicates.containsKey("https://other.example"))
+    }
+
     @Test fun feedRejectsMalformedAndNonStringEntries() {
         assertTrue(TvEngineGroupPolicy.parseFeed("""{"providers":{"CB01":{"baseUrl":123},"CBUno":true,"AnimeWorld":{"baseUrl":"https://valid.example.org/a"}}}""").isEmpty())
     }
