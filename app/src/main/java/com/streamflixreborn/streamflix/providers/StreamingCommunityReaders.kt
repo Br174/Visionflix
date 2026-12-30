@@ -32,7 +32,7 @@ internal class StreamingCommunityReaders {
         val cached = synchronized(this) { ids[host to title] }
         val mapped = cached ?: try {
             // A resume can skip the detail page. Bound that optional lookup.
-            withTimeoutOrNull(3500L) { lookup(title) }?.also { remember(host, title, it) }
+            withTimeoutOrNull(12000L) { lookup(title) }?.also { remember(host, title, it) }
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: Exception) {

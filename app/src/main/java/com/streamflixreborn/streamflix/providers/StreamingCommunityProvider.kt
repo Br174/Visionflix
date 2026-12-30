@@ -582,7 +582,7 @@ class StreamingCommunityProvider(private val _language: String? = null) : Endpoi
         return readers.servers(host, id, videoType, cloud, lookup = { titleId ->
             val currentVersion = ensureVersion()
             val details = getService().getDetails(titleId, version = currentVersion, language = LANG)
-            details.props?.title?.takeIf { it.id == titleId }?.tmdbId
+            details.props?.title?.tmdbId
         }, makeServer = { VixSrcExtractor().server(it) })
     }
 
