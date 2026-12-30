@@ -598,6 +598,8 @@ class StreamingCommunityProvider(private val _language: String? = null) : Endpoi
             base + "$LANG/iframe/" + server.id.substringBefore("-") + "?language=$LANG"
         }
 
+        Log.i(TAG, "Vixcloud request: iframe=$iframeUrl")
+        Log.i(TAG, "Vixcloud request: src=${server.src}; referer=$iframeUrl")
         return try {
             VixcloudExtractor(language, customReferer = iframeUrl).extract(server.src)
         } catch (e: Exception) {
