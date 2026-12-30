@@ -149,9 +149,16 @@ interface Provider {
             return allProviders.filterKeys { TvEngineGroupPolicy.active(mode,it.name,it.language,it is IptvProvider) }
         }
 
-        // New variants are not searchable or selectable until their actual catalogue is verified.
-        val providers: Map<Provider, ProviderSupport> get() = registryProviders.filterKeys {
-            !TvEngineGroupPolicy.isVariant(it.name) || ProviderEndpointRegistry.hasVerifiedCatalogue(it.name)
+        // CineSearch explicitly owns its complete provider catalogue. Variants remain
+        // hidden in the original Vision engine until verified, but are visible in
+        // CineSearch so their own engine can be tested and updated independently.
+        val providers: Map<Provider, ProviderSupport> get() {
+            val cineSearch = com.streamflixreborn.streamflix.BuildConfig.APP_LAYOUT == "tv" &&
+                TvProviderProfile.current() == TvEngineGroupPolicy.Mode.CINESEARCH
+            return registryProviders.filterKeys {
+                cineSearch || !TvEngineGroupPolicy.isVariant(it.name) ||
+                    ProviderEndpointRegistry.hasVerifiedCatalogue(it.name)
+            }
         }
 
         // Helper functions to check support

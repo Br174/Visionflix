@@ -194,10 +194,25 @@ object WebSourceFallback {
             result.putIfAbsent(provider.name, provider)
         }
 
-        if (targetLanguage == "it") Provider.providers.keys
-            .filter { it !is IptvProvider && it !is TmdbProvider &&
-                it.language == "it" && it !== AdaptiveCinemaProvider && it.name != excludeProviderName }
-            .forEach { result.putIfAbsent(it.name,it) }
+        if (targetLanguage == "it") {
+            Provider.providers.keys
+                .filter { it !is IptvProvider && it !is TmdbProvider &&
+                    it.language == "it" && it !== AdaptiveCinemaProvider && it.name != excludeProviderName }
+                .forEach { result.putIfAbsent(it.name,it) }
+
+            // CineSearch feed entries are a complete engine catalogue, not merely
+            // healthy endpoint results. Keep every mapped engine selectable so the
+            // updater and its own extractor can be tested independently.
+            if (com.streamflixreborn.streamflix.BuildConfig.APP_LAYOUT == "tv" &&
+                TvProviderProfile.current() == TvEngineGroupPolicy.Mode.CINESEARCH) {
+                CineSearchProviderCatalog.providers().forEach { provider ->
+                    if (provider !is IptvProvider && provider !is TmdbProvider &&
+                        provider !== AdaptiveCinemaProvider && provider.name != excludeProviderName) {
+                        result.putIfAbsent(provider.name, provider)
+                    }
+                }
+            }
+        }
         return result.values.toList()
     }
 
