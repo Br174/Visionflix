@@ -9,7 +9,7 @@ class TvEngineGroupPolicyTest {
         assertEquals(TvEngineGroupPolicy.Mode.ORIGINAL, TvEngineGroupPolicy.mode(false, "CINESEARCH"))
         assertEquals(TvEngineGroupPolicy.Mode.ORIGINAL, TvEngineGroupPolicy.mode(true, "unknown"))
     }
-    @Test fun cineGroupIncludesExplicitNativeLanguagesAndKeepsItalianLive() {
+    @Test fun cineGroupIncludesExplicitNativeLanguagesPlutoAndKeepsItalianLive() {
         val mode = TvEngineGroupPolicy.Mode.CINESEARCH
         assertTrue(TvEngineGroupPolicy.active(mode,"CBUno","it",false))
         assertTrue(TvEngineGroupPolicy.active(mode,"AltadefinizioneALT","it",false))
