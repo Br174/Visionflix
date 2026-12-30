@@ -90,9 +90,9 @@ object ProviderEndpointRegistry {
         runCatching {
             val p = prefs()
             trial.get()?.takeIf { it.first == providerName }?.second
-                ?: manualEndpoint(providerName)?.takeIf { it.isNotBlank() }
+                ?: activeManualEndpoint(providerName)?.takeIf { it.isNotBlank() }
                 ?: p.getString(key("tvfeed", providerName), null)
-                    ?.takeIf { tvFeedPriority(providerName) && manualEndpoint(providerName)==null && it.isNotBlank() }
+                    ?.takeIf { tvFeedPriority(providerName) && activeManualEndpoint(providerName)==null && it.isNotBlank() }
                 ?: Lab204Guarda.migrate(providerName, p.getString(key("selected", providerName), null))
                 ?.takeIf { it.isNotBlank() }
                 ?: Lab204Guarda.migrate(providerName, p.getString(key("auto", providerName), null))
@@ -102,24 +102,41 @@ object ProviderEndpointRegistry {
                 ?: builtInBaseUrl
         }.getOrDefault(builtInBaseUrl).trimEnd('/')
 
-    /** A user-approved URL is independent of automatic mirror updates. */
+    /** Historical manual URL. It is retained for the user but is not always active. */
     fun manualEndpoint(providerName: String): String? =
         runCatching { prefs().getString(key("manual", providerName), null) }.getOrNull()
 
+    private fun activeManualEndpoint(providerName: String): String? =
+        runCatching { prefs().getString(key("manual_active", providerName), null) }.getOrNull()
+
     fun clearManualEndpoint(providerName: String) {
-        runCatching { prefs().edit().remove(key("manual", providerName)).apply() }
+        runCatching {
+            prefs().edit()
+                .remove(key("manual", providerName))
+                .remove(key("manual_active", providerName))
+                .apply()
+        }
     }
 
     fun saveManualEndpoint(providerName: String, rawUrl: String): Boolean {
         val url = normalizeUrl(rawUrl) ?: return false
         return runCatching {
-            prefs().edit().remove(key("selected", providerName)).remove(key("tvfeed",providerName))
-                .putString(key("manual", providerName), url).commit()
+            prefs().edit()
+                .remove(key("selected", providerName))
+                .remove(key("tvfeed", providerName))
+                .putString(key("manual", providerName), url)
+                .putString(key("manual_active", providerName), url)
+                .commit()
         }.getOrDefault(false)
     }
 
     fun selectOriginal(providerName: String) {
-        runCatching { prefs().edit().remove(key("selected", providerName)).apply() }
+        runCatching {
+            prefs().edit()
+                .remove(key("selected", providerName))
+                .remove(key("manual_active", providerName))
+                .apply()
+        }
     }
 
     fun selectedOverride(providerName: String): String? =
@@ -131,7 +148,7 @@ object ProviderEndpointRegistry {
 
     internal fun rememberToonItalia(before:String, address:String) {
         val provider=ToonItaliaProvider
-        if(!ToonItaliaCatalog.valid(address) || manualEndpoint(provider.name)!=null || provider.baseUrl.trimEnd('/')!=before) return
+        if(!ToonItaliaCatalog.valid(address) || activeManualEndpoint(provider.name)!=null || provider.baseUrl.trimEnd('/')!=before) return
         val edit=prefs().edit().putString(key("auto",provider.name),address).putString(key("lastgood",provider.name),address)
         if(selectedOverride(provider.name)?.trimEnd('/')==before) edit.remove(key("selected",provider.name))
         edit.apply()
@@ -140,7 +157,10 @@ object ProviderEndpointRegistry {
     fun selectRemote(providerName: String, url: String) {
         val normalized = normalizeUrl(url) ?: return
         runCatching {
-            prefs().edit().putString(key("selected", providerName), normalized).apply()
+            prefs().edit()
+                .putString(key("selected", providerName), normalized)
+                .remove(key("manual_active", providerName))
+                .apply()
         }
     }
 
@@ -225,7 +245,7 @@ object ProviderEndpointRegistry {
         // CineSearch is the sole remote registry; legacy Pastebin/web lists are disabled.
         val sourceUrls = emptyList<String>()
         val cineEntries = if (cineMode) runCatching { readCineFeed() }.getOrNull() else emptyList()
-        if (full) manualEndpoint(AdaptiveCinemaProvider.name)?.let { AdaptiveCinemaProvider.recognizesSite(it) }
+        if (full) activeManualEndpoint(AdaptiveCinemaProvider.name)?.let { AdaptiveCinemaProvider.recognizesSite(it) }
         val previous = cachedRemoteEntries()
         val beforeUrls = managed.associateWith { effectiveBaseUrl(it.name, it.builtInBaseUrl) }
         val previousSelection = (providers.toList() + listOf(EuroSeriesProvider, EuroArchiveProvider)).associate { it.name to selectedOverride(it.name) }
@@ -296,13 +316,13 @@ object ProviderEndpointRegistry {
                     val name = group.first().engineName
                     val engine = providerByName[name] as? EndpointManagedProvider
                     val current = engine?.let { beforeUrls[it] }?.takeIf {
-                        manualEndpoint(name) == null && engine !== AdaptiveCinemaProvider
+                        activeManualEndpoint(name) == null && engine !== AdaptiveCinemaProvider
                     }
                     val healthy = result.filter { it.healthy }.map { it.url }
                     val fromFeed = group.zip(result).filter { (original, tested) ->
                         tested.healthy && (name to original.url) in preferred
                     }.map { it.second.url }
-                    if (tvFeedPriority(name) && engine != null && manualEndpoint(name)==null) {
+                    if (tvFeedPriority(name) && engine != null && activeManualEndpoint(name)==null) {
                         val p = prefs()
                         val hasFeedEntry = group.any { (name to it.url) in preferred }
                         if (hasFeedEntry) {
@@ -345,7 +365,7 @@ object ProviderEndpointRegistry {
             if (retainedWorking[name] == before) continue
             val replacement = if (name != AdaptiveCinemaProvider.name && checked.any { it.engineName == name && it.healthy }) verified[name] else Lab194WebFeed.successor(name, before,
                 checked.filter { it.engineName == name && it.healthy }.map { it.url })
-            if (replacement != null && selectedOverride(name) == before && manualEndpoint(name) == null) {
+            if (replacement != null && selectedOverride(name) == before && activeManualEndpoint(name) == null) {
                 selectRemote(name, replacement)
             }
         }
@@ -390,7 +410,7 @@ object ProviderEndpointRegistry {
                     val auto = key("auto", provider.name)
                     val good = key("lastgood", provider.name)
                     if(provider === ToonItaliaProvider) {
-                        if(manualEndpoint(provider.name)!=null) return@withPermit null
+                        if(activeManualEndpoint(provider.name)!=null) return@withPermit null
                         val found=try { ToonItaliaProvider.verifiedRoot() }
                             catch(e:kotlinx.coroutines.CancellationException) { throw e }
                             catch(_:Exception) { null } ?: return@withPermit null
@@ -416,17 +436,17 @@ object ProviderEndpointRegistry {
     suspend fun restoreAutomatic(provider: Provider): RefreshResult = withContext(Dispatchers.IO) {
         if (provider !is EndpointManagedProvider) return@withContext RefreshResult(
             provider.name, false, "Questo provider non gestisce indirizzi automatici")
-        val manual = manualEndpoint(provider.name)
+        val manual = activeManualEndpoint(provider.name)
         val selected = selectedOverride(provider.name)
         val verified = mutableMapOf<String, String>()
         refreshInternal(listOf(provider), true, verified)
         val address = verified[provider.name]
-        if (!Lab193EndpointPolicy.canRestore(address, manual, manualEndpoint(provider.name),
+        if (!Lab193EndpointPolicy.canRestore(address, manual, activeManualEndpoint(provider.name),
                 selected, selectedOverride(provider.name)) || address == null ||
             prefs().getString(key("auto", provider.name), null) != address)
             return@withContext RefreshResult(provider.name, false,
                 "Nessun cambio applicato. Catalogo non verificato o selezione modificata.")
-        if (!prefs().edit().remove(key("manual", provider.name)).remove(key("selected", provider.name)).commit())
+        if (!prefs().edit().remove(key("manual_active", provider.name)).remove(key("selected", provider.name)).commit())
             return@withContext RefreshResult(provider.name, false, "Salvataggio non riuscito")
         provider.onEndpointSelectionChanged()
         RefreshResult(provider.name, true, "Indirizzo automatico verificato: " + hostOf(address))
@@ -452,7 +472,7 @@ object ProviderEndpointRegistry {
         // Check the exact remote source the user requested, not a different engine homepage.
         val mode = when {
             !requestedEndpoint.isNullOrBlank() -> "Fonte selezionata"
-            manualEndpoint(provider.name) != null -> "Link manuale protetto. Per cambiarlo usa Ripristina indirizzo automatico"
+            activeManualEndpoint(provider.name) != null -> "Link manuale attivo. L’aggiornamento automatico lo sostituirà mantenendolo nello storico"
             selectedOverride(provider.name) != null -> "Fonte selezionata"
             cachedRemoteEntries().any { it.healthy && it.engineName == provider.name && it.url == provider.baseUrl } ->
                 "Indirizzo automatico da lista web"
