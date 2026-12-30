@@ -92,6 +92,7 @@ object ProviderEndpointRegistry {
             providers.forEach { provider ->
                 val manual = manualEndpoint(provider.name)?.trimEnd('/')
                 val selected = selectedOverride(provider.name)?.trimEnd('/')
+                if (communityTv(provider.name)) return@forEach
                 edit.remove(key("manual_active", provider.name))
                 if (!manual.isNullOrBlank() && selected == manual) {
                     edit.remove(key("selected", provider.name))
@@ -108,6 +109,37 @@ object ProviderEndpointRegistry {
 
     private fun key(prefix: String, providerName: String) =
         prefix + "_" + providerName.lowercase().replace(Regex("[^a-z0-9]+"), "_")
+
+    private fun communityTv(name: String) = isTv && name == "StreamingCommunity"
+
+    // Import the previously separate TV setting once per profile. Never revive history.
+    @Synchronized
+    internal fun communityAddress(name: String, builtIn: String): String {
+        if (communityTv(name) && trial.get() == null) {
+            val p = prefs()
+            val marker = key("unified_v1", name)
+            if (!p.getBoolean(marker, false)) {
+                val legacy = com.streamflixreborn.streamflix.utils.UserPreferences.streamingcommunityDomain
+                if (legacy == "streamingunity.fun" && activeManualEndpoint(name) == null &&
+                    manualEndpoint(name) == null) {
+                    if (!saveManualEndpoint(name, "https://$legacy")) return effectiveBaseUrl(name, builtIn)
+                }
+                p.edit().putBoolean(marker, true).apply()
+            }
+        }
+        return effectiveBaseUrl(name, builtIn)
+    }
+
+    internal fun resetCommunity(provider: StreamingCommunityProvider): Boolean {
+        val name = provider.name
+        if (!communityTv(name)) return false
+        val edit = prefs().edit()
+        for (prefix in listOf("manual_active", "selected", "tvfeed", "auto", "lastgood"))
+            edit.remove(key(prefix, name))
+        if (!edit.putBoolean(key("unified_v1", name), true).commit()) return false
+        provider.onEndpointSelectionChanged()
+        return true
+    }
 
     fun effectiveBaseUrl(providerName: String, builtInBaseUrl: String): String =
         runCatching {
@@ -186,6 +218,7 @@ object ProviderEndpointRegistry {
     }
 
     fun selectOriginal(providerName: String) {
+        if (communityTv(providerName) && activeManualEndpoint(providerName) != null) return
         runCatching {
             prefs().edit()
                 .remove(key("selected", providerName))
@@ -387,7 +420,10 @@ object ProviderEndpointRegistry {
                             val next = Lab205TvEndpointPriority.next(previous, hasFeedEntry, fromFeed)
                             val edits = p.edit()
                             if (next == null) edits.remove(feedKey) else edits.putString(feedKey, next)
-                            if (fromFeed.isNotEmpty()) edits.remove(key("manual_active", name))
+                            val newAddress = next != null && next != previous &&
+                                hostOf(next) !in setOf("streamingunity.day", "streamingunity.dog", "streamingunity.club", "streamingunity.bike")
+                            if (fromFeed.isNotEmpty() && (!communityTv(name) || newAddress))
+                                edits.remove(key("manual_active", name))
                             edits.apply()
                             // Preserve the manual URL in history while activating the verified feed.
                             return@async result

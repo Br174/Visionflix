@@ -59,17 +59,18 @@ class StreamingCommunityProvider(private val _language: String? = null) : Endpoi
 
     private val DEFAULT_DOMAIN: String = "streamingunity.cc"
     private val BLOCKED_DOMAINS = setOf("streamingcommunityz.green", "streamingunity.club", "streamingunity.bike", "streamingcommunityz.buzz")
-    override val builtInBaseUrl: String = "https://streamingunity.cc"
+    override val builtInBaseUrl: String get() = if (italianTv) "https://streamingunity.fun" else "https://streamingunity.cc"
 
     // Use the verified automatic endpoint after refresh; a newly entered manual
     // endpoint is active only until the next verified automatic update.
     override val baseUrl: String
-        get() = ProviderEndpointRegistry.effectiveBaseUrl(name, builtInBaseUrl)
+        get() = if (italianTv) ProviderEndpointRegistry.communityAddress(name, builtInBaseUrl)
+            else ProviderEndpointRegistry.effectiveBaseUrl(name, builtInBaseUrl)
     private var _domain: String? = null
     private var domain: String
         get() {
             val endpoint = baseUrl
-            if (ProviderEndpointRegistry.diagnosticAddress(name) != null || endpoint != builtInBaseUrl) {
+            if (italianTv || ProviderEndpointRegistry.diagnosticAddress(name) != null || endpoint != builtInBaseUrl) {
                 java.net.URI(endpoint).host?.let { return it }
             }
             if (!_domain.isNullOrEmpty())
@@ -123,7 +124,7 @@ class StreamingCommunityProvider(private val _language: String? = null) : Endpoi
 
     override fun onEndpointSelectionChanged() {
         if (language == "it") {
-            val managed = ProviderEndpointRegistry.effectiveBaseUrl(name, builtInBaseUrl)
+            val managed = baseUrl
             val host = runCatching { java.net.URI(managed).host }.getOrNull()
             if (!host.isNullOrBlank()) {
                 _domain = host
