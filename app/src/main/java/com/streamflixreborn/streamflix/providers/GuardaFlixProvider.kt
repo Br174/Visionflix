@@ -93,6 +93,7 @@ object GuardaFlixProvider : EndpointManagedProvider {
     override fun onEndpointSelectionChanged() {
         cache.clear()
         titlePages.clear()
+        filmCards.clear()
         serviceUrl = null
         serviceCache = null
     }
@@ -115,7 +116,7 @@ object GuardaFlixProvider : EndpointManagedProvider {
         cache[link]?.takeIf { System.currentTimeMillis()-it.first in 0L..600000L }?.let { return it.second }
         val doc = service.getPage(link)
         if(!Lab204Guarda.pageMatches(doc,page)) return emptyList()
-        val cards = Lab204Guarda.cards(doc,root)
+        val cards = Lab204Guarda.cards(doc,root).also { filmCards.remember(it) }
         if(cache.size>240) cache.clear()
         if(cards.isNotEmpty()) cache[link] = System.currentTimeMillis() to cards
         return cards
@@ -129,7 +130,7 @@ object GuardaFlixProvider : EndpointManagedProvider {
             sections.map { (path,label) -> async {
                 section(path,1).takeIf { it.isNotEmpty() }?.let { Category(label,it) }
             } }.awaitAll().filterNotNull().ifEmpty {
-                val rows = Lab204Guarda.cards(service.getHome(),baseUrl)
+                val rows = Lab204Guarda.cards(service.getHome(),baseUrl).also { filmCards.remember(it) }
                 if(rows.isEmpty()) error("GuardaFlix · Catalogo non disponibile")
                 listOf(Category("GuardaFlix",rows))
             }
@@ -167,7 +168,7 @@ object GuardaFlixProvider : EndpointManagedProvider {
             title = title,
             poster = poster,
             rating = rating
-        )
+        ).also { filmCards.remember(listOf(it)) }
     }
 
     override suspend fun search(query: String, page: Int): List<AppAdapter.Item> {
@@ -236,11 +237,15 @@ object GuardaFlixProvider : EndpointManagedProvider {
         return emptyList() // GuardaFlix is movies only
     }
 
+    private val filmCards = GuardaFilmCards()
     private val titlePages = GuardaTitlePages()
     private suspend fun titleDocument(page: String): Document =
         titlePages.load(page) { service.getPage(page) }
 
-    override suspend fun getMovie(id: String): Movie {
+    override suspend fun getMovie(id: String): Movie =
+        filmCards.detail(id) { loadFilm(id) }
+
+    private suspend fun loadFilm(id: String): Movie {
         if(Lab204Guarda.modern(baseUrl)) {
             val detail=titleDocument(Lab201Playback.page(baseUrl,id,name))
             return Movie(id=id,title=detail.selectFirst("h1")?.text().orEmpty(),poster=Lab204Guarda.poster(detail),
@@ -250,7 +255,8 @@ object GuardaFlixProvider : EndpointManagedProvider {
         
         val title = doc.selectFirst("h1.entry-title")?.text()?.trim() ?: ""
         
-        val tmdbMovie = TmdbUtils.getMovie(title, language = language)
+        val tmdbMovie = try { TmdbUtils.getMovie(title, language = language) }
+        catch (e: retrofit2.HttpException) { if (e.code() == 500) null else throw e }
 
         val poster = tmdbMovie?.poster ?: doc.selectFirst(".post-thumbnail img")?.attr("src")?.let { normalizeUrl(it) } ?: ""
         val description = tmdbMovie?.overview ?: doc.selectFirst(".description p")?.text()?.trim() ?: ""
@@ -446,5 +452,25 @@ internal class GuardaTitlePages(private val now: () -> Long = { System.nanoTime(
         if (doc.selectFirst("h1, video, iframe, source") != null)
             last = Entry(url, now(), doc.clone())
         return doc
+    }
+}
+
+internal class GuardaFilmCards {
+    private val films = LinkedHashMap<String, Movie>()
+    @Synchronized fun clear() = films.clear()
+    @Synchronized fun remember(rows: List<Show>) {
+        for (film in rows.filterIsInstance<Movie>()) {
+            if (film.title.isBlank()) continue
+            films.remove(film.id)
+            films[film.id] = film.copy()
+            if (films.size > 2000) films.remove(films.keys.first())
+        }
+    }
+
+    suspend fun detail(id: String, load: suspend () -> Movie): Movie {
+        return try { load() } catch (e: java.io.IOException) {
+            if ((e.cause as? retrofit2.HttpException)?.code() != 500) throw e
+            synchronized(this) { films[id]?.copy()?.apply { providerName = "GuardaFlix" } } ?: throw e
+        }
     }
 }

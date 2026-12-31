@@ -56,4 +56,16 @@ class Lab224GuardaTest {
             else assertTrue(failure is retrofit2.HttpException)
         }
     }
+
+    @Test fun persistent500KeepsOnlyTheSelectedFilm() = kotlinx.coroutines.runBlocking {
+        val cards = GuardaFilmCards()
+        val html = "<a href='/film-streaming/tt123456'><img alt='Film A'></a>"
+        cards.remember(Lab204Guarda.cards(Jsoup.parse(html), "https://www.guardaflix.org"))
+        val error = java.io.IOException("detail", retrofit2.HttpException(
+            retrofit2.Response.error<String>(500, okhttp3.ResponseBody.create(null, "test"))))
+        assertEquals("Film A", cards.detail(page) { throw error }.title)
+        assertSame(error, runCatching { cards.detail(page + "2") { throw error } }.exceptionOrNull())
+        cards.clear()
+        assertSame(error, runCatching { cards.detail(page) { throw error } }.exceptionOrNull())
+    }
 }
