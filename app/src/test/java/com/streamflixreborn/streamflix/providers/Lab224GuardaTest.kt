@@ -21,4 +21,39 @@ class Lab224GuardaTest {
         assertEquals("https://www.guardaflix.org/film.m3u8",Lab204Guarda.media(doc,page).single().src)
         assertEquals("citta nuova",Lab204Guarda.key("Città - nuova"))
     }
+
+    @Test fun exactPageReuseAndExpiry() = kotlinx.coroutines.runBlocking {
+        var clock = 0L
+        val pages = GuardaTitlePages { clock }
+        var requests = 0
+        suspend fun read(url: String) = pages.load(url) {
+            requests++
+            Jsoup.parse("<h1>Film</h1>", url)
+        }
+        read(page).select("h1").remove()
+        assertEquals("Film", read(page).select("h1").text())
+        assertEquals(1, requests)
+        clock = 30000L
+        read(page)
+        read(page + "2")
+        pages.clear()
+        read(page + "2")
+        assertEquals(4, requests)
+    }
+
+    @Test fun retryOnlyOnceFor500() = kotlinx.coroutines.runBlocking {
+        for (code in listOf(500, 451)) {
+            var calls = 0
+            val failure = runCatching {
+                GuardaTitlePages().load(page) {
+                    calls++
+                    throw retrofit2.HttpException(retrofit2.Response.error<String>(
+                        code, okhttp3.ResponseBody.create(null, "test")))
+                }
+            }.exceptionOrNull()
+            assertEquals(if (code == 500) 2 else 1, calls)
+            if (code == 500) assertTrue(failure is java.io.IOException)
+            else assertTrue(failure is retrofit2.HttpException)
+        }
+    }
 }

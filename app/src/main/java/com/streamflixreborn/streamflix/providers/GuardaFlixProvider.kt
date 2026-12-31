@@ -92,6 +92,7 @@ object GuardaFlixProvider : EndpointManagedProvider {
 
     override fun onEndpointSelectionChanged() {
         cache.clear()
+        titlePages.clear()
         serviceUrl = null
         serviceCache = null
     }
@@ -235,13 +236,17 @@ object GuardaFlixProvider : EndpointManagedProvider {
         return emptyList() // GuardaFlix is movies only
     }
 
+    private val titlePages = GuardaTitlePages()
+    private suspend fun titleDocument(page: String): Document =
+        titlePages.load(page) { service.getPage(page) }
+
     override suspend fun getMovie(id: String): Movie {
         if(Lab204Guarda.modern(baseUrl)) {
-            val detail=service.getPage(Lab201Playback.page(baseUrl,id,name))
+            val detail=titleDocument(Lab201Playback.page(baseUrl,id,name))
             return Movie(id=id,title=detail.selectFirst("h1")?.text().orEmpty(),poster=Lab204Guarda.poster(detail),
                 overview=detail.selectFirst("meta[name=description]")?.attr("content"),providerName=name)
         }
-        val doc = service.getPage(Lab201Playback.page(baseUrl,id,name))
+        val doc = titleDocument(Lab201Playback.page(baseUrl,id,name))
         
         val title = doc.selectFirst("h1.entry-title")?.text()?.trim() ?: ""
         
@@ -320,7 +325,7 @@ object GuardaFlixProvider : EndpointManagedProvider {
 
     override suspend fun getTvShow(id: String): TvShow {
         if(Lab204Guarda.modern(baseUrl)) {
-            val detail=service.getPage(Lab201Playback.page(baseUrl,id,name))
+            val detail=titleDocument(Lab201Playback.page(baseUrl,id,name))
             return TvShow(id=id,title=detail.selectFirst("h1")?.text().orEmpty(),poster=Lab204Guarda.poster(detail),
                 seasons=Lab204Guarda.counts(detail).keys.sorted().map { Season(id="$id#s$it",number=it) })
         }
@@ -389,7 +394,7 @@ object GuardaFlixProvider : EndpointManagedProvider {
 
     override suspend fun getServers(id: String, videoType: Video.Type): List<Video.Server> {
         val page = Lab201Playback.page(baseUrl,id,name)
-        val doc = service.getPage(page)
+        val doc = titleDocument(page)
         if(Lab204Guarda.modern(baseUrl) || Lab204Guarda.titlePage(doc.location()) != null) {
             fun players(d:Document):List<Video.Server> =
                 if(videoType is Video.Type.Episode)
@@ -415,5 +420,31 @@ object GuardaFlixProvider : EndpointManagedProvider {
 
     override suspend fun getVideo(server: Video.Server): Video {
         return Lab201Playback.video(server)
+    }
+}
+
+internal class GuardaTitlePages(private val now: () -> Long = { System.nanoTime() / 1000000L }) {
+    private data class Entry(val url: String, val at: Long, val doc: Document)
+    @Volatile private var last: Entry? = null
+    fun clear() { last = null }
+
+    suspend fun load(url: String, fetch: suspend () -> Document): Document {
+        last?.takeIf { it.url == url && now() - it.at in 0L until 30000L }
+            ?.let { return it.doc.clone() }
+        val doc = try {
+            fetch()
+        } catch (e: retrofit2.HttpException) {
+            if (e.code() != 500) throw e
+            kotlinx.coroutines.delay(600L)
+            try {
+                fetch()
+            } catch (again: retrofit2.HttpException) {
+                if (again.code() != 500) throw again
+                throw java.io.IOException("GuardaFlix · Pagina del titolo non disponibile dopo due tentativi (HTTP 500). Riprova tra poco.", again)
+            }
+        }
+        if (doc.selectFirst("h1, video, iframe, source") != null)
+            last = Entry(url, now(), doc.clone())
+        return doc
     }
 }
