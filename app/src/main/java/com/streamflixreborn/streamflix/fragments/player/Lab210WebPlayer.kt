@@ -1,5 +1,6 @@
 package com.streamflixreborn.streamflix.fragments.player
 
+import com.streamflixreborn.streamflix.providers.Lab204Guarda
 import com.streamflixreborn.streamflix.providers.Lab211Web
 import android.app.Dialog
 import com.streamflixreborn.streamflix.providers.Lab212Navigation
@@ -30,8 +31,9 @@ internal class Lab210WebPlayer(context:Context):Dialog(context,android.R.style.T
     }
 
     @android.annotation.SuppressLint("SetJavaScriptEnabled")
-    fun open(url:String,original:String?) {
-        require(Lab210Page.allowed(url))
+    fun open(url:String,original:String?,guarda:Boolean=false) {
+        if(guarda) require(original==null && Lab204Guarda.titlePage(url)==url)
+        else require(Lab210Page.allowed(url))
         val bar=LinearLayout(context)
         val close=Button(context).apply {
             text="Indietro"
@@ -63,7 +65,7 @@ internal class Lab210WebPlayer(context:Context):Dialog(context,android.R.style.T
             text="Scheda"
             setOnClickListener { page.loadUrl(original); page.requestFocus() }
         },LinearLayout.LayoutParams(0,-2,1f))
-        bar.addView(Button(context).apply {
+        if(!guarda) bar.addView(Button(context).apply {
             text="Browser"
             setOnClickListener {
                 try {
@@ -104,7 +106,9 @@ internal class Lab210WebPlayer(context:Context):Dialog(context,android.R.style.T
         CookieManager.getInstance().setAcceptThirdPartyCookies(page,false)
         page.setDownloadListener { _,_,_,_,_ -> status.text="Download non supportato" }
         fun block(link:String):Boolean {
-            if(Lab212Navigation.allowed(link,url,original)) return false
+            if(guarda) {
+                if(Lab204Guarda.titlePage(link)==url) return false
+            } else if(Lab212Navigation.allowed(link,url,original)) return false
             fail(Lab212Navigation.warning(link))
             return true
         }

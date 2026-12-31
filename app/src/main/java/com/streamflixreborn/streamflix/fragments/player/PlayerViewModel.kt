@@ -1,5 +1,6 @@
 package com.streamflixreborn.streamflix.fragments.player
 
+import com.streamflixreborn.streamflix.providers.Lab204Guarda
 import android.net.Uri
 import com.streamflixreborn.streamflix.providers.Lab202Scope
 import com.streamflixreborn.streamflix.providers.ProviderEndpointRegistry
@@ -449,6 +450,10 @@ class PlayerViewModel(
         data class FailedDownloadingSubDLSubtitle(val error: Exception, val subtitle: SubDL.Subtitle) : SubtitleState()
     }
     private var lastVideoType: Video.Type? = null
+    fun guardaPage():String? {
+        if (!canAsk || origin !== com.streamflixreborn.streamflix.providers.GuardaFlixProvider) return null
+        return Lab204Guarda.titlePage(lastId)
+    }
     fun originalWebPage():String? =
         if(canAsk && origin === com.streamflixreborn.streamflix.providers.ToonItaliaProvider)
             com.streamflixreborn.streamflix.providers.Lab211Web.original(lastId,address)

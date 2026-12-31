@@ -91,6 +91,7 @@ object GuardaFlixProvider : EndpointManagedProvider {
         }
 
     override fun onEndpointSelectionChanged() {
+        cache.clear()
         serviceUrl = null
         serviceCache = null
     }
@@ -112,7 +113,7 @@ object GuardaFlixProvider : EndpointManagedProvider {
         val link = Lab204Guarda.listing(root,path,page)
         cache[link]?.takeIf { System.currentTimeMillis()-it.first in 0L..600000L }?.let { return it.second }
         val doc = service.getPage(link)
-        if(page>1 && !doc.text().contains("Pagina $page/")) return emptyList()
+        if(!Lab204Guarda.pageMatches(doc,page)) return emptyList()
         val cards = Lab204Guarda.cards(doc,root)
         if(cache.size>240) cache.clear()
         if(cards.isNotEmpty()) cache[link] = System.currentTimeMillis() to cards
@@ -171,6 +172,9 @@ object GuardaFlixProvider : EndpointManagedProvider {
     override suspend fun search(query: String, page: Int): List<AppAdapter.Item> {
         if(Lab204Guarda.modern(baseUrl)) {
             if(query.isBlank()) return if(page>1) emptyList() else sections.map { Genre(id="$baseUrl/"+it.key,name=it.value) }
+            val needle=Lab204Guarda.key(query)
+            if(needle.isBlank()) return emptyList()
+            val seen=hashSetOf<String>()
             val results=mutableListOf<AppAdapter.Item>()
             var pending=listOf("films","series")
             var n=1
@@ -178,7 +182,17 @@ object GuardaFlixProvider : EndpointManagedProvider {
             while(pending.isNotEmpty() && results.size<offset+30) {
                 val batch=coroutineScope { pending.map { path -> async { path to section(path,n) } }.awaitAll() }
                 pending=batch.filter { it.second.isNotEmpty() }.map { it.first }
-                batch.forEach { (_,items) -> results.addAll(items.filter { (if(it is Movie) it.title else (it as TvShow).title).orEmpty().contains(query.trim(),true) }) }
+                var fresh=false
+                for ((_,items) in batch) for (item in items) {
+                    val id=if(item is Movie) item.id else (item as TvShow).id
+                    if(!seen.add(id)) continue
+                    fresh=true
+                    val key=Lab204Guarda.key((if(item is Movie) item.title else (item as TvShow).title).orEmpty())
+                    if(key.contains(needle)) results.add(item)
+                }
+                if(!fresh || (page==1 && results.any {
+                    Lab204Guarda.key((if(it is Movie) it.title else (it as TvShow).title).orEmpty()) == needle
+                })) break
                 n++
             }
             return results.drop(offset).take(30)
@@ -376,12 +390,12 @@ object GuardaFlixProvider : EndpointManagedProvider {
     override suspend fun getServers(id: String, videoType: Video.Type): List<Video.Server> {
         val page = Lab201Playback.page(baseUrl,id,name)
         val doc = service.getPage(page)
-        if(Lab204Guarda.modern(baseUrl)) {
+        if(Lab204Guarda.modern(baseUrl) || Lab204Guarda.titlePage(doc.location()) != null) {
             fun players(d:Document):List<Video.Server> =
                 if(videoType is Video.Type.Episode)
                     (Lab201Playback.episode(d,page,videoType.season.number,videoType.number) +
                         Lab203Player.episode(d,page,videoType.season.number,videoType.number)).distinctBy { it.src }
-                else (Lab201Playback.links(d,page)+Lab203Player.embedded(d,page)).distinctBy { it.src }
+                else (Lab204Guarda.media(d,page) + Lab201Playback.links(d,page)).distinctBy { it.src }
             return players(doc).ifEmpty { Lab195ScrollArchive.snapshot(page) { players(org.jsoup.Jsoup.parse(it,page)) } }
         }
         val outer = Lab201Playback.links(doc,doc.location().ifBlank { page })

@@ -34,5 +34,5 @@ TARGET_NAMESPACE=lab/*
 DELIVERY_SCOPE=TV_ONLY
 ACTIVE_FAMILY_REF=motorlab/active-verlezza-vision
 EXPECTED_TV_LABEL=Vision Evolution
-APPROVED_WORK_REF=lab/vision-evolution-lab223-tv-provider-recovery-20261230
-APPROVAL_SCOPE=LAB223 TV provider recovery only. Existing TV LAB channel, no mobile distribution or main/MADRE.
+APPROVED_WORK_REF=lab/vision-evolution-lab224-tv-guardaflix-20261231
+APPROVAL_SCOPE=LAB224 GuardaFlix TV only. Existing TV LAB channel, no mobile distribution or main/MADRE.

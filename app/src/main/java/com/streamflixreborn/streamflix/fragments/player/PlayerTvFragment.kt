@@ -166,9 +166,10 @@ class PlayerTvFragment : Fragment() {
             .setMessage(reason + viewModel.details().let { if (it.isBlank()) "" else "\n\n"+it } + if (native) "\n\nLa ricerca si è fermata su questo provider." else "")
             .setNegativeButton("Torna indietro") { _,_ -> findNavController().navigateUp() }
             .setOnCancelListener { if (isAdded) findNavController().navigateUp() }
-        val webButton=viewModel.webPlayerUrl?.takeIf { native }?.let { url ->
+        val guarda=viewModel.guardaPage()
+        val webButton=(guarda ?: viewModel.webPlayerUrl)?.takeIf { native }?.let { url ->
             android.widget.Button(requireContext()).apply {
-                text="Apri lettore web · "+android.net.Uri.parse(url).host
+                text=if(guarda!=null) "Apri lettore GuardaFlix" else "Apri lettore web · "+android.net.Uri.parse(url).host
                 isAllCaps=false
                 isFocusable=true
                 setOnClickListener {
@@ -177,7 +178,7 @@ class PlayerTvFragment : Fragment() {
                         val playerDialog=Lab210WebPlayer(requireContext())
                         webPlayer=playerDialog
                         playerDialog.setOnDismissListener { webPlayer=null; if(isAdded) this.requestFocus() }
-                        playerDialog.open(url,viewModel.originalWebPage())
+                        playerDialog.open(url,viewModel.originalWebPage(),guarda!=null)
                     } catch (_:Exception) {
                         webPlayer?.dismiss()
                         webPlayer=null

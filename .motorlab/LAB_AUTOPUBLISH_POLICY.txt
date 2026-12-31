@@ -28,5 +28,5 @@ SCOPE_NOTE=No automatic stable/main/MADRE promotion. LAB verified prerelease pub
 
 
 
-APPROVED_WORK_REF=lab/vision-evolution-lab223-tv-provider-recovery-20261230
-APPROVAL_SCOPE=LAB223 TV provider recovery only. Existing TV LAB channel, no mobile distribution or main/MADRE.
+APPROVED_WORK_REF=lab/vision-evolution-lab224-tv-guardaflix-20261231
+APPROVAL_SCOPE=LAB224 GuardaFlix TV only. Existing TV LAB channel, no mobile distribution or main/MADRE.

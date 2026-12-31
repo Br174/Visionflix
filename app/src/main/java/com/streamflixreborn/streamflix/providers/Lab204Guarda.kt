@@ -7,6 +7,31 @@ import com.streamflixreborn.streamflix.models.*
 internal object Lab204Guarda {
     const val root = "https://www.guardaflix.org"
     fun modern(base:String) = base.trimEnd('/') in setOf(root,"https://guardaflix.org")
+    private val titlePath = Regex("/(film|serie-tv)-streaming/tt[0-9]+/?")
+    fun titlePage(link:String?):String? = runCatching {
+        val uri = URI(requireNotNull(link))
+        require(uri.scheme=="https" && uri.rawAuthority in setOf("www.guardaflix.org","guardaflix.org"))
+        require(uri.rawQuery==null && titlePath.matches(uri.rawPath))
+        requireNotNull(link).substringBefore('#')
+    }.getOrNull()
+
+    fun pageMatches(doc:Document,page:Int):Boolean =
+        page == 1 || Regex("""(?i)\bPagina\s+$page\s*(?:/|di\s+)\s*\d+""").containsMatchIn(doc.text()) ||
+        doc.select("[aria-current=page],.pagination .active").any { it.text().trim()==page.toString() }
+
+    fun key(text:String) = java.text.Normalizer.normalize(text,java.text.Normalizer.Form.NFD)
+        .lowercase().replace(Regex("""\p{M}+"""),"").replace(Regex("""[^\p{L}\p{N}]+""")," ").trim()
+
+    fun media(doc:Document,page:String):List<Video.Server> =
+        doc.select("video,video source,main a[href],link[rel=preload][as=video]").mapNotNull { node ->
+            if(node.closest("aside,footer,nav,.ads,.trailer,#trailer,.related,[data-trailer]")!=null) return@mapNotNull null
+            val url = listOf("src","data-src","data-lazy-src","data-hls","data-video-url","href")
+                .firstNotNullOfOrNull { key -> Lab201Playback.url(page,node.attr(key))?.takeIf {
+                    it.startsWith("https://") && Lab201Playback.direct(it) && !it.contains("trailer",true)
+                } } ?: return@mapNotNull null
+            Lab201Playback.server(url)
+        }.distinctBy { it.src }
+
     fun migrate(name:String,value:String?) = value?.takeUnless {
         name=="GuardaFlix" && it.trimEnd('/')=="https://guardaplay.store"
     }
