@@ -1456,8 +1456,8 @@ class SearchTvFragment : Fragment() {
     private fun currentFilters(): AdvancedSearchFilters? {
         val from = fromSelector?.value
         val to = toSelector?.value
-        if (from != null && to != null && from > to) {
-            showSafeToast("L'anno Dal non può essere successivo all'anno Al")
+        if (!Lab173TvCombinedFilterPolicy.compatibleYears(yearSelector?.value, from, to)) {
+            showSafeToast("Controlla anno e periodo selezionati")
             return null
         }
 
@@ -1483,7 +1483,7 @@ class SearchTvFragment : Fragment() {
                 genreSelector?.value ?: AdvancedSearchFilters.GenreFilter.ALL,
                 selectedGenres,
             ),
-            year = if (from != null || to != null) null else yearSelector?.value,
+            year = yearSelector?.value,
             dateFrom = from?.let { "%04d-01-01".format(it) },
             dateTo = to?.let { "%04d-12-31".format(it) },
             actorId = vm?.selectedActorId,
@@ -1623,7 +1623,7 @@ class SearchTvFragment : Fragment() {
             countrySelector?.selectValue(saved.country)
             selectedCollection = saved.collection
             selectedGenres.clear()
-            selectedGenres.addAll(saved.genres)
+            selectedGenres.addAll(Lab173TvCombinedFilterPolicy.effectiveMultiGenres(saved.genre, saved.genres))
             updateQuickBar()
 
             suppressActorTextChange = true
@@ -2075,7 +2075,7 @@ class SearchTvFragment : Fragment() {
         })
         val chosenCountry = countrySelector?.value ?: AdvancedSearchFilters.CountryFilter.ALL
         quickCountry?.contentDescription = "Paese: " + chosenCountry.label
-        val chosenGenres = selectedGenres.ifEmpty {
+        val chosenGenres = Lab173TvCombinedFilterPolicy.effectiveMultiGenres(genreSelector?.value ?: AdvancedSearchFilters.GenreFilter.ALL, selectedGenres).ifEmpty {
             genreSelector?.value?.takeIf { it != AdvancedSearchFilters.GenreFilter.ALL }
                 ?.let { setOf(it) } ?: emptySet()
         }
@@ -2337,6 +2337,7 @@ class SearchTvFragment : Fragment() {
             spinner.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
                 override fun onItemSelected(parent: AdapterView<*>?, view: View?,
                                             position: Int, id: Long) {
+                    if (title == "Genere" && position > 0 && spinner.selectedItemPosition == position) selectedGenres.clear()
                     // Spinner recreates its selected label when the chosen filter
                     // changes, so reapply the same focused text contrast.
                     (view as? TextView)?.setTextColor(

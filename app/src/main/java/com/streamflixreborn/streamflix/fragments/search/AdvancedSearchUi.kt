@@ -72,7 +72,9 @@ internal object AdvancedSearchUi {
             throw IllegalArgumentException("L'anno iniziale non può essere successivo all'anno finale")
         }
 
-        val hasRange = selectedFrom != null || selectedTo != null
+        require(Lab173TvCombinedFilterPolicy.compatibleYears(selectedYear, selectedFrom, selectedTo)) {
+            "L'anno selezionato è fuori dal periodo indicato"
+        }
 
         val filters = AdvancedSearchFilters(
             type = when (contentType.selectedItemPosition) {
@@ -86,7 +88,7 @@ internal object AdvancedSearchUi {
                 AdvancedSearchFilters.GenreFilter.values()
                     .getOrElse(it.selectedItemPosition) { AdvancedSearchFilters.GenreFilter.ALL }
             } ?: AdvancedSearchFilters.GenreFilter.ALL,
-            year = if (hasRange) null else selectedYear,
+            year = selectedYear,
             dateFrom = selectedFrom?.let { "%04d-01-01".format(it) },
             dateTo = selectedTo?.let { "%04d-12-31".format(it) },
             sort = sort?.let { AdvancedSearchFilters.SortFilter.values().getOrElse(it.selectedItemPosition) { AdvancedSearchFilters.SortFilter.POPULARITY } } ?: AdvancedSearchFilters.SortFilter.POPULARITY,

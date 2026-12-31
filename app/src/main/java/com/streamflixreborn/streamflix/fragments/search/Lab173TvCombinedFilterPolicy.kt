@@ -12,7 +12,11 @@ internal object Lab173TvCombinedFilterPolicy {
         single: AdvancedSearchFilters.GenreFilter,
         multiple: Set<AdvancedSearchFilters.GenreFilter>,
     ): Set<AdvancedSearchFilters.GenreFilter> =
-        if (single == AdvancedSearchFilters.GenreFilter.ALL) multiple else emptySet()
+        if (single == AdvancedSearchFilters.GenreFilter.ALL) multiple.toSet() else emptySet()
+
+    fun compatibleYears(year: Int?, from: Int?, to: Int?): Boolean =
+        (from == null || to == null || from <= to) &&
+        (year == null || ((from == null || year >= from) && (to == null || year <= to)))
 
     fun needsBroaderCountryWindow(
         filters: AdvancedSearchFilters, text: String,

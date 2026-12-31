@@ -522,7 +522,18 @@ class SearchViewModel(database: AppDatabase, availabilityContext: Context? = nul
         return State.SuccessGlobalSearching(results, hasMore, catalog.copy(posters = ordered))
     }
 
-    fun search(query: String) = viewModelScope.launch(Dispatchers.IO) {
+    private var runningSearch: Job? = null
+
+    @Synchronized
+    private fun latestSearch(block: suspend kotlinx.coroutines.CoroutineScope.() -> Unit): Job {
+        runningSearch?.cancel()
+        val job = viewModelScope.launch(Dispatchers.IO, start = kotlinx.coroutines.CoroutineStart.LAZY, block = block)
+        runningSearch = job
+        job.start()
+        return job
+    }
+
+    fun search(query: String) = latestSearch launch@{
         advancedFilters = AdvancedSearchFilters(italian = AdvancedSearchFilters.ItalianFilter.YES)
         selectedActorId = null
         selectedActorName = ""
@@ -534,7 +545,7 @@ class SearchViewModel(database: AppDatabase, availabilityContext: Context? = nul
     }
 
     fun searchAdvanced(query: String, filters: AdvancedSearchFilters) =
-        viewModelScope.launch(Dispatchers.IO) {
+        latestSearch launch@{
             advancedFilters = normalizeFilters(filters)
             selectedActorId = advancedFilters.actorId
             selectedActorName = advancedFilters.actorName
@@ -728,7 +739,8 @@ class SearchViewModel(database: AppDatabase, availabilityContext: Context? = nul
             // source automatically until matching posters or source exhaustion.
             val emptyVisible = filtered.isEmpty() || (com.streamflixreborn.streamflix.providers.TvProviderProfile.supported &&
                 !movieGate.hasVisible(filtered, false, provider.name, filters.italian))
-            if (emptyVisible && (filters.isActive || archiveSearch(provider, query)) && hasMore) loadMore()
+            if (hasMore && ((emptyVisible && (filters.isActive || archiveSearch(provider, query))) ||
+                    (filters.isActive && filtered.size in 1..5 && provider !is TmdbProvider))) loadMore()
         } catch (e: kotlinx.coroutines.CancellationException) { throw e
         } catch (e: Exception) {
             Log.e("SearchViewModel", "executeSearch", e)
@@ -781,7 +793,7 @@ class SearchViewModel(database: AppDatabase, availabilityContext: Context? = nul
             }
 
         val ids = Lab171NativeGenrePolicy.matchingNativeIds(choices, filters.effectiveGenres)
-        if (ids.isEmpty()) return null
+        if (ids.isEmpty() || filters.effectiveGenres.any { Lab171NativeGenrePolicy.matchingNativeIds(choices, setOf(it)).isEmpty() }) return null
         return coroutineScope {
             val permits = Semaphore(3)
             ids.map { id -> async(Dispatchers.IO) {
@@ -965,7 +977,7 @@ class SearchViewModel(database: AppDatabase, availabilityContext: Context? = nul
                     else -> ""
                 }
             )
-            if (!trustMetadata && !matchesYearFilter(nativeDate, filters)) return@filter false
+            if ((!trustMetadata || nativeDate?.take(4)?.toIntOrNull() != null) && !matchesYearFilter(nativeDate, filters)) return@filter false
 
             if (filters.effectiveGenres.isNotEmpty() && !trustMetadata) {
                 val genres = when (item) {
@@ -1105,6 +1117,7 @@ class SearchViewModel(database: AppDatabase, availabilityContext: Context? = nul
                 kotlinx.coroutines.yield()
             }
             continueScanning = needsVisible() && sourceHasMore
+            if (scanId != scanGeneration.get()) return@launch
             _state.emit(State.SuccessSearching(initial.results + additions, sourceHasMore))
         } catch (cancel: kotlinx.coroutines.CancellationException) {
             throw cancel
@@ -1118,8 +1131,7 @@ class SearchViewModel(database: AppDatabase, availabilityContext: Context? = nul
     }
 
     private fun normalizeFilters(filters: AdvancedSearchFilters): AdvancedSearchFilters {
-        val hasRange = !filters.dateFrom.isNullOrBlank() || !filters.dateTo.isNullOrBlank()
-        return filters.copy(year = if (hasRange) null else filters.year)
+        return filters.copy(genres = Lab173TvCombinedFilterPolicy.effectiveMultiGenres(filters.genre, filters.genres))
     }
 
     /**
@@ -1623,6 +1635,7 @@ class SearchViewModel(database: AppDatabase, availabilityContext: Context? = nul
 
     // LAB182: Verify the titles actually returned by Italian providers.
     // Discover's first page is not a complete admissible-title set.
+    private val sourceChecks = Array(128) { Mutex() }
     private val sourceTmdbGate = Semaphore(4)
     private val sourceTmdbMutex = Mutex()
     private val sourceTmdbCache = mutableMapOf<Pair<String, AdvancedSearchFilters>, Boolean>()
@@ -1664,23 +1677,24 @@ class SearchViewModel(database: AppDatabase, availabilityContext: Context? = nul
                 }
                 if (!tmdbConfigured()) return@async null
                 val key = filterMatchKey(item).orEmpty() to filters
-                val known = sourceTmdbMutex.withLock { sourceTmdbCache[key] }
-                if (known != null) {
-                    if (known) onVerified(item)
-                    return@async item.takeIf { known }
-                }
-                val verified: Boolean? = try {
-                    sourceTmdbGate.withPermit {
-                        withTimeoutOrNull(7_000L) { verifyItalianSourceTitle(item, filters) }
+                val verified = sourceChecks[(key.hashCode() and Int.MAX_VALUE) % sourceChecks.size].withLock verify@{
+                    val known = sourceTmdbMutex.withLock { sourceTmdbCache[key] }
+                    if (known != null) return@verify known
+                    val verified: Boolean? = try {
+                        sourceTmdbGate.withPermit {
+                            withTimeoutOrNull(7_000L) { verifyItalianSourceTitle(item, filters) }
+                        }
+                    } catch (cancel: kotlinx.coroutines.CancellationException) {
+                        throw cancel
+                    } catch (e: Exception) {
+                        Log.w("SearchViewModel", "LAB182 metadata unavailable " + key, e)
+                        null
                     }
-                } catch (cancel: kotlinx.coroutines.CancellationException) {
-                    throw cancel
-                } catch (e: Exception) {
-                    Log.w("SearchViewModel", "LAB182 metadata unavailable " + key, e)
-                    null
-                }
-                if (verified != null) sourceTmdbMutex.withLock {
-                    sourceTmdbCache[key] = verified
+                    if (verified != null) sourceTmdbMutex.withLock {
+                        if (sourceTmdbCache.size >= 1024) sourceTmdbCache.remove(sourceTmdbCache.keys.first())
+                        sourceTmdbCache[key] = verified
+                    }
+                    verified
                 }
                 item.takeIf { verified == true }?.also { onVerified(it) }
             }
@@ -1779,7 +1793,7 @@ class SearchViewModel(database: AppDatabase, availabilityContext: Context? = nul
      * Keep source identity for playback and never require TMDb film credentials.
      * This separate path avoids injecting live channels into the general wall.
      */
-    fun searchLiveTv(query: String) = viewModelScope.launch(Dispatchers.IO) {
+    fun searchLiveTv(query: String) = latestSearch launch@{
         scanGeneration.incrementAndGet()
         ++activeIndexedSearchGeneration
         val generation = globalGeneration.incrementAndGet()
@@ -1818,7 +1832,7 @@ class SearchViewModel(database: AppDatabase, availabilityContext: Context? = nul
         query: String,
         currentLanguage: String,
         filters: AdvancedSearchFilters = AdvancedSearchFilters(italian = AdvancedSearchFilters.ItalianFilter.YES),
-    ) = viewModelScope.launch(Dispatchers.IO) {
+    ) = latestSearch launch@{
         // Search every Italian-language source live; the partial index is not a complete search.
         scanGeneration.incrementAndGet()
         ++activeIndexedSearchGeneration
@@ -1860,9 +1874,7 @@ class SearchViewModel(database: AppDatabase, availabilityContext: Context? = nul
         globalRepeatedRawByTarget.clear()
         globalLastRawByTarget.clear()
         globalFinishedTargets.clear()
-        sourceTmdbMutex.withLock {
-            sourceTmdbCache.clear()
-        }
+        // Entries are bounded and keyed by title, media type, year and all filters.
         globalPage = 1
         globalLoadingGeneration.set(-1)
         if (targets.isEmpty()) {

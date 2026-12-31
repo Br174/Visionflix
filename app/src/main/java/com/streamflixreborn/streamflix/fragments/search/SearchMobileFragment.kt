@@ -212,6 +212,12 @@ class SearchMobileFragment : Fragment() {
             binding.spCountry,
         )
 
+        binding.spGenre.onItemSelectedListener = object : android.widget.AdapterView.OnItemSelectedListener {
+            override fun onItemSelected(parent: android.widget.AdapterView<*>?, view: android.view.View?, position: Int, id: Long) {
+                if (position > 0 && parent?.selectedItemPosition == position) selectedGenres.clear()
+            }
+            override fun onNothingSelected(parent: android.widget.AdapterView<*>?) = Unit
+        }
         binding.spGenre.setOnLongClickListener { showMultiGenrePicker(); true }
         binding.btnApplyFilters.setOnClickListener { submitSearch() }
         binding.btnResetFilters.setOnClickListener {
@@ -373,7 +379,7 @@ class SearchMobileFragment : Fragment() {
                         .getOrElse(binding.spPlatform.selectedItemPosition) { com.streamflixreborn.streamflix.providers.AdvancedSearchFilters.PlatformFilter.ALL },
                     country = com.streamflixreborn.streamflix.providers.AdvancedSearchFilters.CountryFilter.entries
                         .getOrElse(binding.spCountry.selectedItemPosition) { com.streamflixreborn.streamflix.providers.AdvancedSearchFilters.CountryFilter.ALL },
-                    genres = selectedGenres.toSet(),
+                    genres = if (binding.spGenre.selectedItemPosition == 0) selectedGenres.toSet() else emptySet(),
                     actorId = viewModel.selectedActorId,
                     actorName = binding.etActorSearch.text?.toString().orEmpty().trim(),
                     directorId = viewModel.selectedDirectorId,
@@ -417,7 +423,7 @@ class SearchMobileFragment : Fragment() {
         binding.spPlatform.setSelection(saved.platform.ordinal.coerceAtMost(binding.spPlatform.count - 1), false)
         binding.spCountry.setSelection(saved.country.ordinal.coerceAtMost(binding.spCountry.count - 1), false)
         selectedGenres.clear()
-        selectedGenres.addAll(saved.genres)
+        selectedGenres.addAll(Lab173TvCombinedFilterPolicy.effectiveMultiGenres(saved.genre, saved.genres))
 
         suppressActorTextChange = true
         binding.etActorSearch.setText(saved.actorName)
