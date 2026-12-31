@@ -73,6 +73,60 @@ internal object CBUnoProvider : CB01Engine("CBUno", CbAddresses.UNO) {
 
     override suspend fun getMovies(page: Int) = items(cataloguePage(baseUrl.trimEnd('/') + if (page <= 1) "/" else "/page/$page/"), false).filterIsInstance<Movie>()
     override suspend fun getTvShows(page: Int) = items(cataloguePage(baseUrl.trimEnd('/') + "/serie-tv/page/$page/"), true).filterIsInstance<TvShow>()
+
+    private suspend fun <T> metadata(load: suspend () -> T): T? = try { load() }
+        catch (e: kotlinx.coroutines.CancellationException) { throw e }
+        catch (_: Exception) { null }
+
+    override suspend fun getMovie(id: String): Movie {
+        val doc = cataloguePage(id)
+        val title = CbUnoPage.title(doc)
+        val info = metadata { TmdbUtils.getMovie(title, language = language) }
+        return Movie(id=id, title=title, poster=info?.poster ?: CbUnoPage.poster(doc),
+            overview=info?.overview ?: CbUnoPage.overview(doc), trailer=info?.trailer,
+            genres=info?.genres.orEmpty(), cast=info?.cast.orEmpty(), rating=info?.rating,
+            released=info?.released?.let { "${it.get(java.util.Calendar.YEAR)}-${it.get(java.util.Calendar.MONTH) + 1}-${it.get(java.util.Calendar.DAY_OF_MONTH)}" },
+            runtime=info?.runtime, banner=info?.banner, imdbId=info?.imdbId)
+    }
+
+    override suspend fun getTvShow(id: String): TvShow {
+        val doc = cataloguePage(id)
+        val title = CbUnoPage.title(doc)
+        val info = metadata { TmdbUtils.getTvShow(title, language = language) }
+        val seasons = CbUnoPage.rows(doc).keys.map { it.first }.distinct().sorted().map {
+            Season(id="$id#s$it", number=it, title="Stagione $it")
+        }
+        return TvShow(id=id, title=title, seasons=seasons, poster=info?.poster ?: CbUnoPage.poster(doc),
+            overview=info?.overview ?: CbUnoPage.overview(doc), trailer=info?.trailer,
+            genres=info?.genres.orEmpty(), cast=info?.cast.orEmpty(), rating=info?.rating,
+            released=info?.released?.let { "${it.get(java.util.Calendar.YEAR)}-${it.get(java.util.Calendar.MONTH) + 1}-${it.get(java.util.Calendar.DAY_OF_MONTH)}" },
+            runtime=info?.runtime, banner=info?.banner, imdbId=info?.imdbId)
+    }
+
+    override suspend fun getEpisodesBySeason(seasonId: String): List<Episode> {
+        val page = seasonId.substringBefore("#s")
+        val n = seasonId.substringAfter("#s").substringBefore('#').toIntOrNull() ?: return emptyList()
+        return CbUnoPage.rows(cataloguePage(page)).keys.filter { it.first == n }.sortedBy { it.second }.map {
+            Episode(id="$page#s$n-e${it.second}", number=it.second, title="Episodio ${it.second}")
+        }
+    }
+
+    override suspend fun getServers(id: String, videoType: Video.Type): List<Video.Server> {
+        val page = id.substringBefore("#s")
+        val doc = cataloguePage(page)
+        val episode = (videoType as? Video.Type.Episode)?.let { it.season.number to it.number }
+        return CbUnoPage.readers(doc, doc.location().ifBlank { page }, episode)
+    }
+
+    override suspend fun getVideo(server: Video.Server): Video {
+        return try {
+            Lab201Playback.video(server).also {
+                if (it.source.isBlank()) throw IllegalStateException("CBUNO_EXTRACTION")
+            }
+        } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+        catch (e: Exception) { throw IllegalStateException("CBUNO_EXTRACTION", e) }
+    }
+
 }
 
 open class CB01Engine(

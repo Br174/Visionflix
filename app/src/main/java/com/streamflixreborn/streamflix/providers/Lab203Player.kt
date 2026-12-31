@@ -71,6 +71,9 @@ internal object Lab203Player {
             causes.any { it is java.net.UnknownHostException } -> "Dominio non raggiungibile"
             causes.any { it is java.net.SocketTimeoutException } -> "Tempo di risposta scaduto"
             causes.any { it is javax.net.ssl.SSLException } -> "Connessione sicura non riuscita"
+            "CBUNO_PAGE" in message -> "CBUno · Scheda non riconosciuta"
+            "CBUNO_EPISODE" in message -> "CBUno · Episodio assente nella scheda"
+            "CBUNO_NO_READER" in message -> "CBUno · Nessun lettore riconosciuto nella scheda"
             "ALT204_EMPTY" in message -> "Altadefinizione01 · Nessun lettore nella scheda, anche dopo la ricerca locale e il caricamento dinamico."
             Lab204Catalog.is451(error) -> "HTTP 451 · Accesso non disponibile per motivi legali"
             "RELAY_NO_MEDIA" in message -> "La pagina intermedia non ha restituito un video o un lettore compatibile"
@@ -81,6 +84,7 @@ internal object Lab203Player {
             "HTTP 429" in message -> "Troppe richieste (429)"
             "No extractors" in message -> "Lettore non supportato"
             "audio" in message.lowercase() -> "Traccia audio non compatibile"
+            "CBUNO_EXTRACTION" in message -> "CBUno · Lettore trovato, estrazione video fallita"
             else -> "Flusso video non recuperato"
         }
     }
