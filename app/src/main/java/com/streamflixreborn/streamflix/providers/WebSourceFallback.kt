@@ -99,7 +99,7 @@ object WebSourceFallback {
     }
 
     suspend fun fallbackPlaceholders(excludeProviderName: String? = null, type: Video.Type? = null, matches: MutableMap<String,AppAdapter.Item>? = null): List<Video.Server> {
-        val providers = if (com.streamflixreborn.streamflix.BuildConfig.APP_LAYOUT == "tv" && type is Video.Type.Movie)
+        val providers = if (com.streamflixreborn.streamflix.providers.TvProviderProfile.supported && type is Video.Type.Movie)
             configuredProviders(excludeProviderName, targetLanguage = "it", refresh = false)
         else configuredProviders(excludeProviderName, refresh = false)
             .sortedBy { when (it.name) { "CB01" -> 0; "StreamingCommunity" -> 1; else -> 2 } }
@@ -131,7 +131,7 @@ object WebSourceFallback {
     ): Video {
         val providerName = Uri.decode(placeholder.id.removePrefix(PLACEHOLDER_PREFIX))
         val eligible = if (videoType is Video.Type.Movie && videoType.searchItalianCatalogues) italianFilmProviders()
-        else if (com.streamflixreborn.streamflix.BuildConfig.APP_LAYOUT == "tv" && videoType is Video.Type.Movie)
+        else if (com.streamflixreborn.streamflix.providers.TvProviderProfile.supported && videoType is Video.Type.Movie)
             configuredProviders(targetLanguage = "it", refresh = false) else configuredProviders(refresh=false)
         val provider = eligible.firstOrNull { it.name == providerName }
             ?: throw Exception("Fonte alternativa non più disponibile: $providerName")
@@ -241,7 +241,7 @@ object WebSourceFallback {
             // CineSearch feed entries are a complete engine catalogue, not merely
             // healthy endpoint results. Keep every mapped engine selectable so the
             // updater and its own extractor can be tested independently.
-            if (com.streamflixreborn.streamflix.BuildConfig.APP_LAYOUT == "tv" &&
+            if (com.streamflixreborn.streamflix.providers.TvProviderProfile.supported &&
                 TvProviderProfile.current() == TvEngineGroupPolicy.Mode.CINESEARCH) {
                 CineSearchProviderCatalog.providers().forEach { provider ->
                     if (provider !is IptvProvider && provider !is TmdbProvider &&

@@ -49,7 +49,7 @@ class PlayerViewModel(
 
     // The catalogue-only fallback is allowed only when the origin really is TMDb/DMDB.
     // A concrete provider must always get the first attempt inside its own catalogue.
-    private val searchItalianCatalogues = com.streamflixreborn.streamflix.BuildConfig.APP_LAYOUT == "tv" &&
+    private val searchItalianCatalogues = com.streamflixreborn.streamflix.providers.TvProviderProfile.supported &&
         (videoType as? Video.Type.Movie)?.searchItalianCatalogues == true &&
         origin !is com.streamflixreborn.streamflix.providers.TmdbProvider
     val italianCatalogueOrigin: Boolean get() = origin is com.streamflixreborn.streamflix.providers.TmdbProvider ||
@@ -194,7 +194,7 @@ class PlayerViewModel(
             return@launch
         }
 
-        if (com.streamflixreborn.streamflix.BuildConfig.APP_LAYOUT == "tv" && videoType is Video.Type.Movie && !italianCatalogueOrigin) {
+        if (com.streamflixreborn.streamflix.providers.TvProviderProfile.supported && videoType is Video.Type.Movie && !italianCatalogueOrigin) {
             val message = if (provider is com.streamflixreborn.streamflix.providers.TmdbProvider)
                 "TMDb offre informazioni, non un flusso video autorizzato. Apri Dove guardare in Italia nella scheda del film."
             else "Questa fonte non è identificata come catalogo italiano."
@@ -229,7 +229,7 @@ class PlayerViewModel(
                 }
             }
             val others: suspend () -> List<Video.Server> = {
-                if (elsewhere && videoType is Video.Type.Movie && com.streamflixreborn.streamflix.BuildConfig.APP_LAYOUT == "tv") {
+                if (elsewhere && videoType is Video.Type.Movie && com.streamflixreborn.streamflix.providers.TvProviderProfile.supported) {
                     WebSourceFallback.tvAlternatives(provider.name,videoType,sessionReaders) {
                         if (tvReaders === sessionReaders) outcomes.add(it)
                     }
@@ -290,7 +290,7 @@ class PlayerViewModel(
         _state.emit(State.LoadingVideo(server))
         try {
             val provider = origin ?: throw Exception("Provider non disponibile")
-            if (com.streamflixreborn.streamflix.BuildConfig.APP_LAYOUT == "tv" && lastVideoType is Video.Type.Movie && !italianCatalogueOrigin)
+            if (com.streamflixreborn.streamflix.providers.TvProviderProfile.supported && lastVideoType is Video.Type.Movie && !italianCatalogueOrigin)
                 throw Exception("Sorgente film non italiana")
             require(aggregate || Lab202Scope.external(server) == externalOnly)
             val resolvedVideo = if ((externalOnly || aggregate) && WebSourceFallback.isFallbackPlaceholder(server)) {

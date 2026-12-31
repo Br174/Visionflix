@@ -55,9 +55,9 @@ object ProviderEndpointRegistry {
     private val profileScope = ThreadLocal<TvEngineGroupPolicy.Mode?>()
     private fun mode() = profileScope.get() ?: TvProviderProfile.current()
     internal fun currentRegistryMode(): TvEngineGroupPolicy.Mode = mode()
-    private val isTv get() = BuildConfig.APP_LAYOUT == "tv"
+    private val usesProfiles get() = com.streamflixreborn.streamflix.providers.TvProviderProfile.supported
     private const val CINE_FEED = "https://raw.githubusercontent.com/CineSearch/CineSearch/main/App/Providers/providers.json"
-    private fun tvFeedPriority(name: String): Boolean = isTv &&
+    private fun tvFeedPriority(name: String): Boolean = usesProfiles &&
         (mode() == TvEngineGroupPolicy.Mode.CINESEARCH ||
         name in setOf(Altadefinizione01Provider.name, AnimeUnityProvider.name, GuardaSerieProvider.name,
             EuroSeriesProvider.name, EuroArchiveProvider.name, EuroStreamingProvider.name))
@@ -110,7 +110,7 @@ object ProviderEndpointRegistry {
     private fun key(prefix: String, providerName: String) =
         prefix + "_" + providerName.lowercase().replace(Regex("[^a-z0-9]+"), "_")
 
-    private fun unifiedCommunity(name: String) = (isTv || BuildConfig.APP_LAYOUT == "mobile") && name == "StreamingCommunity"
+    private fun unifiedCommunity(name: String) = usesProfiles && name == "StreamingCommunity"
 
     // Import the previously separate domain setting once per profile. Never revive history.
     @Synchronized
@@ -144,7 +144,7 @@ object ProviderEndpointRegistry {
     fun effectiveBaseUrl(providerName: String, builtInBaseUrl: String): String {
         val value = rawAddress(providerName, builtInBaseUrl)
         val other = CbAddresses.other(providerName) ?: return value
-        if (!isTv) return value
+        if (!usesProfiles) return value
         val peer = rawAddress(other, if (other == "CB01") CbAddresses.ONE else CbAddresses.UNO)
         return CbAddresses.resolve(providerName, value, peer)
     }
@@ -210,7 +210,7 @@ object ProviderEndpointRegistry {
 
     fun saveManualEndpoint(providerName: String, rawUrl: String): Boolean {
         val url = normalizeUrl(rawUrl) ?: return false
-        if (isTv) CbAddresses.other(providerName)?.let { peer ->
+        if (usesProfiles) CbAddresses.other(providerName)?.let { peer ->
             val current = rawAddress(peer, if (peer == "CB01") CbAddresses.ONE else CbAddresses.UNO)
             if (CbAddresses.resolve(providerName, url, current) != url || CbAddresses.host(current) == CbAddresses.host(url)) return false
         }
@@ -274,7 +274,7 @@ object ProviderEndpointRegistry {
         cachedRemoteEntries("it").any { it.engineName == name && it.healthy }
 
     fun cachedRemoteEntries(language: String? = null): List<RemoteEntry> {
-        if (isTv && mode() == TvEngineGroupPolicy.Mode.ORIGINAL) return emptyList()
+        if (usesProfiles && mode() == TvEngineGroupPolicy.Mode.ORIGINAL) return emptyList()
         val raw = runCatching { prefs().getString(KEY_REMOTE, null) }.getOrNull() ?: return emptyList()
         return runCatching {
             val array = JSONArray(raw)
@@ -336,13 +336,13 @@ object ProviderEndpointRegistry {
             .filter { it.language.startsWith("it", true) }.all { it in managed }
         if (!force && now - lastRefresh in 0L until REFRESH_TTL_MS) {
             val cached = cachedRemoteEntries()
-            if (full && (cached.isNotEmpty() || (isTv && mode() == TvEngineGroupPolicy.Mode.ORIGINAL))) return@withContext cached
+            if (full && (cached.isNotEmpty() || (usesProfiles && mode() == TvEngineGroupPolicy.Mode.ORIGINAL))) return@withContext cached
             if (managed.isNotEmpty() && managed.all { item ->
                     cached.any { it.healthy && it.engineName==item.name && it.url.trimEnd('/')==item.baseUrl.trimEnd('/') }
                 }) return@withContext cached
         }
 
-        val cineMode = isTv && mode() == TvEngineGroupPolicy.Mode.CINESEARCH
+        val cineMode = usesProfiles && mode() == TvEngineGroupPolicy.Mode.CINESEARCH
         // CineSearch is the sole remote registry; legacy Pastebin/web lists are disabled.
         val sourceUrls = emptyList<String>()
         val cineEntries = if (cineMode) runCatching { readCineFeed() }.getOrNull() else emptyList()
@@ -357,7 +357,7 @@ object ProviderEndpointRegistry {
             } }.awaitAll()
         }
         val rawEntries = lists.filterNotNull().flatten()
-        if (!isTv && full && lists.none { it == null }) Lab200Sources.refresh(rawEntries)
+        if (!usesProfiles && full && lists.none { it == null }) Lab200Sources.refresh(rawEntries)
 
         val providerByName = providers.associateBy { it.name }.toMutableMap()
         if (providers.any { it === EuroStreamingProvider }) {
@@ -480,7 +480,7 @@ object ProviderEndpointRegistry {
                 runCatching { engine.onEndpointSelectionChanged() }
             }
         }
-        if (full && lists.none { it == null } && (!cineMode || cineEntries != null) && (checked.any { it.healthy } || (!cineMode && isTv)))
+        if (full && lists.none { it == null } && (!cineMode || cineEntries != null) && (checked.any { it.healthy } || (!cineMode && usesProfiles)))
             runCatching { prefs().edit().putLong(KEY_REFRESH_AT, now).apply() }
         updated.filter { it.enabled && it.engineName in providerByName }
         }

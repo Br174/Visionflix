@@ -5,16 +5,18 @@ import com.streamflixreborn.streamflix.BuildConfig
 import com.streamflixreborn.streamflix.StreamFlixApp
 
 internal object TvProviderProfile {
+    fun supportsLayout(layout: String) = layout == "tv" || layout == "mobile"
+    val supported get() = supportsLayout(BuildConfig.APP_LAYOUT)
     private const val KEY = "TV_ENGINE_MODE"
     fun prefs(context: Context) = context.applicationContext.getSharedPreferences(
         BuildConfig.APPLICATION_ID + ".tv_engine_profile", Context.MODE_PRIVATE)
     fun current(): TvEngineGroupPolicy.Mode {
-        if (BuildConfig.APP_LAYOUT != "tv") return TvEngineGroupPolicy.Mode.ORIGINAL
+        if (!supported) return TvEngineGroupPolicy.Mode.ORIGINAL
         return runCatching { TvEngineGroupPolicy.mode(true,prefs(StreamFlixApp.instance).getString(KEY, null)) }
             .getOrDefault(TvEngineGroupPolicy.Mode.ORIGINAL)
     }
     fun select(context: Context, mode: TvEngineGroupPolicy.Mode): Boolean =
-        BuildConfig.APP_LAYOUT == "tv" && prefs(context).edit().putString(KEY,mode.name).commit()
+        supported && prefs(context).edit().putString(KEY,mode.name).commit()
     fun remember(context: Context, mode: TvEngineGroupPolicy.Mode, provider: String?) {
         prefs(context).edit().putString("provider_" + mode.name,provider).apply()
     }
@@ -36,7 +38,7 @@ internal object TvProviderProfile {
     }
     /** Shared entry point for the TV preference and actual Android regression tests. */
     fun switchProfile(context: Context, target: TvEngineGroupPolicy.Mode): Boolean {
-        if (BuildConfig.APP_LAYOUT != "tv") return false
+        if (!supported) return false
         val oldMode = current()
         if (oldMode == target) return true
         val preferences = com.streamflixreborn.streamflix.utils.UserPreferences

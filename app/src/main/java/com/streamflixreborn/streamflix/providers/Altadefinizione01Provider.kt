@@ -663,7 +663,7 @@ open class AltadefinizioneEngine(
         val additional = Lab204Alta.discover(doc,Lab201Playback.page(baseUrl,id,name),videoType)
         var mirrors = emptyList<Video.Server>()
         fun combined(rest: List<Video.Server>) =
-            if (com.streamflixreborn.streamflix.BuildConfig.APP_LAYOUT == "tv")
+            if (com.streamflixreborn.streamflix.providers.TvProviderProfile.supported)
                 (mirrors + rest).distinctBy { it.src.ifBlank { it.id } }
             else rest
         val guardahdIframe = doc.selectFirst("iframe[src*='guardahd.stream'], iframe[data-src*='guardahd.stream']")
@@ -688,7 +688,7 @@ open class AltadefinizioneEngine(
                     }
                     .filter { it.src.isNotBlank() }
                 if (servers.isNotEmpty()) {
-                    if (com.streamflixreborn.streamflix.BuildConfig.APP_LAYOUT != "tv") return (servers + additional).distinctBy { it.src }
+                    if (!com.streamflixreborn.streamflix.providers.TvProviderProfile.supported) return (servers + additional).distinctBy { it.src }
                     mirrors = servers
                 }
             } catch (e: Exception) {

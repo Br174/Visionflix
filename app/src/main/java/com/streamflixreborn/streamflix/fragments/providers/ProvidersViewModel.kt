@@ -96,7 +96,7 @@ class ProvidersViewModel : ViewModel() {
                         .thenBy { it.name.lowercase(Locale.ROOT) }
                 )
 
-                val remoteModels = (if (com.streamflixreborn.streamflix.BuildConfig.APP_LAYOUT == "tv") emptyList() else remoteEntries).filter { it.engineName != AdaptiveCinemaProvider.name || (it.healthy && AdaptiveCinemaProvider.ready(it.url)) }
+                val remoteModels = (if (com.streamflixreborn.streamflix.providers.TvProviderProfile.supported) emptyList() else remoteEntries).filter { it.engineName != AdaptiveCinemaProvider.name || (it.healthy && AdaptiveCinemaProvider.ready(it.url)) }
                     .filter { entry ->
                         !isFavoritesFilter && (selectedLanguage == null || entry.language == selectedLanguage)
                     }

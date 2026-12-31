@@ -140,7 +140,7 @@ interface Provider {
         )
 
         // Variants are TV-only and never enter the original engine.
-        val allProviders: Map<Provider, ProviderSupport> get() = if (com.streamflixreborn.streamflix.BuildConfig.APP_LAYOUT == "tv")
+        val allProviders: Map<Provider, ProviderSupport> get() = if (com.streamflixreborn.streamflix.providers.TvProviderProfile.supported)
             builtInProviders + mapOf(CBUnoProvider to ProviderSupport(true,true), AltadefinizioneAltProvider to ProviderSupport(true,true))
             else builtInProviders
 
@@ -153,7 +153,7 @@ interface Provider {
         // hidden in the original Vision engine until verified, but are visible in
         // CineSearch so their own engine can be tested and updated independently.
         val providers: Map<Provider, ProviderSupport> get() {
-            val cineSearch = com.streamflixreborn.streamflix.BuildConfig.APP_LAYOUT == "tv" &&
+            val cineSearch = com.streamflixreborn.streamflix.providers.TvProviderProfile.supported &&
                 TvProviderProfile.current() == TvEngineGroupPolicy.Mode.CINESEARCH
             return registryProviders.filterKeys {
                 cineSearch || !TvEngineGroupPolicy.isVariant(it.name) ||

@@ -142,7 +142,7 @@ class SearchViewModel(database: AppDatabase, availabilityContext: Context? = nul
         // Only explicit verified-audio preference filters catalog visibility.
         // Neutral and original-language modes preserve metadata even when audio is unknown.
         if (advancedFilters.italian.requiresVerifiedItalian) movieGate.check(result, lastSearchProviderName, advancedFilters.italian) { checked -> emit(checked) }
-        else if (BuildConfig.APP_LAYOUT == "tv") movieGate.check(result, lastSearchProviderName, advancedFilters.italian) { checked -> emit(checked) }
+        else if (com.streamflixreborn.streamflix.providers.TvProviderProfile.supported) movieGate.check(result, lastSearchProviderName, advancedFilters.italian) { checked -> emit(checked) }
         else emit(result)
     }.flowOn(Dispatchers.IO)
 
@@ -697,7 +697,7 @@ class SearchViewModel(database: AppDatabase, availabilityContext: Context? = nul
         try {
             val provider = UserPreferences.currentProvider
                 ?: throw IllegalStateException("Seleziona prima un provider")
-            if (BuildConfig.APP_LAYOUT == "tv" && provider !is IptvProvider &&
+            if (com.streamflixreborn.streamflix.providers.TvProviderProfile.supported && provider !is IptvProvider &&
                 !StrictItalianSearchPolicy.italianCatalogue(provider.language)) {
                 searchGlobal(query, "it", filters)
                 return
@@ -726,7 +726,7 @@ class SearchViewModel(database: AppDatabase, availabilityContext: Context? = nul
             // No items -> RecyclerView never binds a last poster, so its scroll
             // listener cannot request the next page. Continue on the same native
             // source automatically until matching posters or source exhaustion.
-            val emptyVisible = filtered.isEmpty() || (BuildConfig.APP_LAYOUT == "tv" &&
+            val emptyVisible = filtered.isEmpty() || (com.streamflixreborn.streamflix.providers.TvProviderProfile.supported &&
                 !movieGate.hasVisible(filtered, false, provider.name, filters.italian))
             if (emptyVisible && (filters.isActive || archiveSearch(provider, query)) && hasMore) loadMore()
         } catch (e: kotlinx.coroutines.CancellationException) { throw e
@@ -914,7 +914,7 @@ class SearchViewModel(database: AppDatabase, availabilityContext: Context? = nul
             }
             if (!typeOk) return@filter false
 
-            if (BuildConfig.APP_LAYOUT != "tv" && item !is Movie && filters.italian == AdvancedSearchFilters.ItalianFilter.YES) {
+            if (!com.streamflixreborn.streamflix.providers.TvProviderProfile.supported && item !is Movie && filters.italian == AdvancedSearchFilters.ItalianFilter.YES) {
                 // LAB186: Italian provider/TMDb translation does not prove dubbed
                 // audio. Reject documented subtitle-only editions and source-
                 // specific foreign tracks observed by the real player.
@@ -1010,7 +1010,7 @@ class SearchViewModel(database: AppDatabase, availabilityContext: Context? = nul
 
     /** One unfiltered provider API page, then optional filters; never skip pages. */
     private fun useCbUnoFilters(provider: Provider, f: AdvancedSearchFilters) =
-        BuildConfig.APP_LAYOUT == "tv" && provider === com.streamflixreborn.streamflix.providers.CBUnoProvider &&
+        com.streamflixreborn.streamflix.providers.TvProviderProfile.supported && provider === com.streamflixreborn.streamflix.providers.CBUnoProvider &&
             (f.year != null || f.effectiveGenres.isNotEmpty() || f.country != AdvancedSearchFilters.CountryFilter.ALL)
 
     private suspend fun cbUnoPage(text: String, filters: AdvancedSearchFilters, index: Int):
@@ -1084,7 +1084,7 @@ class SearchViewModel(database: AppDatabase, availabilityContext: Context? = nul
             var rawRepeated = 0
             var lastSignature: String? = null
             var sourceHasMore = true
-            val initialVisible = BuildConfig.APP_LAYOUT != "tv" || movieGate.hasVisible(initial.results, false, provider.name, advancedFilters.italian)
+            val initialVisible = !com.streamflixreborn.streamflix.providers.TvProviderProfile.supported || movieGate.hasVisible(initial.results, false, provider.name, advancedFilters.italian)
             fun needsVisible(): Boolean = additions.isEmpty() || (!initialVisible && !movieGate.hasVisible(additions, false, provider.name, advancedFilters.italian))
             while (batch < Lab170NativePagingPolicy.MAX_SCAN_BATCH &&
                 needsVisible() && sourceHasMore) {
@@ -2050,7 +2050,7 @@ class SearchViewModel(database: AppDatabase, availabilityContext: Context? = nul
             // can trigger load-more; start the native on-demand scanner once.
             val wall = _state.value as? State.SuccessGlobalSearching
             if (advancedFilters.isActive && wall != null &&
-                (wall.catalog.posters.isEmpty() || (BuildConfig.APP_LAYOUT == "tv" &&
+                (wall.catalog.posters.isEmpty() || (com.streamflixreborn.streamflix.providers.TvProviderProfile.supported &&
                     !movieGate.hasVisible(wall.catalog.alternatives.values.flatten(), true, audioMode = advancedFilters.italian))) && wall.hasMore) loadMoreGlobal()
         }
     }
@@ -2162,7 +2162,7 @@ class SearchViewModel(database: AppDatabase, availabilityContext: Context? = nul
                                             // registered and will be retried on the next search.
                                             globalFinishedTargets.add(index)
                                         }
-                                        nextAdded += if (BuildConfig.APP_LAYOUT == "tv")
+                                        nextAdded += if (com.streamflixreborn.streamflix.providers.TvProviderProfile.supported)
                                             fresh.count { movieGate.hasVisible(listOf(it), true, audioMode = advancedFilters.italian) } else fresh.size
                                         updated[index] = ProviderResult(engine,
                                             ProviderResult.State.Success(prior + fresh),

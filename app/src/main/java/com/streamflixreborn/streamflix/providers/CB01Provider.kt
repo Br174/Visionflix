@@ -33,7 +33,7 @@ import okhttp3.ResponseBody
 import java.util.concurrent.TimeUnit
 import org.json.JSONObject
 
-object CB01Provider : CB01Engine("CB01", if (com.streamflixreborn.streamflix.BuildConfig.APP_LAYOUT == "tv") CbAddresses.ONE else "https://cb01official.uno")
+object CB01Provider : CB01Engine("CB01", if (com.streamflixreborn.streamflix.providers.TvProviderProfile.supported) CbAddresses.ONE else "https://cb01official.uno")
 
 internal object CBUnoProvider : CB01Engine("CBUno", CbAddresses.UNO) {
     override val logo: String get() = "$baseUrl/templates/CINEBLOG01/img/favicon.ico"
