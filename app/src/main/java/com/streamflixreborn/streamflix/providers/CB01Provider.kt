@@ -33,9 +33,47 @@ import okhttp3.ResponseBody
 import java.util.concurrent.TimeUnit
 import org.json.JSONObject
 
-object CB01Provider : CB01Engine("CB01", "https://cb01official.uno")
+object CB01Provider : CB01Engine("CB01", if (com.streamflixreborn.streamflix.BuildConfig.APP_LAYOUT == "tv") CbAddresses.ONE else "https://cb01official.uno")
 
-internal object CBUnoProvider : CB01Engine("CBUno", "https://cb01official.uno")
+internal object CBUnoProvider : CB01Engine("CBUno", CbAddresses.UNO) {
+    override val logo: String get() = "$baseUrl/templates/CINEBLOG01/img/favicon.ico"
+
+    override suspend fun getHome(): List<Category> {
+        val doc = cataloguePage(baseUrl.trimEnd('/') + "/")
+        return categories(doc)
+    }
+
+    private fun categories(doc: Document): List<Category> = listOfNotNull(
+        items(doc, false).filterIsInstance<Movie>().takeIf { it.isNotEmpty() }?.let { Category(name="Film", list=it) },
+        items(doc, true).filterIsInstance<TvShow>().takeIf { it.isNotEmpty() }?.let { Category(name="Serie TV", list=it) }
+    )
+
+    internal fun items(doc: Document, series: Boolean?): List<AppAdapter.Item> {
+        val seen = hashSetOf<String>()
+        return doc.select("article, .shortstory, .short, .movie-item, .th-item, .item-film, .card.mp-post, #dle-content > div").mapNotNull { card ->
+            val link = card.selectFirst("h2 a[href], h3 a[href], .title a[href], a.th-in[href], a[href$=.html]") ?: return@mapNotNull null
+            val url = link.absUrl("href")
+            val title = link.selectFirst(".th-title, .title, h2, h3")?.text()?.trim()?.takeIf { it.isNotBlank() }
+                ?: link.text().trim().ifBlank { link.attr("title").trim() }
+            if (!url.startsWith("http") || title.isBlank() || !seen.add(url)) return@mapNotNull null
+            val tv = Regex("serie[- ]?tv|stagione|episodi", RegexOption.IGNORE_CASE).containsMatchIn("$url $title")
+            if (series != null && series != tv) return@mapNotNull null
+            val image = card.selectFirst("img")
+            val poster = image?.absUrl("data-src").orEmpty().ifBlank { image?.absUrl("src").orEmpty() }
+            if (tv) TvShow(id=url, title=title, poster=poster) else Movie(id=url, title=title, poster=poster)
+        }
+    }
+
+    override suspend fun search(query: String, page: Int): List<AppAdapter.Item> {
+        val root = baseUrl.trimEnd('/')
+        if (query.isBlank()) return items(cataloguePage(if (page <= 1) "$root/" else "$root/page/$page/"), null)
+        val q = java.net.URLEncoder.encode(query.trim(), "UTF-8")
+        return items(cataloguePage("$root/index.php?do=search&subaction=search&story=$q&search_start=$page"), null)
+    }
+
+    override suspend fun getMovies(page: Int) = items(cataloguePage(baseUrl.trimEnd('/') + if (page <= 1) "/" else "/page/$page/"), false).filterIsInstance<Movie>()
+    override suspend fun getTvShows(page: Int) = items(cataloguePage(baseUrl.trimEnd('/') + "/serie-tv/page/$page/"), true).filterIsInstance<TvShow>()
+}
 
 open class CB01Engine(
     override val name: String,
@@ -106,6 +144,8 @@ open class CB01Engine(
 
     private var serviceUrl: String? = null
     private var serviceCache: CB01Service? = null
+    protected suspend fun cataloguePage(url: String): Document = service.getPage(url)
+
     private val service: CB01Service
         get() {
             val currentUrl = baseUrl

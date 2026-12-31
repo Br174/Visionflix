@@ -75,7 +75,7 @@ internal object TvEngineGroupPolicy {
     fun parseFeed(json: String): List<Endpoint> {
         val root = JsonParser.parseString(json).asJsonObject.getAsJsonObject("providers")
             ?: throw IllegalArgumentException("Invalid provider registry")
-        return feedNames.mapNotNull { (id, engine) ->
+        val entries = feedNames.mapNotNull { (id, engine) ->
             val item = root.get(id)?.takeIf { it.isJsonObject }?.asJsonObject ?: return@mapNotNull null
             fun field(key: String) = item.get(key)?.takeIf {
                 it.isJsonPrimitive && it.asJsonPrimitive.isString
@@ -85,5 +85,11 @@ internal object TvEngineGroupPolicy {
             if (!uri.path.isNullOrEmpty() || uri.query != null || uri.fragment != null) return@mapNotNull null
             Endpoint(engine, endpoint, https(field("logoUrl")))
         }.distinctBy { it.engine }
+        return entries.filter { row ->
+            val other = CbAddresses.other(row.engine) ?: return@filter true
+            val peer = entries.firstOrNull { it.engine == other }?.url.orEmpty()
+            CbAddresses.host(row.url) != CbAddresses.host(peer) &&
+                CbAddresses.resolve(row.engine, row.url, peer) == row.url
+        }
     }
 }

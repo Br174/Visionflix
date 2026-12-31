@@ -141,7 +141,15 @@ object ProviderEndpointRegistry {
         return true
     }
 
-    fun effectiveBaseUrl(providerName: String, builtInBaseUrl: String): String =
+    fun effectiveBaseUrl(providerName: String, builtInBaseUrl: String): String {
+        val value = rawAddress(providerName, builtInBaseUrl)
+        val other = CbAddresses.other(providerName) ?: return value
+        if (!isTv) return value
+        val peer = rawAddress(other, if (other == "CB01") CbAddresses.ONE else CbAddresses.UNO)
+        return CbAddresses.resolve(providerName, value, peer)
+    }
+
+    private fun rawAddress(providerName: String, builtInBaseUrl: String): String =
         runCatching {
             val p = prefs()
             val candidate = trial.get()?.takeIf { it.first == providerName }?.second
@@ -202,6 +210,10 @@ object ProviderEndpointRegistry {
 
     fun saveManualEndpoint(providerName: String, rawUrl: String): Boolean {
         val url = normalizeUrl(rawUrl) ?: return false
+        if (isTv) CbAddresses.other(providerName)?.let { peer ->
+            val current = rawAddress(peer, if (peer == "CB01") CbAddresses.ONE else CbAddresses.UNO)
+            if (CbAddresses.resolve(providerName, url, current) != url || CbAddresses.host(current) == CbAddresses.host(url)) return false
+        }
         return runCatching {
             val history = (listOf(url) + manualHistory(providerName))
                 .map { it.trimEnd('/') }
