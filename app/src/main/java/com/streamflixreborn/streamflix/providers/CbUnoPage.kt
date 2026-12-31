@@ -19,16 +19,46 @@ internal object CbUnoPage {
     fun overview(doc: Document) = doc.selectFirst("[itemprop=description], .full-text, .description, .trama")?.text()
         ?: doc.selectFirst("meta[name=description]")?.attr("content")
 
+    fun seriesUrl(root: String, page: Int): String =
+        root.trimEnd('/') + "/serie-tv-streaming/" + if (page > 1) "page/$page/" else ""
+
+    private val seasonLabel = Regex("""(?i)\bstagione\s*(\d{1,3})\b""")
+    private val episodeLabel = Regex("""(?i)^(?:episodio|ep\.?)\s*(\d{1,4})\b""")
+
+    fun series(doc: Document): List<TvShow> {
+        val scope = doc.selectFirst("#dle-content") ?: doc
+        val seen = hashSetOf<String>()
+        return scope.select("h3 a[href], h2 a[href], article .title a[href]").mapNotNull { link ->
+            if (link.closest(excluded) != null) return@mapNotNull null
+            val title = link.text().trim().ifBlank { link.attr("title").trim() }
+            val url = link.absUrl("href")
+            val card = link.closest("article, .shortstory, .short, .movie-item, .th-item, .item-film, .card.mp-post, #dle-content > div")
+                ?: link.parent()?.parent()
+            if (!seasonLabel.containsMatchIn(title) && !title.contains("Serie TV", true) &&
+                !card?.text().orEmpty().contains("Serie TV/", true)) return@mapNotNull null
+            if (title.isBlank() || !url.startsWith("http") || !seen.add(url)) return@mapNotNull null
+            val image = card?.selectFirst("img")
+            val poster = listOf("data-src", "data-original", "data-lazy-src", "src")
+                .firstNotNullOfOrNull { key -> image?.absUrl(key)?.takeIf { it.startsWith("http") } }
+            TvShow(id=url, title=title, poster=poster)
+        }
+    }
+
     fun rows(doc: Document): Map<Pair<Int, Int>, List<Element>> {
         val result = linkedMapOf<Pair<Int,Int>, MutableList<Element>>()
-        for (el in doc.select("[data-episode], [data-num], .ep-item, .episode, .episodes li, .seasons li, tr, a[data-link], #dle-content p")) {
+        val pageSeason = sequenceOf(doc.selectFirst("h1")?.text(), doc.selectFirst("meta[property=og:title]")?.attr("content"), doc.title())
+            .firstNotNullOfOrNull { seasonLabel.find(it.orEmpty())?.groupValues?.get(1)?.toIntOrNull() }
+        for (el in doc.select("li, [data-episode], [data-num], .ep-item, .episode, .episodes li, .seasons li, tr, a[data-link], #dle-content p")) {
             if (el.closest(excluded) != null) continue
             val label = el.attr("data-episode").ifBlank { el.attr("data-num") }.ifBlank { el.text() }.trim()
+            val named = episodeLabel.find(label)?.groupValues?.get(1)?.toIntOrNull()
+            if (el.tagName() == "li" && named == null && !el.hasAttr("data-episode") && !el.hasAttr("data-num") &&
+                el.closest(".episodes, .seasons, .episode, .ep-item") == null && !pair.containsMatchIn(label)) continue
             val m = pair.find(label)
             val group = el.closest("[data-season], [id^=season-], [id^=season_], [id^=stagione-]")
             val season = m?.groupValues?.get(1)?.toIntOrNull() ?: group?.attr("data-season")?.toIntOrNull()
-                ?: group?.id()?.dropWhile { !it.isDigit() }?.toIntOrNull() ?: continue
-            val number = m?.groupValues?.get(2)?.toIntOrNull() ?: label.toIntOrNull() ?: continue
+                ?: group?.id()?.dropWhile { !it.isDigit() }?.toIntOrNull() ?: pageSeason ?: continue
+            val number = m?.groupValues?.get(2)?.toIntOrNull() ?: named ?: label.toIntOrNull() ?: continue
             val row = el.closest("li, tr, .episode, .ep-item") ?: el
             if (row.select("[data-episode], [data-num]").size > 1 && row !== el) {
                 result.getOrPut(season to number) { mutableListOf() }.add(el)

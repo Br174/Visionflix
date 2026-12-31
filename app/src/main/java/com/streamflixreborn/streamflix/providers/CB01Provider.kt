@@ -72,7 +72,10 @@ internal object CBUnoProvider : CB01Engine("CBUno", CbAddresses.UNO) {
     }
 
     override suspend fun getMovies(page: Int) = items(cataloguePage(baseUrl.trimEnd('/') + if (page <= 1) "/" else "/page/$page/"), false).filterIsInstance<Movie>()
-    override suspend fun getTvShows(page: Int) = items(cataloguePage(baseUrl.trimEnd('/') + "/serie-tv/page/$page/"), true).filterIsInstance<TvShow>()
+    override suspend fun getTvShows(page: Int): List<TvShow> {
+        val doc = cataloguePage(CbUnoPage.seriesUrl(baseUrl, page))
+        return CbUnoPage.series(doc).ifEmpty { items(doc, true).filterIsInstance<TvShow>() }
+    }
 
     private suspend fun <T> metadata(load: suspend () -> T): T? = try { load() }
         catch (e: kotlinx.coroutines.CancellationException) { throw e }
