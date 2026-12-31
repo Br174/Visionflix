@@ -711,6 +711,7 @@ class SearchViewModel(database: AppDatabase, availabilityContext: Context? = nul
             val results = when {
                 provider is TmdbProvider && (filters.isActive || query.isNotBlank()) ->
                     searchTmdbAdvanced(provider, query, filters, targetPage)
+                useCbUnoFilters(provider, filters) -> cbUnoPage(query, filters, targetPage).second
                 filters.isActive -> searchProviderAdvanced(provider, query, filters, targetPage)
                 query.isBlank() -> browseProvider(provider, targetPage)
                 else -> searchProviderWithRecovery(provider, query, targetPage)
@@ -1008,6 +1009,20 @@ class SearchViewModel(database: AppDatabase, availabilityContext: Context? = nul
     }
 
     /** One unfiltered provider API page, then optional filters; never skip pages. */
+    private fun useCbUnoFilters(provider: Provider, f: AdvancedSearchFilters) =
+        BuildConfig.APP_LAYOUT == "tv" && provider === com.streamflixreborn.streamflix.providers.CBUnoProvider &&
+            (f.year != null || f.effectiveGenres.isNotEmpty() || f.country != AdvancedSearchFilters.CountryFilter.ALL)
+
+    private suspend fun cbUnoPage(text: String, filters: AdvancedSearchFilters, index: Int):
+        Pair<List<AppAdapter.Item>, List<AppAdapter.Item>> {
+        val engine = com.streamflixreborn.streamflix.providers.CBUnoProvider
+        val batches = engine.filterPage(text,filters,index)
+        val shown = batches.flatMap { batch ->
+            searchProviderAdvanced(engine,text,batch.remaining,index,providedPage=batch.raw)
+        }.distinctBy { it.searchIdentityKey() }
+        return batches.flatMap { it.raw } to applyProviderFilters(shown,filters,trustMetadata=true)
+    }
+
     private suspend fun nativeProviderPage(
         provider: Provider, pageIndex: Int, filters: AdvancedSearchFilters,
         text: String,
@@ -1017,6 +1032,7 @@ class SearchViewModel(database: AppDatabase, availabilityContext: Context? = nul
             val direct = searchTmdbAdvanced(provider, text, filters, pageIndex)
             return direct to direct
         }
+        if (useCbUnoFilters(provider,filters)) return cbUnoPage(text,filters,pageIndex)
         // Engines with a single native search page can still expose many archive pages.
         if (pageIndex > 1 && archiveSearch(provider, text)) {
             val rawPage = browseProvider(provider, pageIndex - 1, filters.type)

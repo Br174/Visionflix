@@ -43,6 +43,40 @@ internal object CBUnoProvider : CB01Engine("CBUno", CbAddresses.UNO) {
         return categories(doc)
     }
 
+    internal suspend fun filterPage(text: String, filters: AdvancedSearchFilters, page: Int): List<CbUnoFilters.Batch> {
+        val root = baseUrl.trimEnd('/')
+        if (text.isNotBlank()) {
+            val q = java.net.URLEncoder.encode(text.trim(), "UTF-8")
+            val doc = cataloguePage("$root/index.php?do=search&subaction=search&story=$q&search_start=$page")
+            return listOf(CbUnoFilters.Batch(CbUnoFilters.cards(doc,null), filters))
+        }
+        val batches = mutableListOf<CbUnoFilters.Batch>()
+        if (filters.type != AdvancedSearchFilters.ContentType.TV) {
+            val home = cataloguePage("$root/")
+            val route = CbUnoFilters.select(CbUnoFilters.routes(home,root),filters)
+            val native = route?.let {
+                try { cataloguePage(CbUnoFilters.page(it.url,page)) }
+                catch (cancel: kotlinx.coroutines.CancellationException) { throw cancel }
+                catch (_: Exception) { null }
+            }
+            val valid = native?.takeIf { doc ->
+                val path = java.net.URI(doc.location().ifBlank { CbUnoFilters.page(requireNotNull(route).url,page) }).path
+                !path.isNullOrBlank() && path != "/"
+            }
+            val doc = valid ?: if (page <= 1) home else cataloguePage("$root/page/$page/")
+            batches.add(CbUnoFilters.Batch(CbUnoFilters.cards(doc,false),
+                CbUnoFilters.remaining(filters,if (valid != null) route else null)))
+        }
+        if (filters.type != AdvancedSearchFilters.ContentType.MOVIE) {
+            try {
+                val doc = cataloguePage(CbUnoPage.seriesUrl(root,page))
+                batches.add(CbUnoFilters.Batch(CbUnoFilters.cards(doc,true),filters))
+            } catch (cancel: kotlinx.coroutines.CancellationException) { throw cancel }
+            catch (e: Exception) { if (batches.isEmpty()) throw e }
+        }
+        return batches
+    }
+
     private fun categories(doc: Document): List<Category> = listOfNotNull(
         items(doc, false).filterIsInstance<Movie>().takeIf { it.isNotEmpty() }?.let { Category(name="Film", list=it) },
         items(doc, true).filterIsInstance<TvShow>().takeIf { it.isNotEmpty() }?.let { Category(name="Serie TV", list=it) }
