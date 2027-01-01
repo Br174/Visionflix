@@ -475,8 +475,14 @@ open class CB01Engine(
         }
     }
 
+    private suspend fun moviePage(id: String): Pair<String, Document> {
+        val root = baseUrl
+        val api = service
+        return Cb01MoviePage.load(root, id, { api.getPage(it) }, { api.searchMovies(it) })
+    }
+
     override suspend fun getMovie(id: String): Movie {
-        val doc = service.getPage(id)
+        val (pageUrl, doc) = moviePage(id)
 
         val rawTitle = doc.selectFirst("span.breadcrumb_last")?.text()?.trim()
             ?: doc.selectFirst("h1, h2")?.text()?.trim()
@@ -490,7 +496,7 @@ open class CB01Engine(
         val poster = tmdbMovie?.poster ?: doc.selectFirst("div.sequex-featured-img.s-post img[src]")?.attr("src")
 
         return Movie(
-            id = id,
+            id = pageUrl,
             title = title,
             poster = poster,
             overview = tmdbMovie?.overview ?: doc.select("div.ignore-css > p").firstOrNull { !it.text().contains("DURATA", true) }?.text()?.replace(Regex("\\s*\\+?Info\\s*»\\s*$", RegexOption.IGNORE_CASE), "")?.trim(),
@@ -905,7 +911,7 @@ open class CB01Engine(
     override suspend fun getServers(id: String, videoType: Video.Type): List<Video.Server> {
         return when (videoType) {
             is Video.Type.Movie -> {
-                val doc = service.getPage(id)
+                val doc = moviePage(id).second
 
                 val servers3D = mutableListOf<Video.Server>()
                 val hdServers = mutableListOf<Video.Server>()
