@@ -932,8 +932,9 @@ open class CB01Engine(
                         val baseName = a.text().trim().ifBlank { "Server" }
                         val normalized = href
                         val lowerName = baseName.lowercase()
-                        if (!lowerName.contains("mixdrop") && !lowerName.contains("maxstream")) continue
-                        if (lowerName.contains("maxstream") && !normalized.contains("uprot.net", ignoreCase = true) && !normalized.contains("stayonline.pro", ignoreCase = true)) continue
+                        val directMax = Lab201Playback.maxstream(doc.location(), href)
+                        if (directMax == null && !lowerName.contains("mixdrop") && !lowerName.contains("maxstream")) continue
+                        if (directMax == null && lowerName.contains("maxstream") && !normalized.contains("uprot.net", ignoreCase = true) && !normalized.contains("stayonline.pro", ignoreCase = true)) continue
 
                         fun addServer(finalUrl: String) {
                             val labeled = when {
@@ -949,7 +950,9 @@ open class CB01Engine(
                             }
                         }
 
-                        if (normalized.contains("stayonline.pro", ignoreCase = true)) {
+                        if (directMax != null) {
+                            addServer(directMax)
+                        } else if (normalized.contains("stayonline.pro", ignoreCase = true)) {
                             val stayId = Regex("/l/([A-Za-z0-9]+)/?").find(normalized)?.groupValues?.getOrNull(1)
                             if (!stayId.isNullOrBlank()) {
                                 try {
@@ -997,7 +1000,7 @@ open class CB01Engine(
                 if (id.contains("#epUrl=")) {
                     val watchUrl = id.substringAfter("#epUrl=")
                     val servers = mutableListOf<Video.Server>()
-                    val finalMaxstream = resolveMaxstreamUrl(watchUrl, isStayOnline = watchUrl.contains("stayonline.pro"))
+                    val finalMaxstream = Lab201Playback.maxstream(baseUrl, watchUrl) ?: resolveMaxstreamUrl(watchUrl, isStayOnline = watchUrl.contains("stayonline.pro"))
                     if (!finalMaxstream.isNullOrBlank()) {
                         servers.add(Video.Server(id = finalMaxstream, name = "Maxstream", src = finalMaxstream))
                     } else {
@@ -1027,6 +1030,11 @@ open class CB01Engine(
                 for (a in line.select("a[href]")) {
                     val href = a.attr("href").trim()
                     val name = a.text().trim().lowercase()
+                    val directMax = Lab201Playback.maxstream(doc.location(), href)
+                    if (directMax != null) {
+                        servers.add(Video.Server(id = directMax, name = "Maxstream", src = directMax))
+                        continue
+                    }
                     if (href.isBlank() || (!name.contains("mixdrop") && !name.contains("maxstream"))) continue
 
                     if (href.contains("stayonline.pro", ignoreCase = true)) {

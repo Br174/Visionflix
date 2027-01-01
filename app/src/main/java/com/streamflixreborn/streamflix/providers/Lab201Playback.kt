@@ -28,6 +28,13 @@ internal object Lab201Playback {
 
     fun server(link: String) = Video.Server(id=link, name=URI(link).host.removePrefix("www."), src=link)
 
+    fun maxstream(base: String, raw: String): String? {
+        val link = url(base, raw) ?: return null
+        val uri = URI(link)
+        if (uri.rawUserInfo != null || uri.port != -1 || uri.path.orEmpty().trim('/').isBlank()) return null
+        return link.takeIf { uri.host.lowercase().removePrefix("www.") == "maxstream.video" }
+    }
+
     fun links(scope: Element, base: String): List<Video.Server> {
         val nodes = scope.select("video[src], video source[src], video source[data-src], iframe, .player[data-src], .mirrors [data-link], ._player-mirrors [data-link], [data-embed], [data-player-url], a[data-link], [data-video]")
         val native = nodes.mapNotNull { el ->
@@ -40,7 +47,14 @@ internal object Lab201Playback {
             if (URI(link).host.removePrefix("www.") in setOf("youtube.com","youtu.be","youtube-nocookie.com")) return@mapNotNull null
             server(link)
         }
-        return (native + Lab203Player.embedded(scope,base)).distinctBy { it.src }.sortedByDescending { direct(it.src) }
+        val maxLinks = scope.select(".video-player a[href], .episode a[href], .ep-item a[href], .player a[href], .mirrors a[href], .movieplay a[href], table.tableinside a[href], .video-player [data-url], .player [data-player]")
+            .filter { it.closest("aside, footer, nav, .ads, .advertisement, .banner, .social, .trailer, #trailer, .download, .downloads") == null }
+            .mapNotNull { el ->
+                listOf("href", "data-url", "data-player").firstNotNullOfOrNull { key ->
+                    maxstream(base, el.attr(key))
+                }?.let { server(it) }
+            }
+        return (native + Lab203Player.embedded(scope,base) + maxLinks).distinctBy { it.src }.sortedByDescending { direct(it.src) }
     }
 
     fun episode(scope: Element, base: String, season: Int, number: Int): List<Video.Server> {
