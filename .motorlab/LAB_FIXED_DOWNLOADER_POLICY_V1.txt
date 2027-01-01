@@ -34,5 +34,5 @@ TARGET_NAMESPACE=lab/*
 DELIVERY_SCOPE=TV_ONLY
 ACTIVE_FAMILY_REF=motorlab/active-verlezza-vision
 EXPECTED_TV_LABEL=Vision Evolution
-APPROVED_WORK_REF=lab/vision-evolution-lab224-tv-guardaflix-20261231
+APPROVED_WORK_REF=lab/vision-evolution-cb01-404-20270102
 APPROVAL_SCOPE=Existing owner-approved TV LAB family; exact work ref only, no mobile distribution or main/MADRE.
