@@ -598,7 +598,9 @@ class SearchViewModel(database: AppDatabase, availabilityContext: Context? = nul
                 offer(optional { provider.getTvShows(index) }, true)
         }
         var failed: Exception? = null
-        val direct = if (index > 1 && archiveSearch(provider,text)) emptyList()
+        val pagedSections = provider is com.streamflixreborn.streamflix.providers.GuardaFlixProvider &&
+            provider.usesPagedSections()
+        val direct = if (pagedSections || (index > 1 && archiveSearch(provider,text))) emptyList()
             else try {
                 kotlinx.coroutines.withTimeoutOrNull(7500L) {
                     searchProviderWithRecovery(provider,text,index,inlineRecovery = index == 1)
@@ -607,7 +609,7 @@ class SearchViewModel(database: AppDatabase, availabilityContext: Context? = nul
               catch (error: Exception) { failed = error; emptyList() }
         offer(direct, false)
         val folded = TitleQuery.fold(text)
-        if (!metadata && index == 1 && direct.none { it is Movie || it is TvShow }) {
+        if (!metadata && !pagedSections && index == 1 && direct.none { it is Movie || it is TvShow }) {
             if (folded.isNotEmpty() && !folded.equals(text,true))
                 offer(optional { searchProviderWithRecovery(provider,folded,index,false) }, false)
             if (tmdbConfigured() && UserPreferences.enableTmdb && folded.length >= 3 &&
@@ -629,7 +631,15 @@ class SearchViewModel(database: AppDatabase, availabilityContext: Context? = nul
         if (index == 1 && visible.isEmpty() && raw.isEmpty()) failed?.let { throw it }
         if (!metadata && raw.isNotEmpty() && source.endpoint == (provider as? EndpointManagedProvider)?.baseUrl.orEmpty()) {
             try {
-                availabilityIndex?.recordPage(source, index, raw, System.currentTimeMillis(), advanceCursor = false)
+                val cacheable = raw.filter { item ->
+                    when (item) {
+                        is Movie -> item.quality.isNullOrBlank()
+                        is TvShow -> item.quality.isNullOrBlank()
+                        else -> false
+                    }
+                }
+                if (cacheable.isNotEmpty())
+                    availabilityIndex?.recordPage(source, index, cacheable, System.currentTimeMillis(), advanceCursor = false)
             } catch (e: android.database.sqlite.SQLiteException) {
                 Log.w("SearchViewModel", "Cache ricerca non disponibile", e)
             }

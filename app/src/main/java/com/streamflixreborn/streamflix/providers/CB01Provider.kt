@@ -1,5 +1,8 @@
 package com.streamflixreborn.streamflix.providers
 
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
+
 import com.streamflixreborn.streamflix.utils.Lab186AudioEvidencePolicy
 import com.tanasi.retrofit_jsoup.converter.JsoupConverterFactory
 import com.streamflixreborn.streamflix.adapters.AppAdapter
@@ -440,21 +443,19 @@ open class CB01Engine(
             return (hdItems + genreItems).sortedBy { it.name }
         }
 
-        val movieResults = try {
-            val movieDoc = if (page <= 1) service.searchMovies(query) else service.searchMovies(page, query)
-            movieDoc.select("div.card.mp-post.horizontal").mapNotNull { parseHomeMovie(it) }
-        } catch (_: Exception) {
-            emptyList()
+        return coroutineScope {
+            val movies = async { try {
+                val doc = if (page <= 1) service.searchMovies(query) else service.searchMovies(page, query)
+                doc.select("div.card.mp-post.horizontal").mapNotNull { parseHomeMovie(it) }
+            } catch (cancel: kotlinx.coroutines.CancellationException) { throw cancel }
+              catch (_: Exception) { emptyList() } }
+            val shows = async { try {
+                val doc = if (page <= 1) service.searchTvShows(query) else service.searchTvShows(page, query)
+                doc.select("div.card.mp-post.horizontal").mapNotNull { parseHomeTvShow(it) }
+            } catch (cancel: kotlinx.coroutines.CancellationException) { throw cancel }
+              catch (_: Exception) { emptyList() } }
+            movies.await() + shows.await()
         }
-        
-        val tvResults = try {
-            val tvDoc = if (page <= 1) service.searchTvShows(query) else service.searchTvShows(page, query)
-            tvDoc.select("div.card.mp-post.horizontal").mapNotNull { parseHomeTvShow(it) }
-        } catch (_: Exception) {
-            emptyList()
-        }
-        
-        return movieResults + tvResults
     }
 
     override suspend fun getMovies(page: Int): List<Movie> {

@@ -171,6 +171,9 @@ object GuardaFlixProvider : EndpointManagedProvider {
         ).also { filmCards.remember(listOf(it)) }
     }
 
+    // The title grid already consumes films and series page by page.
+    internal fun usesPagedSections() = Lab204Guarda.modern(baseUrl)
+
     override suspend fun search(query: String, page: Int): List<AppAdapter.Item> {
         if(Lab204Guarda.modern(baseUrl)) {
             if(query.isBlank()) return if(page>1) emptyList() else sections.map { Genre(id="$baseUrl/"+it.key,name=it.value) }

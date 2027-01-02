@@ -24,7 +24,8 @@ internal class ItalianMovieGate(private val context: Context?,
             else -> return true
         }?.takeIf { it.isNotBlank() }
         val name = itemProviderName ?: if (globalCatalogue) null else localProviderName ?: UserPreferences.currentProvider?.name
-        val tv = tvSearch()
+        val tv = tvSearch() || (!globalCatalogue && BuildConfig.APP_LAYOUT == "mobile" &&
+            audioMode == AdvancedSearchFilters.ItalianFilter.YES && !confirmedOnly)
         if (tv && StrictItalianSearchPolicy.localItalianMetadataCatalogue(name, globalCatalogue, confirmedOnly)) return true
         val provider = name?.let { Provider.findByName(it) }
             ?: if (!globalCatalogue) UserPreferences.currentProvider?.takeIf {
