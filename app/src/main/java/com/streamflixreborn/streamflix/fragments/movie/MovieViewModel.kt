@@ -1,6 +1,7 @@
 package com.streamflixreborn.streamflix.fragments.movie
 
 import android.util.Log
+import com.streamflixreborn.streamflix.providers.Cb01Denied
 import com.streamflixreborn.streamflix.providers.CB01Provider
 import com.streamflixreborn.streamflix.providers.Cb01ActorFilm
 import androidx.lifecycle.ViewModel
@@ -99,6 +100,15 @@ class MovieViewModel(id: String, private val database: AppDatabase) : ViewModel(
     }
 
 
+    internal fun showSavedCard(error: Cb01Denied) {
+        val current = _state.value as? State.FailedLoading ?: return
+        if (current.error !== error) return
+        val source = UserPreferences.currentProvider
+        if (source !is CB01Provider || !Cb01ActorFilm.enabled(source.name, source.baseUrl)) return
+        val card = error.saved ?: return
+        _state.value = State.SuccessLoading(card)
+    }
+
     fun getMovie(id: String) = viewModelScope.launch(Dispatchers.IO) {
         _state.emit(State.Loading)
 
@@ -112,7 +122,11 @@ class MovieViewModel(id: String, private val database: AppDatabase) : ViewModel(
                 // A director's catalogue is TMDb metadata, independent of the
                 // active streaming provider. Do not alter the selected provider.
                 val language = UserPreferences.currentProvider?.language ?: "it"
-                val selected = TmdbProvider(language).getMovie(tmdbDirectedId.toString())
+                val selected = if (cbSpace) {
+                    Cb01Denied.check(id, saved, { Cb01Denied.Stage.METADATA }) {
+                        TmdbProvider(language).getMovie(tmdbDirectedId.toString())
+                    }
+                } else TmdbProvider(language).getMovie(tmdbDirectedId.toString())
                 if (cbSpace) selected.id = id
                 _state.emit(State.SuccessLoading(selected))
                 return@launch

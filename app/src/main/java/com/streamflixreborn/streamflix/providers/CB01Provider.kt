@@ -490,9 +490,18 @@ open class CB01Engine(
         val scoped = Cb01ActorFilm.enabled(name, root)
         val (pageUrl, doc) = if (scoped) {
             val api = service
-            val page = Cb01ActorFilm.page(root, id, saved?.title.orEmpty(),
-                saved?.released?.get(java.util.Calendar.YEAR)?.toString().orEmpty(),
-                { api.getPage(it) }, { api.searchMovies(it) })
+            var stage = Cb01Denied.Stage.PAGE
+            val page = Cb01Denied.check(id, saved, { stage }) {
+                Cb01ActorFilm.page(root, id, saved?.title.orEmpty(),
+                    saved?.released?.get(java.util.Calendar.YEAR)?.toString().orEmpty(),
+                    {
+                        if (stage == Cb01Denied.Stage.SEARCH) stage = Cb01Denied.Stage.RESULT
+                        api.getPage(it)
+                    }, {
+                        stage = Cb01Denied.Stage.SEARCH
+                        api.searchMovies(it)
+                    })
+            }
             id to page
         } else moviePage(id)
 

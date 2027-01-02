@@ -78,7 +78,9 @@ class MovieMobileFragment : Fragment() {
                                     doRetry()
                                 }
                                 btnIsLoadingErrorDetails.setOnClickListener {
+                                    if (!showCb01Details(state.error, viewModel)) {
                                     LoggingUtils.showErrorDialog(requireContext(), state.error)
+                                }
                                 }
                         }
                     }

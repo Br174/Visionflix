@@ -72,7 +72,9 @@ class MovieTvFragment : Fragment() {
                                 viewModel.getMovie(args.id)
                             }
                             btnIsLoadingErrorDetails.setOnClickListener {
-                                LoggingUtils.showErrorDialog(requireContext(), state.error)
+                                if (!showCb01Details(state.error, viewModel)) {
+                                    LoggingUtils.showErrorDialog(requireContext(), state.error)
+                                }
                             }
                             btnIsLoadingRetry.requestFocus()
                         }
