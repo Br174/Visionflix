@@ -135,7 +135,7 @@ internal class Lab175AvailabilityIndex(context: Context) :
      */
     @Synchronized fun recordPage(
         source: SourceKey, requestedPage: Int,
-        cards: List<AppAdapter.Item>, now: Long,
+        cards: List<AppAdapter.Item>, now: Long, advanceCursor: Boolean = true,
     ) {
         val db = writableDatabase
         db.beginTransaction()
@@ -178,6 +178,10 @@ internal class Lab175AvailabilityIndex(context: Context) :
                     put("seen_at", now)
                 }, SQLiteDatabase.CONFLICT_REPLACE)
             }
+            if (!advanceCursor) {
+                db.setTransactionSuccessful()
+                return
+            }
             val nextPage = if (cards.isEmpty()) requestedPage else requestedPage + 1
             // An empty page might be a temporary provider failure: retry.
             // A successful page yields its slot to the providers not yet
@@ -206,7 +210,7 @@ internal class Lab175AvailabilityIndex(context: Context) :
 
 
     /** Source-owned cached candidates; freshness limited to 30 days. */
-    @Synchronized fun recentProviderPosters(text: String, limit: Int = 160): List<AppAdapter.Item> {
+    @Synchronized fun recentProviderPosters(text: String, limit: Int = 160, source: SourceKey? = null): List<AppAdapter.Item> {
         val normalized = Lab175AvailabilityPolicy.normalizeTitle(text)
         val cutoff = System.currentTimeMillis() - 30L * 24 * 60 * 60 * 1000
         val where = if (normalized.isBlank()) "seen_at >= ?" else "seen_at >= ? AND normalized LIKE ?"
@@ -216,7 +220,9 @@ internal class Lab175AvailabilityIndex(context: Context) :
         readableDatabase.query("availability",
             arrayOf("provider", "endpoint", "source_id", "kind", "title",
                 "year", "poster", "rating"),
-            where, args, null, null, "seen_at DESC",
+            if (source == null) where else "provider=? AND endpoint=? AND ($where)",
+            if (source == null) args else arrayOf(source.name, source.endpoint, *args),
+            null, null, "seen_at DESC",
             limit.coerceIn(1, 300).toString(),
         ).use { cursor ->
             while (cursor.moveToNext()) {

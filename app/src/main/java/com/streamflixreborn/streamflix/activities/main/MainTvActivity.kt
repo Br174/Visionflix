@@ -52,11 +52,36 @@ class MainTvActivity : FragmentActivity() {
     fun hasRememberedPoster(fragment: Fragment): Boolean = posterFocusMemory.hasAnchor(fragment)
     fun clearRememberedPoster(fragment: Fragment) = posterFocusMemory.clear(fragment)
 
+    private var crewReturn: java.lang.ref.WeakReference<View>? = null
+
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         if (event.action == KeyEvent.ACTION_DOWN && event.keyCode in listOf(
                 KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT,
                 KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_DPAD_CENTER,
                 KeyEvent.KEYCODE_ENTER)) posterFocusMemory.cancelPendingForInput(currentFocus)
+        val origin = currentFocus
+        if (origin != null && event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
+            if (event.keyCode == KeyEvent.KEYCODE_DPAD_UP && when (origin.id) {
+                R.id.btn_movie_watch_now, R.id.btn_movie_restart, R.id.btn_movie_trailer,
+                R.id.btn_movie_favorite, R.id.btn_tv_show_watch_now, R.id.btn_tv_show_restart,
+                R.id.btn_tv_show_trailer, R.id.btn_tv_show_favorite -> true
+                else -> false
+            }) {
+                var parent = origin.parent as? View
+                while (parent != null) {
+                    val crew = parent.findViewById<View>(R.id.btn_crew)
+                    if (crew != null && crew.isShown && crew.isEnabled && crew.requestFocus()) {
+                        crewReturn = java.lang.ref.WeakReference(origin)
+                        return true
+                    }
+                    parent = parent.parent as? View
+                }
+            }
+            if (event.keyCode == KeyEvent.KEYCODE_DPAD_DOWN && origin.id == R.id.btn_crew) {
+                val target = crewReturn?.get()
+                if (target != null && target.isShown && target.requestFocus()) return true
+            }
+        }
         return super.dispatchKeyEvent(event)
     }
 

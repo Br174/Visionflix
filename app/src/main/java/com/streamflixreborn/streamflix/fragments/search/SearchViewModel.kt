@@ -517,7 +517,7 @@ class SearchViewModel(database: AppDatabase, availabilityContext: Context? = nul
                     else -> Double.NEGATIVE_INFINITY
                 }
             }
-            AdvancedSearchFilters.SortFilter.POPULARITY -> catalog.posters
+            AdvancedSearchFilters.SortFilter.POPULARITY -> if (query.isBlank()) catalog.posters else rankTitles(catalog.posters, query)
         }
         return State.SuccessGlobalSearching(results, hasMore, catalog.copy(posters = ordered))
     }
@@ -546,14 +546,57 @@ class SearchViewModel(database: AppDatabase, availabilityContext: Context? = nul
         executeSearch(TitleQuery.clean(text), advancedFilters, 1, titlesOnly = true)
     }
 
-    private suspend fun titlePage(provider: Provider, text: String, index: Int):
+    private fun rankTitles(cards: List<AppAdapter.Item>, text: String, catalogue: Boolean = false): List<AppAdapter.Item> {
+        val ranker = TitleQuery.Ranker(text)
+        return cards.mapNotNull { item ->
+            val score = when (item) {
+                is Movie -> ranker.score(item.title, item.overview)
+                is TvShow -> ranker.score(item.title, item.overview)
+                else -> return@mapNotNull null
+            }
+            if (catalogue && score == 5) null else score to item
+        }.sortedBy { it.first }.map { it.second }
+    }
+
+    private suspend fun titlePage(provider: Provider, text: String, index: Int,
+        preview: suspend (List<AppAdapter.Item>) -> Unit = {}):
         Pair<List<AppAdapter.Item>,List<AppAdapter.Item>> = coroutineScope {
+        val source = Lab175AvailabilityIndex.SourceKey(provider.name,
+            (provider as? EndpointManagedProvider)?.baseUrl.orEmpty())
+        val raw = mutableListOf<AppAdapter.Item>()
+        val visible = linkedMapOf<String, AppAdapter.Item>()
+        val lock = Mutex()
+        suspend fun offer(items: List<AppAdapter.Item>, catalogue: Boolean, cached: Boolean = false) {
+            val matches = rankTitles(items, text, catalogue)
+            lock.withLock {
+                if (!cached) raw.addAll(items)
+                val before = visible.size
+                for (card in matches) {
+                    val id = card.searchIdentityKey()
+                    if (!cached || id !in visible) visible[id] = card
+                }
+                if (index == 1 && visible.size > before) preview(rankTitles(visible.values.toList(), text))
+            }
+        }
         suspend fun optional(block: suspend () -> List<AppAdapter.Item>): List<AppAdapter.Item> = try {
-            kotlinx.coroutines.withTimeoutOrNull(5500L) { block() }.orEmpty()
+            kotlinx.coroutines.withTimeoutOrNull(4500L) { block() }.orEmpty()
         } catch (cancel: kotlinx.coroutines.CancellationException) { throw cancel }
           catch (_: Exception) { emptyList() }
 
-        val archive = async { optional { browseProvider(provider,index,AdvancedSearchFilters.ContentType.ALL) } }
+        val metadata = provider is TmdbProvider
+        val cache = async {
+            if (index == 1 && !metadata) offer(optional {
+                availabilityIndex?.recentProviderPosters(text, 160, source).orEmpty()
+            }, true, true)
+        }
+        val movies = async {
+            if (!metadata && Provider.supportsMovies(provider))
+                offer(optional { provider.getMovies(index) }, true)
+        }
+        val series = async {
+            if (!metadata && Provider.supportsTvShows(provider))
+                offer(optional { provider.getTvShows(index) }, true)
+        }
         var failed: Exception? = null
         val direct = if (index > 1 && archiveSearch(provider,text)) emptyList()
             else try {
@@ -562,12 +605,13 @@ class SearchViewModel(database: AppDatabase, availabilityContext: Context? = nul
                 } ?: throw IllegalStateException("Il provider non ha risposto in tempo")
             } catch (cancel: kotlinx.coroutines.CancellationException) { throw cancel }
               catch (error: Exception) { failed = error; emptyList() }
+        offer(direct, false)
         val folded = TitleQuery.fold(text)
-        val alternate = if (folded.isNotEmpty() && !folded.equals(text,true) && direct.isEmpty())
-            optional { searchProviderWithRecovery(provider,folded,index,false) } else emptyList()
-        // Metadata can supply spellings only. All displayed items come from the selected provider.
-        val aliases = if (index == 1 && direct.isEmpty() && alternate.isEmpty() &&
-            tmdbConfigured() && UserPreferences.enableTmdb && folded.length >= 3) optional {
+        if (!metadata && index == 1 && direct.none { it is Movie || it is TvShow }) {
+            if (folded.isNotEmpty() && !folded.equals(text,true))
+                offer(optional { searchProviderWithRecovery(provider,folded,index,false) }, false)
+            if (tmdbConfigured() && UserPreferences.enableTmdb && folded.length >= 3 &&
+                lock.withLock { visible.isEmpty() }) offer(optional {
             val names = TMDb3.Search.multi(query = text, page = 1, language = "it-IT").results.flatMap { hit ->
                 when (hit) {
                     is TMDb3.Movie -> listOfNotNull(hit.title,hit.originalTitle)
@@ -576,18 +620,21 @@ class SearchViewModel(database: AppDatabase, availabilityContext: Context? = nul
                 }.let { pair -> if (pair.any { TitleQuery.fold(it) == folded }) pair else emptyList() }
             }.distinct().filter { TitleQuery.fold(it) != folded && it.isNotBlank() }.take(2)
             names.flatMap { alias -> searchProviderWithRecovery(provider,alias,1,false) }
-        } else emptyList()
-        val catalogue = archive.await()
-        val native = (direct + alternate + aliases).filter { it is Movie || it is TvShow }
-        if (index == 1 && native.isEmpty() && catalogue.isEmpty()) failed?.let { throw it }
-        val matches = catalogue.filter { item ->
-            when (item) {
-                is Movie -> TitleQuery.matches(item.title,text)
-                is TvShow -> TitleQuery.matches(item.title,text)
-                else -> false
+
+                }, false)
+        }
+        cache.await()
+        movies.await()
+        series.await()
+        if (index == 1 && visible.isEmpty() && raw.isEmpty()) failed?.let { throw it }
+        if (!metadata && raw.isNotEmpty() && source.endpoint == (provider as? EndpointManagedProvider)?.baseUrl.orEmpty()) {
+            try {
+                availabilityIndex?.recordPage(source, index, raw, System.currentTimeMillis(), advanceCursor = false)
+            } catch (e: android.database.sqlite.SQLiteException) {
+                Log.w("SearchViewModel", "Cache ricerca non disponibile", e)
             }
         }
-        (native + catalogue) to (native + matches).distinctBy { it.searchIdentityKey() }
+        raw.toList() to rankTitles(visible.values.toList(), text)
     }
 
     fun search(query: String) = latestSearch launch@{
@@ -598,7 +645,7 @@ class SearchViewModel(database: AppDatabase, availabilityContext: Context? = nul
         selectedDirectorName = ""
         _actorSuggestions.value = emptyList()
         _directorSuggestions.value = emptyList()
-        executeSearch(query, advancedFilters, 1)
+        executeSearch(query, advancedFilters, 1, titlesOnly = query.isNotBlank())
     }
 
     fun searchAdvanced(query: String, filters: AdvancedSearchFilters) =
@@ -610,7 +657,7 @@ class SearchViewModel(database: AppDatabase, availabilityContext: Context? = nul
             selectedDirectorName = advancedFilters.directorName
             _actorSuggestions.value = emptyList()
             _directorSuggestions.value = emptyList()
-            executeSearch(query, advancedFilters, 1)
+            executeSearch(query, advancedFilters, 1, titlesOnly = query.isNotBlank() && !advancedFilters.isActive)
         }
 
     fun selectActorFilter(actorId: String, actorName: String) {
@@ -779,9 +826,17 @@ class SearchViewModel(database: AppDatabase, availabilityContext: Context? = nul
             if (provider is TmdbProvider && !tmdbConfigured()) {
                 throw IllegalStateException("TMDb richiede una chiave API gratuita valida nelle Impostazioni. La chiave 'dummy' non funziona.")
             }
-            val nativeText = titlesOnly && provider !is TmdbProvider && query.isNotBlank()
+            val nativeText = titlesOnly && query.isNotBlank()
             val results = when {
-                nativeText -> titlePage(provider,query,targetPage).second
+                nativeText -> {
+                    this@SearchViewModel.query = query
+                    page = targetPage
+                    titlePage(provider,query,targetPage) { partial ->
+                        val safe = ParentalControlUtils.filterItems(partial)
+                        if (scanId == scanGeneration.get() && safe.isNotEmpty())
+                            _state.emit(State.SuccessSearching(safe, hasMore = false))
+                    }.second
+                }
                 provider is TmdbProvider && (filters.isActive || query.isNotBlank()) ->
                     searchTmdbAdvanced(provider, query, filters, targetPage)
                 useCbUnoFilters(provider, filters) -> cbUnoPage(query, filters, targetPage).second
@@ -1164,8 +1219,8 @@ class SearchViewModel(database: AppDatabase, availabilityContext: Context? = nul
                 needsVisible() && sourceHasMore) {
                 if (scanId != scanGeneration.get() || provider.name != UserPreferences.currentProvider?.name) return@launch
                 val nextPage = page + 1
-                val (raw, shown) = if (titleMode && provider !is TmdbProvider && query.isNotBlank()) {
-                    kotlinx.coroutines.delay(180)
+                val (raw, shown) = if (titleMode && query.isNotBlank()) {
+                    kotlinx.coroutines.delay(60)
                     titlePage(provider,query,nextPage)
                 } else nativeProviderPage(provider, nextPage, advancedFilters, query)
                 if (scanId != scanGeneration.get()) return@launch
@@ -1184,7 +1239,7 @@ class SearchViewModel(database: AppDatabase, availabilityContext: Context? = nul
             }
             continueScanning = needsVisible() && sourceHasMore
             if (scanId != scanGeneration.get()) return@launch
-            _state.emit(State.SuccessSearching(initial.results + additions, sourceHasMore))
+            _state.emit(State.SuccessSearching(if (titleMode) rankTitles(initial.results + additions, query) else initial.results + additions, sourceHasMore))
         } catch (cancel: kotlinx.coroutines.CancellationException) {
             throw cancel
         } catch (error: Exception) {

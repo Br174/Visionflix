@@ -143,11 +143,26 @@ internal class CrewPanel {
                 override fun onDestroy(owner: LifecycleOwner) { dialog.dismiss() }
             }
             owner.lifecycle.addObserver(observer)
-            dialog.setOnDismissListener { owner.lifecycle.removeObserver(observer) }
+            dialog.setOnDismissListener {
+                owner.lifecycle.removeObserver(observer)
+                if (returning == null && button.isShown) button.requestFocus()
+            }
             draw(expanded,returning)
             returning = null
         }
         button.visibility = View.VISIBLE
+        button.isFocusable = true
+        val normalText = button.textColors
+        val normalBackground = button.background
+        button.setOnFocusChangeListener { view, focused ->
+            if (focused) {
+                view.background = android.graphics.drawable.ColorDrawable(Color.parseColor("#63DECB"))
+                button.setTextColor(Color.BLACK)
+            } else {
+                view.background = normalBackground
+                button.setTextColor(normalText)
+            }
+        }
         button.setOnClickListener {
             if (button.tag == true) return@setOnClickListener
             button.tag = true

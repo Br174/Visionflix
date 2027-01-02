@@ -27,6 +27,9 @@ internal class ItalianMovieGate(private val context: Context?,
         val tv = tvSearch()
         if (tv && StrictItalianSearchPolicy.localItalianMetadataCatalogue(name, globalCatalogue, confirmedOnly)) return true
         val provider = name?.let { Provider.findByName(it) }
+            ?: if (!globalCatalogue) UserPreferences.currentProvider?.takeIf {
+                it.name == localProviderName && (name == null || name.equals(it.name, true))
+            } else null
         if (provider is IptvProvider && (!tv || item !is Movie)) return true
         val italianSource = provider != null && provider !is TmdbProvider && StrictItalianSearchPolicy.italianCatalogue(provider.language)
         if (tv && !globalCatalogue && StrictItalianSearchPolicy.italianMetadataCatalogue(provider is TmdbProvider, provider?.language, confirmedOnly)) return true
