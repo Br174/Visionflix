@@ -911,7 +911,15 @@ open class CB01Engine(
     override suspend fun getServers(id: String, videoType: Video.Type): List<Video.Server> {
         return when (videoType) {
             is Video.Type.Movie -> {
-                val doc = moviePage(id).second
+                val pageId = if (Cb01ActorFilm.applies(name, baseUrl, id)) {
+                    val root = baseUrl
+                    val match = Cb01ActorFilm.find(root, videoType.title, videoType.releaseDate) {
+                        service.searchMovies(it)
+                    }
+                    if (match == null || root != baseUrl) return emptyList()
+                    match
+                } else id
+                val doc = moviePage(pageId).second
 
                 val servers3D = mutableListOf<Video.Server>()
                 val hdServers = mutableListOf<Video.Server>()

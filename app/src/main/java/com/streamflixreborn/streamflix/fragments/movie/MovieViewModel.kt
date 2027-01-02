@@ -1,6 +1,8 @@
 package com.streamflixreborn.streamflix.fragments.movie
 
 import android.util.Log
+import com.streamflixreborn.streamflix.providers.CB01Provider
+import com.streamflixreborn.streamflix.providers.Cb01ActorFilm
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.streamflixreborn.streamflix.database.AppDatabase
@@ -107,6 +109,11 @@ class MovieViewModel(id: String, private val database: AppDatabase) : ViewModel(
                 // active streaming provider. Do not alter the selected provider.
                 val language = UserPreferences.currentProvider?.language ?: "it"
                 val selected = TmdbProvider(language).getMovie(tmdbDirectedId.toString())
+                // Retain the actor filmography key only for this CB01 catalogue.
+                val source = UserPreferences.currentProvider
+                if (source is CB01Provider && Cb01ActorFilm.applies(source.name, source.baseUrl, id)) {
+                    selected.id = id
+                }
                 _state.emit(State.SuccessLoading(selected))
                 return@launch
             }
