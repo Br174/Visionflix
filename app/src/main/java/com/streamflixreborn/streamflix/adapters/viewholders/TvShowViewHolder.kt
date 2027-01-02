@@ -225,6 +225,10 @@ class TvShowViewHolder(
         com.streamflixreborn.streamflix.utils.FocusTrailerPreview.roundPoster(imageView, topOnly)
         imageView.scaleType = if (isIptvProvider()) ImageView.ScaleType.FIT_CENTER else ImageView.ScaleType.CENTER_CROP
         imageView.loadTvShowPoster(tvShow) {
+            if (!animate) {
+                placeholder(R.drawable.glide_fallback_cover)
+                error(R.drawable.glide_fallback_cover)
+            }
             fallback(R.drawable.glide_fallback_cover)
             if (animate) transition(DrawableTransitionOptions.withCrossFade()) else dontAnimate()
         }

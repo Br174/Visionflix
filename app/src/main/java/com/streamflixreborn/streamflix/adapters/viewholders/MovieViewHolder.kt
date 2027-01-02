@@ -549,6 +549,9 @@ class MovieViewHolder(
 
         com.streamflixreborn.streamflix.utils.FocusTrailerPreview.roundPoster(binding.ivMoviePoster)
         binding.ivMoviePoster.loadMoviePoster(movie) {
+            placeholder(R.drawable.glide_fallback_cover)
+            fallback(R.drawable.glide_fallback_cover)
+            error(R.drawable.glide_fallback_cover)
             centerCrop()
             dontAnimate()
         }
@@ -627,7 +630,9 @@ class MovieViewHolder(
         }
         com.streamflixreborn.streamflix.utils.FocusTrailerPreview.roundPoster(binding.ivMoviePoster, topOnly = true)
         binding.ivMoviePoster.loadMoviePoster(movie) {
+            placeholder(R.drawable.glide_fallback_cover)
             fallback(R.drawable.glide_fallback_cover)
+            error(R.drawable.glide_fallback_cover)
             centerCrop()
             dontAnimate()
         }

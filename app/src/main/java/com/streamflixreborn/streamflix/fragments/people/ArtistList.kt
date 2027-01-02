@@ -9,7 +9,7 @@ import kotlin.math.ln
 
 internal enum class ArtistRole(val label: String) {
     ALL("Tutti i titoli"), ACT("Recitazione"), DIRECT("Regia"), WRITE("Scrittura"),
-    PRODUCE("Produzione"), VOICE("Doppiaggio"), CAMEO("Camei"), SUPPORT("Non protagonista"), CREW("Troupe")
+    PRODUCE("Produzione"), VOICE("Doppiaggio"), CAMEO("Camei"), LEAD("Protagonista"), SUPPORT("Non protagonista"), CREW("Troupe")
 }
 internal enum class ArtistKind(val label: String) {
     ALL("Tutti i tipi"), FILM("Film"), SERIES("Serie TV"), ANIMATION("Cartoni e animazione"),
@@ -47,6 +47,8 @@ internal object ArtistList {
             roles.add(ArtistRole.CAMEO)
         if (Regex("""(?:^|[(\[])\s*(cameo|extra|comparsa|bit part|minor role|supporting actor|supporting actress|supporting role|non protagonista|ruolo secondario)\s*(?:$|[)\]])""").containsMatchIn(name))
             roles.add(ArtistRole.SUPPORT)
+        if (Regex("""(?:^|[(\[])\s*(protagonista|ruolo principale|lead role|leading actor|leading actress|lead actor|lead actress|main role|co-lead)\s*(?:$|[)\]])""").containsMatchIn(name))
+            roles.add(ArtistRole.LEAD)
         return roles
     }
 
@@ -63,8 +65,17 @@ internal object ArtistList {
         val titles = items.distinctBy { it.artistKey() }.filter {
             val c = credits[it.artistKey()]
             val key = (if (it is Movie) "m" else "s") + c?.tmdb
-            (role == ArtistRole.ALL || c?.roles?.contains(role) == true) &&
-                (role != ArtistRole.SUPPORT || it is Movie) &&
+            val match = when (role) {
+                ArtistRole.ALL -> true
+                ArtistRole.LEAD, ArtistRole.SUPPORT -> {
+                    val lead = c?.roles?.contains(ArtistRole.LEAD) == true || key in facts.leads
+                    val support = c?.roles?.contains(ArtistRole.SUPPORT) == true || key in facts.support
+                    c != null && ArtistRole.ACT in c.roles && 99 !in c.genres &&
+                        (lead xor support) && (lead == (role == ArtistRole.LEAD))
+                }
+                else -> c?.roles?.contains(role) == true
+            }
+            match &&
                 (sort != ArtistSort.AWARDS || key in facts.awards) &&
                 when (kind) {
                     ArtistKind.ALL -> true
@@ -109,5 +120,28 @@ internal object ArtistList {
                 0.25 * ln(1.0 + c.votes) / ln(1.0 + votes.coerceAtLeast(1)) +
                 0.25 * it.artistScore / 10 + 0.20 * weight
         }
+    }
+}
+
+/** Scoped to one artist visit. Preserve the poster and order even on partial refresh. */
+internal class ArtistWall {
+    private var current = emptyList<Show>()
+    fun reset() { current = emptyList() }
+
+    fun reconcile(input: List<Show>): List<Show> {
+        val remaining = input.associateByTo(linkedMapOf()) { it.artistKey() }
+        val kept = current.map { previous ->
+            val incoming = remaining.remove(previous.artistKey()) ?: return@map previous
+            val cover = previous.artistPoster?.takeIf { it.isNotBlank() } ?: incoming.artistPoster
+            when (incoming) {
+                is Movie -> incoming.copy(poster = cover)
+                is TvShow -> incoming.copy(poster = cover)
+            }
+        }
+        current = kept + remaining.values.map { when (it) {
+            is Movie -> it.copy()
+            is TvShow -> it.copy()
+        } }
+        return current
     }
 }

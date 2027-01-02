@@ -90,19 +90,25 @@ class ArtistPanel @JvmOverloads constructor(context: Context, attrs: AttributeSe
         fun change(r: ArtistRole = model.role, k: ArtistKind = model.kind, order: ArtistSort = model.sort) {
             request?.cancel()
             request = findViewTreeLifecycleOwner()?.lifecycleScope?.launch {
-                if ((k == ArtistKind.FOREIGN || order == ArtistSort.AWARDS) && model.facts == null) {
+                val part = r == ArtistRole.LEAD || r == ArtistRole.SUPPORT
+                if ((k == ArtistKind.FOREIGN || order == ArtistSort.AWARDS || part) &&
+                    model.facts == null && model.personId != null) {
                     val id = model.personId ?: return@launch
                     notifyUser("Verifica su Wikidata…")
                     try {
                         model.facts = FilmFacts.fetch(id, model.credits)
                     } catch (e: CancellationException) { throw e }
-                    catch (_: Exception) { notifyUser("Wikidata non disponibile. Riprova più tardi."); return@launch }
+                    catch (_: Exception) {
+                        notifyUser("Wikidata non disponibile. Riprova più tardi.")
+                        if (!part || filtered(r,k,order).isEmpty()) return@launch
+                    }
                 }
                 if (!isAttachedToWindow) return@launch
                 if (filtered(r,k,order).isEmpty()) {
                     notifyUser("Nessun titolo confermato per questa combinazione")
                     return@launch
                 }
+                model.wall.reset()
                 model.role = r
                 model.kind = k
                 model.sort = order
@@ -114,7 +120,12 @@ class ArtistPanel @JvmOverloads constructor(context: Context, attrs: AttributeSe
         role.setOnClickListener {
             val options = ArtistRole.values().filterNot { it == ArtistRole.CAMEO }.mapNotNull { r ->
                 val count = filtered(r,model.kind,model.sort).size
-                if (count > 0 || r == ArtistRole.SUPPORT) r to (r.label + " ($count)") else null
+                when {
+                    (r == ArtistRole.LEAD || r == ArtistRole.SUPPORT) && model.kind != ArtistKind.DOCUMENTARY ->
+                        r to (r.label + if (model.facts == null) "" else " ($count)")
+                    count > 0 -> r to (r.label + " ($count)")
+                    else -> null
+                }
             }
             choose("Ruolo", options.map { it.second }, options.indexOfFirst { it.first == model.role }) {
                 change(r = options[it].first)

@@ -40,7 +40,7 @@ class PeopleTvFragment : Fragment() {
     private val database by lazy { AppDatabase.getInstance(requireContext()) }
     private val viewModel by viewModelsFactory { PeopleViewModel(args.id, database, args.name, args.image) }
 
-    private val appAdapter = AppAdapter()
+    private var appAdapter = AppAdapter()
 
     override fun onCreateView(
         inflater: LayoutInflater,
@@ -55,6 +55,7 @@ class PeopleTvFragment : Fragment() {
         super.onViewCreated(view, savedInstanceState)
 
         initializePeople()
+        viewModel.lastLoaded()?.let { displayPeople(it.people, it.hasMore) }
 
         viewLifecycleOwner.lifecycleScope.launch {
             viewModel.state.flowWithLifecycle(lifecycle, Lifecycle.State.STARTED).collect { state ->
@@ -114,6 +115,7 @@ class PeopleTvFragment : Fragment() {
             viewModel.gridPosition = grid.layoutManager?.onSaveInstanceState()
             viewModel.gridFocus = if (grid.hasFocus()) grid.selectedPosition else -1
             grid.adapter = null
+            appAdapter = AppAdapter()
         }
         super.onDestroyView()
         _binding = null
@@ -188,7 +190,7 @@ class PeopleTvFragment : Fragment() {
     }
 
     private fun render(all: List<Show>) {
-        appAdapter.submitList(ArtistList.select(all, viewModel.credits, viewModel.role, viewModel.sort, viewModel.kind, viewModel.facts ?: FilmFacts()).onEach {
+        appAdapter.submitList(viewModel.wall.reconcile(ArtistList.select(all, viewModel.credits, viewModel.role, viewModel.sort, viewModel.kind, viewModel.facts ?: FilmFacts())).onEach {
             when (it) {
                 is Movie -> it.itemType = AppAdapter.Type.MOVIE_GRID_TV_ITEM
                 is TvShow -> it.itemType = AppAdapter.Type.TV_SHOW_GRID_TV_ITEM

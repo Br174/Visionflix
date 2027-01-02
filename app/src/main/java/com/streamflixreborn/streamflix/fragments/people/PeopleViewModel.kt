@@ -25,6 +25,7 @@ import kotlinx.coroutines.launch
 class PeopleViewModel(private val id: String, database: AppDatabase,
     private val artistName: String? = null, private val artistImage: String? = null
 ) : ViewModel() {
+    internal val wall = ArtistWall()
     internal var role = ArtistRole.ALL
     internal var sort = ArtistSort.NEW
     internal var credits: Map<String, ArtistCredit> = emptyMap()
@@ -99,6 +100,8 @@ class PeopleViewModel(private val id: String, database: AppDatabase,
         }
     }.flowOn(Dispatchers.IO)
 
+    private var previousPage: State.SuccessLoading? = null
+    internal fun lastLoaded() = (_state.value as? State.SuccessLoading) ?: previousPage
     private var page = 1
 
     sealed class State {
@@ -188,8 +191,9 @@ class PeopleViewModel(private val id: String, database: AppDatabase,
         // Director credits arrive as a complete, deduplicated list.
         if (DirectorCredits.directorPersonId(id) != null || DirectorCredits.actorPersonId(id) != null) return@launch
         val currentState = _state.value
-        if (currentState is State.SuccessLoading) {
-            _state.emit(State.LoadingMore)
+        if (currentState is State.SuccessLoading && currentState.hasMore) {
+            previousPage = currentState
+            if (!_state.compareAndSet(currentState, State.LoadingMore)) return@launch
 
             try {
                 val people = UserPreferences.currentProvider!!.getPeople(id, page + 1)
@@ -206,7 +210,7 @@ class PeopleViewModel(private val id: String, database: AppDatabase,
                 )
             } catch (e: Exception) {
                 Log.e("PeopleViewModel", "loadMorePeopleFilmography: ", e)
-                _state.emit(State.FailedLoading(e))
+                _state.compareAndSet(State.LoadingMore, currentState.copy(hasMore = false))
             }
         }
     }

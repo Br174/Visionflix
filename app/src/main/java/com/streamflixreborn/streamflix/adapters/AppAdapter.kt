@@ -535,7 +535,7 @@ class AppAdapter(
         }
 
     override fun onBindViewHolder(holder: RecyclerView.ViewHolder, position: Int) {
-        if (position >= itemCount - 5 && !isLoading) {
+        if (onLoadMoreListener != null && position >= itemCount - 5 && !isLoading) {
             onLoadMoreListener?.invoke()
             isLoading = true
         }
@@ -831,12 +831,11 @@ class AppAdapter(
     }
 
     fun setOnLoadMoreListener(onLoadMoreListener: (() -> Unit)?) {
-        if (this.onLoadMoreListener != null && onLoadMoreListener == null) {
-            this.onLoadMoreListener = null
-            notifyItemRemoved(items.size)
-        } else {
-            this.onLoadMoreListener = onLoadMoreListener
-        }
+        val before = this.onLoadMoreListener != null
+        this.onLoadMoreListener = onLoadMoreListener
+        val index = items.size + if (header != null) 1 else 0
+        if (before && onLoadMoreListener == null) notifyItemRemoved(index)
+        if (!before && onLoadMoreListener != null) notifyItemInserted(index)
     }
 
     fun <T : ViewBinding> setFooter(
