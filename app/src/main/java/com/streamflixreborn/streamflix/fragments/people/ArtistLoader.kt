@@ -39,22 +39,22 @@ internal object ArtistLoader {
         fun movie(c: TMDb3.Person.Credit.Movie, cast: Boolean) {
             if (c.adult || c.id <= 0) return
             val role = if (cast) ArtistList.cast(c.character) else
-                setOf(ArtistList.job(c.job, c.department == TMDb3.Person.Department.WRITING) ?: return)
+                setOf(ArtistList.job(c.job, c.department == TMDb3.Person.Department.WRITING) ?: ArtistRole.CREW)
             val item = Movie(id = if (rawIds) c.id.toString() else "tmdb-movie:" + c.id,
                 title = c.title?.takeIf { it.isNotBlank() } ?: c.originalTitle.orEmpty(),
                 released = c.releaseDate?.takeIf { it.isNotBlank() }, overview = c.overview,
                 rating = c.voteAverage.toDouble(), poster = c.posterPath?.w500, banner = c.backdropPath?.original)
-            add(item, ArtistCredit(role, c.popularity.toDouble(), c.voteCount, if (cast) c.order else null))
+            add(item, ArtistCredit(role, c.popularity.toDouble(), c.voteCount, if (cast) c.order else null, c.genreIds.orEmpty().toSet(), c.id))
         }
         fun series(c: TMDb3.Person.Credit.Tv, cast: Boolean) {
             if (c.adult || c.id <= 0) return
             val role = if (cast) ArtistList.cast(c.character) else
-                setOf(ArtistList.job(c.job, c.department == TMDb3.Person.Department.WRITING) ?: return)
+                setOf(ArtistList.job(c.job, c.department == TMDb3.Person.Department.WRITING) ?: ArtistRole.CREW)
             val item = TvShow(id = if (rawIds) c.id.toString() else "tmdb-tv:" + c.id,
                 title = c.name?.takeIf { it.isNotBlank() } ?: c.originalName.orEmpty(),
                 released = c.firstAirDate?.takeIf { it.isNotBlank() }, overview = c.overview,
                 rating = c.voteAverage.toDouble(), poster = c.posterPath?.w500, banner = c.backdropPath?.original)
-            add(item, ArtistCredit(role, c.popularity?.toDouble() ?: 0.0, c.voteCount, if (cast) c.order else null))
+            add(item, ArtistCredit(role, c.popularity?.toDouble() ?: 0.0, c.voteCount, if (cast) c.order else null, c.genreIds.orEmpty().toSet(), c.id))
         }
         person.movieCredits?.cast.orEmpty().forEach { movie(it, true) }
         person.movieCredits?.crew.orEmpty().forEach { movie(it, false) }

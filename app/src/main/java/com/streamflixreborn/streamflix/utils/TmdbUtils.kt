@@ -120,7 +120,7 @@ object TmdbUtils {
                 imdbId = details.externalIds?.imdbId,
                 genres = details.genres.map { Genre(it.id.toString(), it.name) },
                 directors = DirectorCredits.directorTiles(details.credits?.crew),
-                cast = details.credits?.cast?.map { People(DirectorCredits.actorIdentity(it.id), it.name, it.profilePath?.w500) } ?: listOf(),
+                cast = DirectorCredits.creditedCast(details.credits),
             )
         } catch (_: Exception) { null }
     }
@@ -162,7 +162,7 @@ object TmdbUtils {
                 },
                 genres = details.genres.map { Genre(it.id.toString(), it.name) },
                 directors = DirectorCredits.directorTiles(details.credits?.crew),
-                cast = details.credits?.cast?.map { People(DirectorCredits.actorIdentity(it.id), it.name, it.profilePath?.w500) } ?: listOf(),
+                cast = DirectorCredits.creditedCast(details.credits),
             )
         } catch (_: Exception) { null }
     }
@@ -248,7 +248,7 @@ object TmdbUtils {
                 imdbId = details.externalIds?.imdbId,
                 genres = details.genres.map { Genre(it.id.toString(), it.name) },
                 directors = DirectorCredits.directorTiles(details.credits?.crew),
-                cast = details.credits?.cast?.map { People(DirectorCredits.actorIdentity(it.id), it.name, it.profilePath?.w500) } ?: listOf(),
+                cast = DirectorCredits.creditedCast(details.credits),
             )
         } catch (_: Exception) { null }
     }
@@ -307,7 +307,7 @@ object TmdbUtils {
                 },
                 genres = details.genres.map { Genre(it.id.toString(), it.name) },
                 directors = DirectorCredits.directorTiles(details.credits?.crew),
-                cast = details.credits?.cast?.map { People(DirectorCredits.actorIdentity(it.id), it.name, it.profilePath?.w500) } ?: listOf(),
+                cast = DirectorCredits.creditedCast(details.credits),
             )
         } catch (_: Exception) { null }
     }
@@ -332,7 +332,7 @@ object TmdbUtils {
         return ageRating
     }
 
-    private suspend fun findBestMovieMatch(
+    internal suspend fun findBestMovieMatch(
         rawTitle: String,
         year: Int?,
         language: String?,
@@ -368,7 +368,7 @@ object TmdbUtils {
             ?.first
     }
 
-    private suspend fun findBestTvMatch(
+    internal suspend fun findBestTvMatch(
         rawTitle: String,
         year: Int?,
         language: String?,

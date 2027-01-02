@@ -31,6 +31,21 @@
         tools:itemCount="1"
         tools:listitem="@layout/content_tv_show_tv" />
 
+    <Button
+        android:id="@+id/btn_crew"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="8dp"
+        android:layout_marginEnd="14dp"
+        android:text="Troupe ▾"
+        android:textColor="#73E6D1"
+        android:textSize="14sp"
+        android:textAllCaps="false"
+        android:visibility="gone"
+        android:backgroundTint="#D626424A"
+        app:layout_constraintTop_toTopOf="parent"
+        app:layout_constraintEnd_toEndOf="parent" />
+
     <include
         android:id="@+id/is_loading"
         layout="@layout/layout_is_loading_tv"

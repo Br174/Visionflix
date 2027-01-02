@@ -1,6 +1,7 @@
 package com.streamflixreborn.streamflix.fragments.tv_show
 
 import android.os.Bundle
+import androidx.navigation.fragment.findNavController
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
@@ -123,7 +124,13 @@ class TvShowMobileFragment : Fragment() {
         }
     }
 
+    private val crewPanel = com.streamflixreborn.streamflix.utils.CrewPanel()
+
     private fun displayTvShow(tvShow: TvShow) {
+        crewPanel.bind(this, binding.btnCrew, tvShow) { person ->
+            findNavController().navigate(TvShowMobileFragmentDirections.actionTvShowToPeople(
+                id = person.id, name = person.name, image = person.image))
+        }
         binding.ivTvShowBanner.loadTvShowBanner(tvShow) {
             transition(DrawableTransitionOptions.withCrossFade())
         }

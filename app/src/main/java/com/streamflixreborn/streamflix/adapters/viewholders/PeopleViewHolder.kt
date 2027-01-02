@@ -41,6 +41,21 @@ class PeopleViewHolder(
     }
 
 
+    private fun showCredit(label: android.widget.TextView) {
+        val detail = if (DirectorCredits.directorPersonId(people.id) != null) "Regista" else people.creditLabel
+        label.minLines = 1
+        label.maxLines = if (detail.isNullOrBlank()) 2 else 3
+        label.text = android.text.SpannableStringBuilder(people.name).apply {
+            if (!detail.isNullOrBlank()) {
+                append("\n")
+                val from = length
+                append(detail)
+                setSpan(android.text.style.ForegroundColorSpan(0xff63decb.toInt()), from, length, 33)
+                setSpan(android.text.style.RelativeSizeSpan(0.85f), from, length, 33)
+            }
+        }
+    }
+
     private fun displayMobileItem(
         binding: ItemPeopleMobileBinding,
         onPeopleClickListener: ((People) -> Unit)?,
@@ -80,9 +95,7 @@ class PeopleViewHolder(
                 .into(this)
         }
 
-        binding.tvPeopleName.text = if (DirectorCredits.directorPersonId(people.id) != null) {
-            "Regista\n${people.name}"
-        } else people.name
+        showCredit(binding.tvPeopleName)
     }
 
     private fun displayTvItem(
@@ -133,8 +146,6 @@ class PeopleViewHolder(
                 .into(this)
         }
 
-        binding.tvPeopleName.text = if (DirectorCredits.directorPersonId(people.id) != null) {
-            "Regista\n${people.name}"
-        } else people.name
+        showCredit(binding.tvPeopleName)
     }
 }

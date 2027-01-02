@@ -14,7 +14,9 @@ import android.widget.*
 import com.bumptech.glide.Glide
 import com.streamflixreborn.streamflix.models.Movie
 import com.streamflixreborn.streamflix.models.Show
-import java.util.Calendar
+import androidx.lifecycle.findViewTreeLifecycleOwner
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.*
 
 class ArtistPanel @JvmOverloads constructor(context: Context, attrs: AttributeSet? = null) :
     LinearLayout(context, attrs) {
@@ -45,25 +47,18 @@ class ArtistPanel @JvmOverloads constructor(context: Context, attrs: AttributeSe
         setPadding(dp(10), 0, dp(10), 0)
         setTypeface(null, Typeface.BOLD)
     }
-    private val heading = label("I film più importanti", 15f)
-    private val strip = HorizontalScrollView(context).apply {
-        isHorizontalScrollBarEnabled = false
-        isFocusable = false
-    }
-    private val cards = LinearLayout(context)
     private val role = dropdown()
+    private val kind = dropdown()
     private val sort = dropdown()
-    private var bound = ""
+    private var request: Job? = null
     init {
-        orientation = VERTICAL
-        heading.setTypeface(null, Typeface.BOLD)
-        addView(heading, LayoutParams(-1, dp(28)))
-        strip.addView(cards)
-        addView(strip, LayoutParams(-1, -2))
-        val row = LinearLayout(context)
-        row.addView(role, LayoutParams(0, -1, 1.08f).apply { marginEnd = dp(6) })
-        row.addView(sort, LayoutParams(0, -1, 1f))
-        addView(row, LayoutParams(-1, dp(48)).apply { topMargin = dp(8); bottomMargin = dp(6) })
+        orientation = HORIZONTAL
+        listOf(role, kind, sort).forEachIndexed { index, control ->
+            addView(control, LayoutParams(0, dp(46), 1f).apply {
+                topMargin = dp(6)
+                if (index > 0) marginStart = dp(5)
+            })
+        }
     }
 
     private fun choose(title: String, labels: List<String>, index: Int, select: (Int) -> Unit) {
@@ -74,77 +69,73 @@ class ArtistPanel @JvmOverloads constructor(context: Context, attrs: AttributeSe
             }.setNegativeButton("Annulla", null).show()
     }
 
-    internal fun bind(model: PeopleViewModel, all: List<Show>, tv: Boolean,
-                      open: (Movie) -> Unit, refresh: () -> Unit) {
+    internal fun bind(model: PeopleViewModel, all: List<Show>, tv: Boolean, refresh: () -> Unit) {
         visibility = if (all.isEmpty()) GONE else VISIBLE
-        val credits = model.credits
-        val options = ArtistRole.values().mapNotNull { r ->
-            val count = if (r == ArtistRole.ALL) all.size else
-                all.count { credits[it.artistKey()]?.roles?.contains(r) == true }
-            if (count > 0) r to (r.label + " (" + count + ")") else null
+        if (!tv) listOf(role,kind,sort).forEach {
+            it.setPadding(dp(4),0,dp(4),0)
+            it.textSize = 12f
+            it.maxLines = 2
         }
-        if (options.isEmpty()) return
-        val orders = ArtistSort.values().filter { it != ArtistSort.POPULAR || credits.isNotEmpty() }
+        fun filtered(r: ArtistRole, k: ArtistKind, order: ArtistSort) =
+            ArtistList.select(all, model.credits, r, order, k, model.facts ?: FilmFacts())
         fun update() {
-            role.text = options.firstOrNull { it.first == model.role }?.second.orEmpty() + "  ▾"
-            sort.text = model.sort.label + "  ▾"
+            role.text = model.role.label + " ▾"
+            kind.text = model.kind.label + " ▾"
+            sort.text = model.sort.label + " ▾"
             role.contentDescription = "Ruolo, " + role.text
+            kind.contentDescription = "Tipo, " + kind.text
             sort.contentDescription = "Ordina per " + model.sort.label
+        }
+        fun notifyUser(message: String) = Toast.makeText(context,message,Toast.LENGTH_SHORT).show()
+        fun change(r: ArtistRole = model.role, k: ArtistKind = model.kind, order: ArtistSort = model.sort) {
+            request?.cancel()
+            request = findViewTreeLifecycleOwner()?.lifecycleScope?.launch {
+                if ((k == ArtistKind.FOREIGN || order == ArtistSort.AWARDS) && model.facts == null) {
+                    val id = model.personId ?: return@launch
+                    notifyUser("Verifica su Wikidata…")
+                    try {
+                        model.facts = FilmFacts.fetch(id, model.credits)
+                    } catch (e: CancellationException) { throw e }
+                    catch (_: Exception) { notifyUser("Wikidata non disponibile. Riprova più tardi."); return@launch }
+                }
+                if (!isAttachedToWindow) return@launch
+                if (filtered(r,k,order).isEmpty()) {
+                    notifyUser("Nessun titolo confermato per questa combinazione")
+                    return@launch
+                }
+                model.role = r
+                model.kind = k
+                model.sort = order
+                update()
+                refresh()
+            }
         }
         update()
         role.setOnClickListener {
+            val options = ArtistRole.values().filterNot { it == ArtistRole.CAMEO }.mapNotNull { r ->
+                val count = filtered(r,model.kind,model.sort).size
+                if (count > 0 || r == ArtistRole.SUPPORT) r to (r.label + " ($count)") else null
+            }
             choose("Ruolo", options.map { it.second }, options.indexOfFirst { it.first == model.role }) {
-                model.role = options[it].first
-                update()
-                refresh()
+                change(r = options[it].first)
+            }
+        }
+        kind.setOnClickListener {
+            val types = ArtistKind.values().filter { if (it == ArtistKind.FOREIGN) model.personId != null
+                else filtered(model.role,it,model.sort).isNotEmpty() }
+            choose("Tipo di contenuto", types.map { it.label }, types.indexOf(model.kind)) {
+                change(k = types[it])
             }
         }
         sort.setOnClickListener {
+            val orders = ArtistSort.values().filter { it != ArtistSort.AWARDS || model.personId != null }
             choose("Ordina per", orders.map { it.label }, orders.indexOf(model.sort)) {
-                model.sort = orders[it]
-                update()
-                refresh()
+                change(order = orders[it])
             }
         }
-        val picks = ArtistList.featured(all, credits)
-        heading.visibility = if (picks.isEmpty()) GONE else VISIBLE
-        strip.visibility = heading.visibility
-        val signature = picks.joinToString("|") { it.id + it.poster }
-        if (signature == bound) return
-        bound = signature
-        cards.removeAllViews()
-        picks.forEachIndexed { index, film ->
-            val card = LinearLayout(context).apply {
-                orientation = HORIZONTAL
-                gravity = Gravity.CENTER_VERTICAL
-                background = surface()
-                isFocusable = true
-                setPadding(dp(4), dp(4), dp(6), dp(4))
-                setOnClickListener {
-                    model.stripFocus = index
-                    model.stripOffset = strip.scrollX
-                    open(film)
-                }
-            }
-            val image = ImageView(context).apply { scaleType = ImageView.ScaleType.CENTER_CROP }
-            card.addView(image, LayoutParams(dp(42), dp(63)))
-            Glide.with(context).load(film.poster).centerCrop().into(image)
-            val info = LinearLayout(context).apply { orientation = VERTICAL }
-            val year = film.released?.get(Calendar.YEAR)?.toString().orEmpty()
-            val tags = credits[film.artistKey()]?.roles.orEmpty().joinToString(" · ") { it.label }
-            info.addView(label(film.title, 13f).apply { maxLines = 2; setTypeface(null, Typeface.BOLD) })
-            info.addView(label(listOf(year, tags).filter { it.isNotBlank() }.joinToString(" · "), 11f, accent))
-            card.contentDescription = listOf(film.title, year, tags).joinToString(", ")
-            card.addView(info, LayoutParams(0, -2, 1f).apply { marginStart = dp(7) })
-            cards.addView(card, LayoutParams(dp(if (tv) 194 else 175), dp(72)).apply { marginEnd = dp(8) })
-        }
-        strip.setOnScrollChangeListener { _, x, _, _, _ -> model.stripOffset = x }
-        strip.post {
-            strip.scrollTo(model.stripOffset, 0)
-            if (tv && model.stripFocus >= 0) {
-                cards.getChildAt(model.stripFocus)?.requestFocus()
-                model.stripFocus = -1
-            }
-        }
+    }
+    override fun onDetachedFromWindow() {
+        request?.cancel()
+        super.onDetachedFromWindow()
     }
 }

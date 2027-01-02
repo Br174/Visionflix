@@ -472,13 +472,7 @@ class TmdbProvider(override val language: String) : Provider {
                 directors = com.streamflixreborn.streamflix.utils.DirectorCredits.directorTiles(
                     movie.credits?.crew,
                 ),
-                cast = movie.credits?.cast?.map { cast ->
-                    People(
-                        id = com.streamflixreborn.streamflix.utils.DirectorCredits.actorIdentity(cast.id),
-                        name = cast.name,
-                        image = cast.profilePath?.w500,
-                    )
-                } ?: listOf(),
+                cast = com.streamflixreborn.streamflix.utils.DirectorCredits.creditedCast(movie.credits),
                 recommendations = movie.recommendations?.results?.mapNotNull { multi ->
                     when (multi) {
                         is TMDb3.Movie -> Movie(
@@ -547,13 +541,7 @@ class TmdbProvider(override val language: String) : Provider {
                     )
                 },
                 directors = com.streamflixreborn.streamflix.utils.DirectorCredits.directorTiles(tv.credits?.crew),
-                cast = tv.credits?.cast?.map { cast ->
-                    People(
-                        id = com.streamflixreborn.streamflix.utils.DirectorCredits.actorIdentity(cast.id),
-                        name = cast.name,
-                        image = cast.profilePath?.w500,
-                    )
-                } ?: listOf(),
+                cast = com.streamflixreborn.streamflix.utils.DirectorCredits.creditedCast(tv.credits),
                 recommendations = tv.recommendations?.results?.mapNotNull { multi ->
                     when (multi) {
                         is TMDb3.Movie -> Movie(

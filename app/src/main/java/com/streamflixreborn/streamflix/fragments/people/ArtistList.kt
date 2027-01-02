@@ -9,20 +9,24 @@ import kotlin.math.ln
 
 internal enum class ArtistRole(val label: String) {
     ALL("Tutti i titoli"), ACT("Recitazione"), DIRECT("Regia"), WRITE("Scrittura"),
-    PRODUCE("Produzione"), VOICE("Doppiaggio"), CAMEO("Camei e partecipazioni speciali")
+    PRODUCE("Produzione"), VOICE("Doppiaggio"), CAMEO("Camei"), SUPPORT("Non protagonista"), CREW("Troupe")
+}
+internal enum class ArtistKind(val label: String) {
+    ALL("Tutti i tipi"), FILM("Film"), SERIES("Serie TV"), ANIMATION("Cartoni e animazione"),
+    DOCUMENTARY("Documentari"), FOREIGN("Produzioni estere")
 }
 internal enum class ArtistSort(val label: String) {
     NEW("Più recenti"), OLD("Più vecchi"), POPULAR("Più popolari"),
-    BEST("Miglior valutazione"), NAME("Titolo A–Z")
+    BEST("Miglior valutazione"), NAME("Titolo A–Z"), IMPORTANT("Più importanti"), AWARDS("Premiati")
 }
 
 internal data class ArtistCredit(
     val roles: Set<ArtistRole> = emptySet(), val popularity: Double = 0.0,
-    val votes: Int = 0, val order: Int? = null
+    val votes: Int = 0, val order: Int? = null, val genres: Set<Int> = emptySet(), val tmdb: Int? = null
 ) {
     fun merge(other: ArtistCredit) = ArtistCredit(roles + other.roles,
         maxOf(popularity, other.popularity), maxOf(votes, other.votes),
-        listOfNotNull(order, other.order).minOrNull())
+        listOfNotNull(order, other.order).minOrNull(), genres + other.genres, tmdb ?: other.tmdb)
 }
 
 internal fun Show.artistKey() = when (this) {
@@ -41,6 +45,8 @@ internal object ArtistList {
         if (Regex("""\b(voice|voce|doppiaggio)\b""").containsMatchIn(name)) roles.add(ArtistRole.VOICE)
         if (Regex("""\b(cameo|special appearance|partecipazione straordinaria)\b""").containsMatchIn(name))
             roles.add(ArtistRole.CAMEO)
+        if (Regex("""(?:^|[(\[])\s*(cameo|extra|comparsa|bit part|minor role|supporting actor|supporting actress|supporting role|non protagonista|ruolo secondario)\s*(?:$|[)\]])""").containsMatchIn(name))
+            roles.add(ArtistRole.SUPPORT)
         return roles
     }
 
@@ -53,23 +59,43 @@ internal object ArtistList {
             ArtistRole.WRITE else null
     }
 
-    fun select(items: List<Show>, credits: Map<String, ArtistCredit>, role: ArtistRole, sort: ArtistSort): List<Show> {
+    fun select(items: List<Show>, credits: Map<String, ArtistCredit>, role: ArtistRole, sort: ArtistSort, kind: ArtistKind = ArtistKind.ALL, facts: FilmFacts = FilmFacts()): List<Show> {
         val titles = items.distinctBy { it.artistKey() }.filter {
-            role == ArtistRole.ALL || credits[it.artistKey()]?.roles?.contains(role) == true
+            val c = credits[it.artistKey()]
+            val key = (if (it is Movie) "m" else "s") + c?.tmdb
+            (role == ArtistRole.ALL || c?.roles?.contains(role) == true) &&
+                (role != ArtistRole.SUPPORT || it is Movie) &&
+                (sort != ArtistSort.AWARDS || key in facts.awards) &&
+                when (kind) {
+                    ArtistKind.ALL -> true
+                    ArtistKind.FILM -> it is Movie
+                    ArtistKind.SERIES -> it is TvShow
+                    ArtistKind.ANIMATION -> c?.genres?.contains(16) == true
+                    ArtistKind.DOCUMENTARY -> c?.genres?.contains(99) == true
+                    ArtistKind.FOREIGN -> key in facts.foreign
+                }
         }
         val alpha = compareBy<Show> { it.artistTitle.lowercase(Locale.ITALIAN) }.thenBy { it.artistKey() }
         val by = when (sort) {
             ArtistSort.OLD -> compareBy<Show> { it.artistDate?.timeInMillis ?: Long.MAX_VALUE }
-            ArtistSort.NEW -> compareByDescending<Show> { it.artistDate?.timeInMillis ?: Long.MIN_VALUE }
+            ArtistSort.AWARDS, ArtistSort.NEW -> compareByDescending<Show> { it.artistDate?.timeInMillis ?: Long.MIN_VALUE }
             ArtistSort.POPULAR -> compareByDescending<Show> { credits[it.artistKey()]?.popularity ?: 0.0 }
             ArtistSort.BEST -> compareByDescending<Show> { it.artistScore }
+            ArtistSort.IMPORTANT -> {
+                val ranks = ranked(titles, credits).mapIndexed { i, t -> t.artistKey() to i }.toMap()
+                compareBy<Show> { ranks[it.artistKey()] ?: Int.MAX_VALUE }
+            }
             ArtistSort.NAME -> return titles.sortedWith(alpha)
         }
         return titles.sortedWith(by.then(alpha))
     }
 
     fun featured(items: List<Show>, credits: Map<String, ArtistCredit>): List<Movie> {
-        val films = items.filterIsInstance<Movie>().distinctBy { it.id }.filter { credits.containsKey(it.artistKey()) }
+        return ranked(items.filterIsInstance<Movie>().distinctBy { it.id }, credits).filterIsInstance<Movie>().take(10)
+    }
+
+    private fun ranked(items: List<Show>, credits: Map<String, ArtistCredit>): List<Show> {
+        val films = items.filter { credits.containsKey(it.artistKey()) }
         val pop = films.maxOfOrNull { credits.getValue(it.artistKey()).popularity } ?: return emptyList()
         val votes = films.maxOf { credits.getValue(it.artistKey()).votes }
         return films.sortedByDescending {
@@ -82,6 +108,6 @@ internal object ArtistList {
             0.30 * ln(1 + c.popularity) / ln(1 + pop.coerceAtLeast(1.0)) +
                 0.25 * ln(1.0 + c.votes) / ln(1.0 + votes.coerceAtLeast(1)) +
                 0.25 * it.artistScore / 10 + 0.20 * weight
-        }.take(10)
+        }
     }
 }

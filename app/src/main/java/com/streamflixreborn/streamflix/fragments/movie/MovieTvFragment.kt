@@ -1,6 +1,7 @@
 package com.streamflixreborn.streamflix.fragments.movie
 
 import android.os.Bundle
+import androidx.navigation.fragment.findNavController
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
@@ -100,7 +101,13 @@ class MovieTvFragment : Fragment() {
         }
     }
 
+    private val crewPanel = com.streamflixreborn.streamflix.utils.CrewPanel()
+
     private fun displayMovie(movie: Movie) {
+        crewPanel.bind(this, binding.btnCrew, movie) { person ->
+            findNavController().navigate(MovieTvFragmentDirections.actionMovieToPeople(
+                id = person.id, name = person.name, image = person.image))
+        }
         binding.ivMovieBanner.loadMovieBanner(movie) {
             transition(DrawableTransitionOptions.withCrossFade())
         }

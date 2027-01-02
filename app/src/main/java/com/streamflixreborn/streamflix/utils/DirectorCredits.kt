@@ -48,6 +48,24 @@ internal object DirectorCredits {
         id.takeIf { it.startsWith(MOVIE_PREFIX) }
             ?.removePrefix(MOVIE_PREFIX)?.toIntOrNull()?.takeIf { it > 0 }
 
+    fun creditedCast(credits: TMDb3.Credits?): List<People> {
+        val writers = credits?.crew.orEmpty().filter {
+            it.id > 0 && it.job?.lowercase() in setOf("writer","screenplay","teleplay","co-writer")
+        }.distinctBy { it.id }
+        val actors = credits?.cast.orEmpty().groupBy { it.id }
+        val ids = (writers.map { it.id } + actors.keys).distinct()
+        val byId = writers.associateBy { it.id }
+        return ids.mapNotNull { id ->
+            val w = byId[id]
+            val a = actors[id]?.firstOrNull()
+            val name = w?.name ?: a?.name ?: return@mapNotNull null
+            val roles = listOfNotNull(if (w != null) "Sceneggiatore" else null) +
+                actors[id].orEmpty().mapNotNull { it.character?.trim()?.takeIf(String::isNotBlank) }.distinct()
+            People(actorIdentity(id), name, (w?.profilePath ?: a?.profilePath)?.w500,
+                creditLabel = roles.joinToString(" · ").ifBlank { null })
+        }
+    }
+
     fun directorTiles(crew: List<TMDb3.Crew>?): List<People> =
         crew.orEmpty().asSequence()
             .filter { it.job.equals("Director", ignoreCase = true) }

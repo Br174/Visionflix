@@ -164,14 +164,13 @@ class PeopleTvFragment : Fragment() {
             else -> View.VISIBLE
         }
 
-        if (viewModel.stripFocus >= 0) binding.vgvPeopleFilmography.tag = "returning-to-featured"
         controls(binding.artistPanel, people.filmography)
         render(people.filmography)
         viewModel.gridPosition?.let { position ->
             binding.vgvPeopleFilmography.layoutManager?.onRestoreInstanceState(position)
             viewModel.gridPosition = null
         }
-        if (viewModel.gridFocus >= 0 && viewModel.stripFocus < 0) {
+        if (viewModel.gridFocus >= 0) {
             val pos = viewModel.gridFocus
             viewModel.gridFocus = -1
             binding.vgvPeopleFilmography.post {
@@ -189,7 +188,7 @@ class PeopleTvFragment : Fragment() {
     }
 
     private fun render(all: List<Show>) {
-        appAdapter.submitList(ArtistList.select(all, viewModel.credits, viewModel.role, viewModel.sort).onEach {
+        appAdapter.submitList(ArtistList.select(all, viewModel.credits, viewModel.role, viewModel.sort, viewModel.kind, viewModel.facts ?: FilmFacts()).onEach {
             when (it) {
                 is Movie -> it.itemType = AppAdapter.Type.MOVIE_GRID_TV_ITEM
                 is TvShow -> it.itemType = AppAdapter.Type.TV_SHOW_GRID_TV_ITEM
@@ -198,9 +197,7 @@ class PeopleTvFragment : Fragment() {
     }
 
     private fun controls(panel: ArtistPanel, all: List<Show>) {
-        panel.bind(viewModel, all.distinctBy { it.artistKey() }, true, { film ->
-            findNavController().navigate(PeopleTvFragmentDirections.actionPeopleToMovie(id = film.id))
-        }, {
+        panel.bind(viewModel, all.distinctBy { it.artistKey() }, true, {
             com.streamflixreborn.streamflix.utils.FocusTrailerPreview.stopActive()
             (activity as? com.streamflixreborn.streamflix.activities.main.MainTvActivity)?.clearRememberedPoster(this)
             render(all)

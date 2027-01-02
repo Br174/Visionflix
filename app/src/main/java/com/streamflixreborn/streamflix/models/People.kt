@@ -15,6 +15,7 @@ class People(
     deathday: String? = null,
 
     val filmography: List<Show> = listOf(),
+    val creditLabel: String? = null,
 ) : AppAdapter.Item {
 
     val birthday: Calendar? = birthday?.toCalendar()
@@ -32,6 +33,7 @@ class People(
         birthday: String? = this.birthday?.format("yyyy-MM-dd"),
         deathday: String? = this.deathday?.format("yyyy-MM-dd"),
         filmography: List<Show> = this.filmography,
+        creditLabel: String? = this.creditLabel,
     ) = People(
         id,
         name,
@@ -41,6 +43,7 @@ class People(
         birthday,
         deathday,
         filmography,
+        creditLabel,
     )
 
     override fun equals(other: Any?): Boolean {
@@ -50,6 +53,7 @@ class People(
         other as People
 
         if (id != other.id) return false
+        if (creditLabel != other.creditLabel) return false
         if (name != other.name) return false
         if (image != other.image) return false
         if (biography != other.biography) return false
@@ -62,7 +66,7 @@ class People(
     }
 
     override fun hashCode(): Int {
-        var result = id.hashCode()
+        var result = id.hashCode() + 31 * creditLabel.hashCode()
         result = 31 * result + name.hashCode()
         result = 31 * result + (image?.hashCode() ?: 0)
         result = 31 * result + (biography?.hashCode() ?: 0)

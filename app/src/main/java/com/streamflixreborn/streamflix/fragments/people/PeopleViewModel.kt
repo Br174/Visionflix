@@ -30,8 +30,9 @@ class PeopleViewModel(private val id: String, database: AppDatabase,
     internal var credits: Map<String, ArtistCredit> = emptyMap()
         private set
     internal var gridPosition: android.os.Parcelable? = null
-    internal var stripOffset = 0
-    internal var stripFocus = -1
+    internal var kind = ArtistKind.ALL
+    internal var personId: Int? = null
+    internal var facts: FilmFacts? = null
     internal var gridFocus = -1
 
     private suspend fun <T> optional(block: suspend () -> T): T? = try { block() }
@@ -129,6 +130,7 @@ class PeopleViewModel(private val id: String, database: AppDatabase,
             val enriched = target?.let { pid ->
                 optional { ArtistLoader.load(id, pid, lang, provider is TmdbProvider && id.toIntOrNull() != null, native) }
             }
+            personId = target
             credits = enriched?.credits.orEmpty()
             if (enriched != null) {
                 page = 1

@@ -231,7 +231,7 @@ class PeopleMobileFragment : Fragment() {
     }
 
     private fun render(all: List<Show>) {
-        appAdapter.submitList(ArtistList.select(all, viewModel.credits, viewModel.role, viewModel.sort).onEach {
+        appAdapter.submitList(ArtistList.select(all, viewModel.credits, viewModel.role, viewModel.sort, viewModel.kind, viewModel.facts ?: FilmFacts()).onEach {
             when (it) {
                 is Movie -> it.itemType = AppAdapter.Type.MOVIE_GRID_MOBILE_ITEM
                 is TvShow -> it.itemType = AppAdapter.Type.TV_SHOW_GRID_MOBILE_ITEM
@@ -240,9 +240,7 @@ class PeopleMobileFragment : Fragment() {
     }
 
     private fun controls(panel: ArtistPanel, all: List<Show>) {
-        panel.bind(viewModel, all.distinctBy { it.artistKey() }, false, { film ->
-            findNavController().navigate(PeopleMobileFragmentDirections.actionPeopleToMovie(id = film.id))
-        }, {
+        panel.bind(viewModel, all.distinctBy { it.artistKey() }, false, {
             render(all)
             binding.rvPeople.scrollToPosition(0)
         })
