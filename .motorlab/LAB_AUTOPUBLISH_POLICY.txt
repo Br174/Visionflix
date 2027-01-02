@@ -27,5 +27,5 @@ RUNTIME_PROVIDER_TESTS_ARE_DISTINCT_FROM_BUILD_TESTS=true
 SCOPE_NOTE=No automatic stable/main/MADRE promotion. LAB verified prerelease publication only. No overwriting previous prereleases.
 
 
-APPROVED_WORK_REF=lab/vision-evolution-maxstream-20270101
+APPROVED_WORK_REF=lab/vision-evolution-cb01-404-20270102
 APPROVAL_SCOPE=Existing owner-approved TV LAB family; exact work ref only, no mobile distribution or main/MADRE.
