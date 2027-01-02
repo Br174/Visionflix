@@ -557,15 +557,35 @@ class SearchViewModel(database: AppDatabase, availabilityContext: Context? = nul
             }
         }
 
+    private suspend fun nativeSearch(provider: Provider, text: String, index: Int): List<AppAdapter.Item> {
+        return try {
+            ProviderEndpointRegistry.withSearchRoot(provider) {
+                val address = ProviderEndpointRegistry.diagnosticAddress(provider.name)
+                provider.search(text, index).onEach { item ->
+                    if (address != null) when (item) {
+                        is Movie -> if (item.providerEndpoint.isNullOrBlank()) item.providerEndpoint = address
+                        is TvShow -> if (item.providerEndpoint.isNullOrBlank()) item.providerEndpoint = address
+                        else -> Unit
+                    }
+                }
+            }
+        } catch (error: retrofit2.HttpException) {
+            if (error.code() != 403) throw error
+            val host = error.response()?.raw()?.request?.url?.host.orEmpty()
+            val origin = if (host.isBlank()) provider.name else "${provider.name} · $host"
+            throw IllegalStateException("$origin — ricerca rifiutata (HTTP 403). Risultati non disponibili.", error)
+        }
+    }
+
     // One typed query, one native provider page. No archive, TMDB alias or index fan-out.
     private suspend fun directPage(provider: Provider, text: String, index: Int): List<AppAdapter.Item> =
         try {
-            provider.search(text, index)
+            nativeSearch(provider, text, index)
         } catch (error: retrofit2.HttpException) {
             if (!Lab155SearchSafety.canRefreshMissingEndpoint(error.code(), provider is EndpointManagedProvider))
                 throw error
             if (!ProviderEndpointRegistry.refreshOne(provider).success) throw error
-            provider.search(text, index)
+            nativeSearch(provider, text, index)
         }
 
     fun search(query: String) = latestSearch launch@{
@@ -703,10 +723,11 @@ class SearchViewModel(database: AppDatabase, availabilityContext: Context? = nul
     private suspend fun searchProviderWithRecovery(provider: Provider, text: String, page: Int, inlineRecovery: Boolean = true): List<AppAdapter.Item> {
         return try {
             try {
-                provider.search(text, page)
+                nativeSearch(provider, text, page)
             } catch (cancel: kotlinx.coroutines.CancellationException) { throw cancel }
             catch (e: Exception) {
                 if (archiveSearch(provider, text) && inlineRecovery &&
+                    (e.cause as? retrofit2.HttpException)?.code() != 403 &&
                     (e !is retrofit2.HttpException || e.code() == 404)) emptyList() else throw e
             }
         } catch (error: retrofit2.HttpException) {
@@ -724,7 +745,7 @@ class SearchViewModel(database: AppDatabase, availabilityContext: Context? = nul
             if (!recovery.success) throw IllegalStateException(
                 "${provider.name}: HTTP 404, aggiornamento non riuscito (${recovery.message})", error
             )
-            provider.search(text, page) // exactly one retry; never spin
+            nativeSearch(provider, text, page) // exactly one retry; never spin
         }
     }
 

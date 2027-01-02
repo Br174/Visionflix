@@ -97,6 +97,20 @@ class SearchMobileFragment : Fragment() {
         return binding.root
     }
 
+    private var restoringSearchText = true
+
+    private fun restoreSearchText() {
+        val input = binding.etSearch
+        val value = SearchFilterPersistence.readText(requireContext())
+        restoringSearchText = true
+        input.isSaveEnabled = false
+        if (input.text?.toString() != value) {
+            input.setText(value)
+            input.setSelection(value.length)
+        }
+        restoringSearchText = false
+    }
+
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
         initializeSearch()
@@ -189,6 +203,7 @@ class SearchMobileFragment : Fragment() {
 
     override fun onResume() {
         super.onResume()
+        if (!restoringSearchText) restoreSearchText()
         if (_binding == null) return
         val enabled = UserPreferences.searchFiltersEnabled
         binding.btnFilterToggle.visibility = if (enabled) View.VISIBLE else View.GONE
@@ -205,6 +220,7 @@ class SearchMobileFragment : Fragment() {
     }
 
     override fun onDestroyView() {
+        restoringSearchText = true
         actorSearchJob?.cancel()
         directorSearchJob?.cancel()
         if (::voiceHelper.isInitialized) voiceHelper.stopRecognition()
@@ -247,10 +263,10 @@ class SearchMobileFragment : Fragment() {
             selectedGenres.clear()
             clearActorField()
             clearDirectorField()
-            binding.etSearch.setText("")
             binding.swGlobalSearch.isChecked = (UserPreferences.currentProvider is com.streamflixreborn.streamflix.providers.TmdbProvider && UserPreferences.currentProvider?.language?.startsWith("it",true) == true)
             SearchFilterPersistence.clear(requireContext())
-            if (binding.swGlobalSearch.isChecked) viewModel.searchGlobal("", "it")
+            if (binding.etSearch.text?.isNotBlank() == true) submitSearch()
+            else if (binding.swGlobalSearch.isChecked) viewModel.searchGlobal("", "it")
             else viewModel.searchAdvanced("", com.streamflixreborn.streamflix.providers.AdvancedSearchFilters())
         }
     }
@@ -406,7 +422,7 @@ class SearchMobileFragment : Fragment() {
     private fun restorePersistedFilters() {
         if (_binding == null || !isAdded) return
         val saved = SearchFilterPersistence.load(requireContext())
-        binding.etSearch.setText(saved.query)
+        restoreSearchText()
         binding.swGlobalSearch.isChecked = (UserPreferences.currentProvider is com.streamflixreborn.streamflix.providers.TmdbProvider && UserPreferences.currentProvider?.language?.startsWith("it",true) == true)
         binding.spContentType.setSelection(
             when (saved.type) {
@@ -593,6 +609,7 @@ class SearchMobileFragment : Fragment() {
 
             addTextChangedListener(object : TextWatcher {
                 override fun afterTextChanged(s: Editable?) {
+                    if (!restoringSearchText && isAdded) SearchFilterPersistence.saveText(requireContext(), s?.toString().orEmpty())
                     if (s.isNullOrBlank()) {
                         val currentIsIptv = UserPreferences.currentProvider is IptvProvider
                         val res = if (currentIsIptv) {

@@ -63,6 +63,35 @@ object ProviderEndpointRegistry {
             EuroSeriesProvider.name, EuroArchiveProvider.name, EuroStreamingProvider.name))
     internal fun diagnosticAddress(name: String): String? = trial.get()?.takeIf { it.first == name }?.second
 
+    private data class SearchRoot(val address: String, val checked: Long)
+    private val searchRoots = java.util.concurrent.ConcurrentHashMap<Pair<String,String>, SearchRoot>()
+    private val searchLocks = java.util.concurrent.ConcurrentHashMap<String, Mutex>()
+
+    // Keep the address scoped to this request. Never rewrite a saved endpoint or switch providers.
+    internal suspend fun <T> withSearchRoot(provider: Provider, request: suspend () -> T): T {
+        if (provider !is EndpointManagedProvider || provider is StreamingCommunityProvider ||
+            trial.get() != null || !provider.language.equals("it", true)) return request()
+        val start = normalizeUrl(provider.baseUrl) ?: return request()
+        val key = provider.name to start
+        val root = searchLocks.computeIfAbsent(provider.name) { Mutex() }.withLock {
+            val now = android.os.SystemClock.elapsedRealtime()
+            val cached = searchRoots[key]
+            if (cached != null && now - cached.checked < 600000L) cached.address else {
+                val (alive, target) = withContext(Dispatchers.IO) { probe(start, quick = true) }
+                val address = if (alive && target != null && target != start) {
+                    val trusted = cachedRemoteEntries("it").filter {
+                        it.engineName == provider.name && it.enabled && it.healthy
+                    }.mapNotNull { normalizeUrl(it.url) }.toSet()
+                    SearchAddressPolicy.choose(start, normalizeUrl(target), trusted)
+                } else start
+                searchRoots[key] = SearchRoot(address, now)
+                address
+            }
+        }
+        if (root == start || provider.baseUrl.trimEnd('/') != start) return request()
+        return withContext(trial.asContextElement(provider.name to root)) { request() }
+    }
+
     internal suspend fun <T> forAudioCheck(provider: Provider, endpoint: String?, check: suspend () -> T): T {
         if (endpoint.isNullOrBlank() || provider !is EndpointManagedProvider) return check()
         val address = requireNotNull(normalizeUrl(endpoint))

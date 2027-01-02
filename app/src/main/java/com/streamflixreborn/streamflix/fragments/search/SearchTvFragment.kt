@@ -186,6 +186,20 @@ class SearchTvFragment : Fragment() {
         return inflater.inflate(R.layout.fragment_search_tv_safe, container, false)
     }
 
+    private var restoringSearchText = true
+
+    private fun restoreSearchText() {
+        val input = etSearch
+        val value = SearchFilterPersistence.readText(requireContext())
+        restoringSearchText = true
+        input.isSaveEnabled = false
+        if (input.text?.toString() != value) {
+            input.setText(value)
+            input.setSelection(value.length)
+        }
+        restoringSearchText = false
+    }
+
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
         rootView = view
@@ -248,6 +262,7 @@ class SearchTvFragment : Fragment() {
 
     override fun onResume() {
         super.onResume()
+        if (!restoringSearchText) restoreSearchText()
         if (this::etSearch.isInitialized) syncFilterControls()
         if (isGlobalSearchChecked) searchViewModel?.startAvailabilityMaintenance(
             UserPreferences.currentProvider?.language ?: "it"
@@ -261,6 +276,7 @@ class SearchTvFragment : Fragment() {
     }
 
     override fun onDestroyView() {
+        restoringSearchText = true
         FocusTrailerPreview.stopActive()
         actorSearchJob?.cancel()
         directorSearchJob?.cancel()
@@ -405,7 +421,8 @@ class SearchTvFragment : Fragment() {
 
         etSearch.addTextChangedListener(object : TextWatcher {
             override fun afterTextChanged(s: Editable?) {
-                if (s.isNullOrBlank()) {
+                if (!restoringSearchText && isAdded) SearchFilterPersistence.saveText(requireContext(), s?.toString().orEmpty())
+                    if (s.isNullOrBlank()) {
                     val hint = if (UserPreferences.currentProvider is IptvProvider) {
                         R.string.search_input_hint_iptv
                     } else {
@@ -1433,13 +1450,13 @@ class SearchTvFragment : Fragment() {
         searchViewModel?.clearDirectorSuggestions()
         displayActorSuggestions(emptyList())
         displayDirectorSuggestions(emptyList())
-        etSearch.setText("")
         isGlobalSearchChecked = false
         updateGlobalSwitch()
         SearchFilterPersistence.clear(requireContext())
         // Reset means ALL, including audio; persist the visible reset selection.
         savePersistedFiltersSafely()
-        if (isGlobalSearchChecked) searchViewModel?.searchGlobal("", "it")
+        if (etSearch.text?.isNotBlank() == true) submitSearch()
+            else if (isGlobalSearchChecked) searchViewModel?.searchGlobal("", "it")
         else { searchViewModel?.stopAvailabilityMaintenance(); searchViewModel?.searchAdvanced("", AdvancedSearchFilters()) }
     }
 
@@ -1633,7 +1650,7 @@ class SearchTvFragment : Fragment() {
         if (!isAdded) return
         try {
             val saved = SearchFilterPersistence.load(requireContext())
-            etSearch.setText(saved.query)
+            restoreSearchText()
             // Default is OFF. A manual selection is retained only in the current TV session.
             isGlobalSearchChecked = searchViewModel?.tvGlobalSelection ?: false
             updateGlobalSwitch()

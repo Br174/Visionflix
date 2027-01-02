@@ -26,6 +26,23 @@ internal data class SavedSearchFilterState(
 internal object SearchFilterPersistence {
     private const val PREFS = "verlezza_search_filters_v1"
 
+    // Shared across providers. Resetting filters must never clear the query.
+    private const val TEXT_PREFS = "vision_search_text_v1"
+
+    fun saveText(context: Context, text: String) {
+        context.getSharedPreferences(TEXT_PREFS, Context.MODE_PRIVATE)
+            .edit().putString("query", text).apply()
+    }
+
+    fun readText(context: Context): String {
+        val stored = context.getSharedPreferences(TEXT_PREFS, Context.MODE_PRIVATE)
+        stored.getString("query", null)?.let { return it }
+        val legacy = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .getString("query", "").orEmpty()
+        saveText(context, legacy)
+        return legacy
+    }
+
     fun load(context: Context): SavedSearchFilterState {
         val p = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         fun <T : Enum<T>> enumValue(key: String, values: Array<T>, fallback: T): T {
@@ -35,7 +52,7 @@ internal object SearchFilterPersistence {
         fun optionalInt(key: String): Int? = if (p.contains(key)) p.getInt(key, 0) else null
         fun optionalString(key: String): String? = p.getString(key, null)?.takeIf { it.isNotBlank() }
         return SavedSearchFilterState(
-            query = p.getString("query", "").orEmpty(),
+            query = readText(context),
             globalSearch = p.getBoolean("global", true),
             type = enumValue("type", AdvancedSearchFilters.ContentType.values(), AdvancedSearchFilters.ContentType.ALL),
             italian = enumValue("italian_choice_v3", AdvancedSearchFilters.ItalianFilter.values(), AdvancedSearchFilters.ItalianFilter.YES),
@@ -59,7 +76,7 @@ internal object SearchFilterPersistence {
 
     fun save(context: Context, state: SavedSearchFilterState) {
         val e = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
-        e.putString("query", state.query)
+        e.remove("query")
         e.putBoolean("global", state.globalSearch)
         e.putString("type", state.type.name)
         e.putString("italian_choice_v3", state.italian.name)
