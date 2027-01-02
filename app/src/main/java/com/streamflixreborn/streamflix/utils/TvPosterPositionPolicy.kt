@@ -9,3 +9,12 @@ internal object TvPosterPositionPolicy {
         else position.takeIf { it in 0 until count }
     }
 }
+
+/** One value per live Fragment instance, even on repeated visits to the same ID. */
+internal class VisitMemory<K : Any, V> {
+    private val values = java.util.WeakHashMap<K, V>()
+    operator fun get(key: K) = values[key]
+    operator fun set(key: K, value: V) { values[key] = value }
+    fun containsKey(key: K) = values.containsKey(key)
+    fun remove(key: K) = values.remove(key)
+}

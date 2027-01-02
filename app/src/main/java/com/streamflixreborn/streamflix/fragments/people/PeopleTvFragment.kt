@@ -1,6 +1,7 @@
 package com.streamflixreborn.streamflix.fragments.people
 
 import android.os.Bundle
+import androidx.core.view.doOnNextLayout
 import androidx.navigation.fragment.findNavController
 import com.streamflixreborn.streamflix.models.Show
 import android.view.LayoutInflater
@@ -121,6 +122,7 @@ class PeopleTvFragment : Fragment() {
 
     private fun initializePeople() {
         binding.vgvPeopleFilmography.apply {
+            itemAnimator = null
             adapter = appAdapter.apply {
                 stateRestorationPolicy = RecyclerView.Adapter.StateRestorationPolicy.PREVENT_WHEN_EMPTY
             }
@@ -141,14 +143,14 @@ class PeopleTvFragment : Fragment() {
                 .into(this)
         }
 
-        binding.tvPeopleBirthday.text = people.birthday?.format("MMMM dd, yyyy")
+        binding.tvPeopleBirthday.text = people.birthday?.format("dd MMM yyyy")
 
         binding.gPeopleBirthday.visibility = when {
             binding.tvPeopleBirthday.text.isNullOrEmpty() -> View.GONE
             else -> View.VISIBLE
         }
 
-        binding.tvPeopleDeathday.text = people.deathday?.format("MMMM dd, yyyy")
+        binding.tvPeopleDeathday.text = people.deathday?.format("dd MMM yyyy")
 
         binding.gPeopleDeathday.visibility = when {
             binding.tvPeopleDeathday.text.isNullOrEmpty() -> View.GONE
@@ -162,6 +164,7 @@ class PeopleTvFragment : Fragment() {
             else -> View.VISIBLE
         }
 
+        if (viewModel.stripFocus >= 0) binding.vgvPeopleFilmography.tag = "returning-to-featured"
         controls(binding.artistPanel, people.filmography)
         render(people.filmography)
         viewModel.gridPosition?.let { position ->
@@ -198,8 +201,19 @@ class PeopleTvFragment : Fragment() {
         panel.bind(viewModel, all.distinctBy { it.artistKey() }, true, { film ->
             findNavController().navigate(PeopleTvFragmentDirections.actionPeopleToMovie(id = film.id))
         }, {
+            com.streamflixreborn.streamflix.utils.FocusTrailerPreview.stopActive()
+            (activity as? com.streamflixreborn.streamflix.activities.main.MainTvActivity)?.clearRememberedPoster(this)
             render(all)
-            binding.vgvPeopleFilmography.scrollToPosition(0)
+            binding.vgvPeopleFilmography.apply {
+                if (appAdapter.items.isNotEmpty()) {
+                    setSelectedPosition(0)
+                    requestLayout()
+                    doOnNextLayout {
+                        if (_binding?.vgvPeopleFilmography === this && selectedPosition <= 0)
+                            findViewHolderForAdapterPosition(0)?.itemView?.requestFocus() ?: requestFocus()
+                    }
+                }
+            }
         })
     }
 }

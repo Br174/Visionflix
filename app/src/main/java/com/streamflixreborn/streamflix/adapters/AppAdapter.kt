@@ -81,6 +81,7 @@ class AppAdapter(
 
     init {
         setHasStableIds(true)
+        stateRestorationPolicy = RecyclerView.Adapter.StateRestorationPolicy.PREVENT_WHEN_EMPTY
     }
 
     // --- LISTENERS AÑADIDOS AQUÍ ---
@@ -690,7 +691,7 @@ class AppAdapter(
     }
 
     fun onSaveInstanceState(recyclerView: RecyclerView) {
-        for (position in items.indices) {
+        for (position in 0 until itemCount) {
             val holder = recyclerView.findViewHolderForAdapterPosition(position) ?: continue
 
             val state = when (holder) {
@@ -759,36 +760,26 @@ class AppAdapter(
             }
         })
 
+        val offset = if (header != null) 1 else 0
         val newStates = mutableMapOf<Int, Parcelable?>()
-        if (items.size < list.size) {
-            for (newItemPosition in list.indices.reversed()) {
-                val oldItemPosition = result.convertNewPositionToOld(newItemPosition)
-                    .takeIf { it != -1 } ?: continue
-
-                states[oldItemPosition]?.let { newStates[newItemPosition] = it }
-            }
-        } else if (items.size > list.size) {
-            for (oldItemPosition in items.indices) {
-                val newItemPosition = result.convertOldPositionToNew(oldItemPosition)
-                    .takeIf { it != -1 } ?: continue
-
-                states[oldItemPosition]?.let { newStates[newItemPosition] = it }
-            }
-        } else {
-            for (index in list.indices) {
-                states[index]?.let { newStates[index] = it }
-            }
+        if (offset == 1) states[0]?.let { newStates[0] = it }
+        for (next in list.indices) {
+            val old = result.convertNewPositionToOld(next)
+            if (old >= 0) states[old + offset]?.let { newStates[next + offset] = it }
         }
-
         states.clear()
         states.putAll(newStates)
-
         items.clear()
         items.addAll(list)
         itemIdentities = newIdentities
         itemIdentityCounts = newIdentityState.counts
         itemStableIds = newIdentityState.stableIds
-        result.dispatchUpdatesTo(this)
+        result.dispatchUpdatesTo(object : androidx.recyclerview.widget.ListUpdateCallback {
+            override fun onInserted(position: Int, count: Int) = notifyItemRangeInserted(position + offset, count)
+            override fun onRemoved(position: Int, count: Int) = notifyItemRangeRemoved(position + offset, count)
+            override fun onMoved(fromPosition: Int, toPosition: Int) = notifyItemMoved(fromPosition + offset, toPosition + offset)
+            override fun onChanged(position: Int, count: Int, payload: Any?) = notifyItemRangeChanged(position + offset, count, payload)
+        })
     }
 
     fun moveItem(fromPosition: Int, toPosition: Int) {

@@ -1,6 +1,9 @@
 package com.streamflixreborn.streamflix.utils
 
 import android.os.Bundle
+import android.view.ViewGroup
+import com.streamflixreborn.streamflix.R
+import com.streamflixreborn.streamflix.adapters.AppAdapter
 import android.view.View
 import android.view.ViewTreeObserver
 import androidx.fragment.app.Fragment
@@ -12,23 +15,14 @@ import androidx.recyclerview.widget.RecyclerView
 internal class TvPosterFocusMemory : FragmentManager.FragmentLifecycleCallbacks() {
     private data class Part(val recyclerId: Int, val itemId: Long, val position: Int)
     private data class Anchor(val parts: List<Part>, val focusId: Int)
-    private class Hook(val key: String, val root: View) {
+    private class Hook(val key: Fragment, val root: View) {
         var active = false
         var pending: Runnable? = null
         var listener: ViewTreeObserver.OnGlobalFocusChangeListener? = null
     }
-    private val anchors = object : LinkedHashMap<String, Anchor>(24, 0.75f, true) {
-        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Anchor>?): Boolean = size > 80
-    }
+    // FragmentManager keeps each visit alive for exactly its back-stack lifetime.
+    private val anchors = VisitMemory<Fragment, Anchor>()
     private val hooks = mutableMapOf<Fragment, Hook>()
-
-    private fun pageKey(fragment: Fragment): String {
-        val name = fragment.javaClass.name
-        val provider = if (name.endsWith("SearchTvFragment") || name.endsWith("FavoritesTvFragment"))
-            "" else UserPreferences.currentProvider?.name.orEmpty()
-        val entry = fragment.arguments?.getString("id").orEmpty()
-        return "$name|$provider|$entry"
-    }
 
     private fun capture(root: View, focused: View?): Anchor? {
         val focusedView: View = focused ?: return null
@@ -44,7 +38,7 @@ internal class TvPosterFocusMemory : FragmentManager.FragmentLifecycleCallbacks(
             }
             child = parent
         }
-        if (parts.isEmpty()) return null
+        if (parts.isEmpty() && (focusedView === root || focusedView.id == View.NO_ID)) return null
         return Anchor(parts.asReversed().toList(), focusedView.id)
     }
 
@@ -73,11 +67,12 @@ internal class TvPosterFocusMemory : FragmentManager.FragmentLifecycleCallbacks(
 
     override fun onFragmentViewCreated(fm: FragmentManager, f: Fragment, v: View, savedInstanceState: Bundle?) {
         if (hooks.containsKey(f)) return
-        val hook = Hook(pageKey(f), v)
+        val hook = Hook(f, v)
         hooks[f] = hook
         val listener = ViewTreeObserver.OnGlobalFocusChangeListener { previous, current ->
             if (hook.active && hook.pending == null) {
-                val remembered = capture(v, current) ?: capture(v, previous)
+                val remembered = capture(v, current) ?: if (isWithin(v, current)) null else capture(v, previous)
+                if (current != null && isWithin(v, current) && remembered == null) anchors.remove(f)
                 if (remembered != null) anchors[hook.key] = remembered
             }
         }
@@ -97,12 +92,17 @@ internal class TvPosterFocusMemory : FragmentManager.FragmentLifecycleCallbacks(
     override fun onFragmentResumed(fm: FragmentManager, f: Fragment) {
         val hook = hooks[f] ?: return
         hook.active = true
-        val anchor = anchors[hook.key] ?: return
+        cancel(hook)
+        val anchor = anchors[hook.key]
+        if (anchor == null && f is com.streamflixreborn.streamflix.fragments.search.SearchTvFragment) return
         var attempts = 0
         val restore = object : Runnable {
             override fun run() {
                 if (!hook.active || !hook.root.isAttachedToWindow || hook.pending !== this) return
-                if (restoreAnchor(hook.root, anchor) || ++attempts >= 80) {
+                val done = if (anchor == null) initial(hook.root, attempts)
+                    else restoreAnchor(hook.root, anchor, attempts >= 20)
+                if (done || ++attempts >= 80) {
+                    if (done) capture(hook.root, hook.root.findFocus())?.let { anchors[f] = it }
                     hook.pending = null
                     return
                 }
@@ -114,14 +114,51 @@ internal class TvPosterFocusMemory : FragmentManager.FragmentLifecycleCallbacks(
     }
 
     /** Resolve within the selected row before moving to its nested poster. */
-    private fun restoreAnchor(root: View, anchor: Anchor): Boolean {
+    private fun initial(root: View, attempt: Int): Boolean {
+        for (id in intArrayOf(R.id.btn_swiper_watch_now, R.id.btn_movie_watch_now, R.id.btn_tv_show_watch_now)) {
+            val watch = root.findViewById<View>(id)
+            if (watch != null && watch.isShown && watch.isEnabled && watch.requestFocus()) return true
+        }
+        val artist = root.findViewById<RecyclerView>(R.id.vgv_people_filmography)
+        if (artist != null) {
+            if (artist.tag == "returning-to-featured") return true
+            val first = artist.findViewHolderForAdapterPosition(0)?.itemView ?: return false
+            return first.isShown && first.requestFocus()
+        }
+        return firstPoster(root, attempt)
+    }
+
+    private fun firstPoster(view: View, attempt: Int): Boolean {
+        if (view !is ViewGroup || !view.isShown) return false
+        val adapter = (view as? RecyclerView)?.adapter as? AppAdapter
+        if (adapter != null && view is RecyclerView) {
+            for (i in 0 until view.childCount) {
+                val child = view.getChildAt(i)
+                val pos = view.getChildAdapterPosition(child)
+                if (pos !in 0 until adapter.itemCount) continue
+                val type = AppAdapter.Type.entries.getOrNull(adapter.getItemViewType(pos))?.name.orEmpty()
+                if (type.contains("SWIPER") && attempt < 8) return false
+                if (type.startsWith("MOVIE_") || type.startsWith("TV_SHOW_") ||
+                    type.startsWith("EPISODE_") || type.startsWith("PEOPLE_") ||
+                    type.startsWith("GENRE_") || type.startsWith("SEASON_")) {
+                    if (child.isShown && child.requestFocus()) return true
+                }
+                if (firstPoster(child, attempt)) return true
+            }
+            return false
+        }
+        for (i in 0 until view.childCount) if (firstPoster(view.getChildAt(i), attempt)) return true
+        return false
+    }
+
+    private fun restoreAnchor(root: View, anchor: Anchor, fallback: Boolean): Boolean {
         var container = root
         for (part in anchor.parts) {
             val recycler = container.findViewById<View>(part.recyclerId) as? RecyclerView ?: return false
             val adapter = recycler.adapter ?: return false
             if (adapter.itemCount == 0) return false
             val position = TvPosterPositionPolicy.restoreIndex(part.itemId, part.position,
-                adapter.hasStableIds(), adapter.itemCount, adapter::getItemId) ?: return false
+                adapter.hasStableIds(), adapter.itemCount, adapter::getItemId) ?: if (fallback) part.position.coerceIn(0, adapter.itemCount - 1) else return false
             val holder = recycler.findViewHolderForAdapterPosition(position)
             if (recycler is BaseGridView && recycler.selectedPosition != position) {
                 recycler.setSelectedPosition(position)
@@ -129,6 +166,7 @@ internal class TvPosterFocusMemory : FragmentManager.FragmentLifecycleCallbacks(
             container = recycler.findViewHolderForAdapterPosition(position)?.itemView ?: return false
         }
         val wanted = if (anchor.focusId != View.NO_ID) container.findViewById<View>(anchor.focusId) else container
+        if (anchor.parts.isEmpty() && wanted == null) return false
         return (wanted?.takeIf { it.isShown && it.isFocusable } ?: container).requestFocus()
     }
 

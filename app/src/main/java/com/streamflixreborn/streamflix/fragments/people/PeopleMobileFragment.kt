@@ -1,6 +1,7 @@
 package com.streamflixreborn.streamflix.fragments.people
 
 import android.os.Bundle
+import androidx.core.view.doOnNextLayout
 import androidx.navigation.fragment.findNavController
 import com.streamflixreborn.streamflix.models.Show
 import android.view.LayoutInflater
@@ -124,6 +125,7 @@ class PeopleMobileFragment : Fragment() {
 
     private fun initializePeople() {
         binding.rvPeople.apply {
+            itemAnimator = null
             layoutManager = GridLayoutManager(context, 3).also {
                 it.spanSizeLookup = object : GridLayoutManager.SpanSizeLookup() {
                     override fun getSpanSize(position: Int): Int {
@@ -167,14 +169,14 @@ class PeopleMobileFragment : Fragment() {
 
                 binding.tvPeopleName.text = people.name.takeIf { it.isNotEmpty() } ?: args.name
 
-                binding.tvPeopleBirthday.text = people.birthday?.format("MMMM dd, yyyy")
+                binding.tvPeopleBirthday.text = people.birthday?.format("dd MMM yyyy")
 
                 binding.gPeopleBirthday.visibility = when {
                     binding.tvPeopleBirthday.text.isNullOrEmpty() -> View.GONE
                     else -> View.VISIBLE
                 }
 
-                binding.tvPeopleDeathday.text = people.deathday?.format("MMMM dd, yyyy")
+                binding.tvPeopleDeathday.text = people.deathday?.format("dd MMM yyyy")
 
                 binding.gPeopleDeathday.visibility = when {
                     binding.tvPeopleDeathday.text.isNullOrEmpty() -> View.GONE

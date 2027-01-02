@@ -155,6 +155,21 @@ class MainMobileActivity : FragmentActivity() {
 
         val navHost =
             supportFragmentManager.findFragmentById(R.id.nav_main_fragment) as NavHostFragment
+        // Capture nested carousels before RecyclerView detaches its children.
+        navHost.childFragmentManager.registerFragmentLifecycleCallbacks(
+            object : androidx.fragment.app.FragmentManager.FragmentLifecycleCallbacks() {
+                override fun onFragmentPaused(fm: androidx.fragment.app.FragmentManager, f: androidx.fragment.app.Fragment) {
+                    f.view?.let { saveRows(it) }
+                }
+                private fun saveRows(view: android.view.View) {
+                    if (view is androidx.recyclerview.widget.RecyclerView) {
+                        (view.adapter as? com.streamflixreborn.streamflix.adapters.AppAdapter)?.onSaveInstanceState(view)
+                    }
+                    if (view is android.view.ViewGroup) {
+                        for (i in 0 until view.childCount) saveRows(view.getChildAt(i))
+                    }
+                }
+            }, true)
         val navController = navHost.navController
 
         if (BuildConfig.APP_LAYOUT == "tv" ||

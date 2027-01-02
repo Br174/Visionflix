@@ -1749,20 +1749,15 @@ class SearchTvFragment : Fragment() {
     }
 
     private fun collapseFiltersAndFocusResults() {
-        // Keep the present catalog position if the user opens filters from
-        // the right-edge shortcut. If this is a first search, start at row 1.
-        val preferredPosition = rowJumpResumePosition
-            .takeIf { it != RecyclerView.NO_POSITION }
-            ?: vgvSearch.selectedPosition.takeIf { it > 0 }
-            ?: 0
-        rowJumpResumePosition = preferredPosition
+        rowJumpResumePosition = 0
+        rowJumpResumeIdentity = null
         rowJumpResumeLayout = null
-        afterFilterReturnPending = true
-        pendingFocusFirstResult = false
+        afterFilterReturnPending = false
         returnPosterId = null
+        returnPosterPosition = RecyclerView.NO_POSITION
+        returnPosterLayout = null
         setFilterPanelExpanded(false, true)
-        // Do not force the grid to position 0 or steal the remote's focus
-        // from the user's header selection.
+        pendingFocusFirstResult = true
     }
 
     private fun focusFirstResultWhenReady() {
@@ -1966,7 +1961,6 @@ class SearchTvFragment : Fragment() {
             }
             .setNegativeButton("Annulla", null)
             .create()
-        dialog.setOnDismissListener { quickAll?.post { quickAll?.requestFocus() } }
         dialog.show()
     }
 
@@ -1977,6 +1971,8 @@ class SearchTvFragment : Fragment() {
         val dialog = android.app.AlertDialog.Builder(requireContext())
             .setTitle("Ordina risultati")
             .setSingleChoiceItems(labels, choices.indexOf(selectedSort)) { current, index ->
+                (activity as? MainTvActivity)?.clearRememberedPoster(this)
+                collapseFiltersAndFocusResults()
                 selectedSort = choices[index]
                 updateQuickBar()
                 current.dismiss()
@@ -1986,7 +1982,6 @@ class SearchTvFragment : Fragment() {
             }
             .setNegativeButton("Annulla", null)
             .create()
-        dialog.setOnDismissListener { quickDate?.post { quickDate?.requestFocus() } }
         dialog.show()
     }
 
