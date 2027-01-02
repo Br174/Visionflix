@@ -1,6 +1,8 @@
 package com.streamflixreborn.streamflix.fragments.people
 
 import android.os.Bundle
+import androidx.navigation.fragment.findNavController
+import com.streamflixreborn.streamflix.models.Show
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
@@ -35,7 +37,7 @@ class PeopleTvFragment : Fragment() {
 
     private val args by navArgs<PeopleTvFragmentArgs>()
     private val database by lazy { AppDatabase.getInstance(requireContext()) }
-    private val viewModel by viewModelsFactory { PeopleViewModel(args.id, database) }
+    private val viewModel by viewModelsFactory { PeopleViewModel(args.id, database, args.name, args.image) }
 
     private val appAdapter = AppAdapter()
 
@@ -107,6 +109,11 @@ class PeopleTvFragment : Fragment() {
     }
 
     override fun onDestroyView() {
+        binding.vgvPeopleFilmography.let { grid ->
+            viewModel.gridPosition = grid.layoutManager?.onSaveInstanceState()
+            viewModel.gridFocus = if (grid.hasFocus()) grid.selectedPosition else -1
+            grid.adapter = null
+        }
         super.onDestroyView()
         _binding = null
     }
@@ -155,17 +162,44 @@ class PeopleTvFragment : Fragment() {
             else -> View.VISIBLE
         }
 
-        appAdapter.submitList(people.filmography.onEach {
-            when (it) {
-                is Movie -> it.itemType = AppAdapter.Type.MOVIE_GRID_TV_ITEM
-                is TvShow -> it.itemType = AppAdapter.Type.TV_SHOW_GRID_TV_ITEM
+        controls(binding.artistPanel, people.filmography)
+        render(people.filmography)
+        viewModel.gridPosition?.let { position ->
+            binding.vgvPeopleFilmography.layoutManager?.onRestoreInstanceState(position)
+            viewModel.gridPosition = null
+        }
+        if (viewModel.gridFocus >= 0 && viewModel.stripFocus < 0) {
+            val pos = viewModel.gridFocus
+            viewModel.gridFocus = -1
+            binding.vgvPeopleFilmography.post {
+                _binding?.vgvPeopleFilmography?.apply {
+                    if (pos < appAdapter.itemCount) selectedPosition = pos
+                    requestFocus()
+                }
             }
-        })
-
+        }
         if (hasMore) {
             appAdapter.setOnLoadMoreListener { viewModel.loadMorePeopleFilmography() }
         } else {
             appAdapter.setOnLoadMoreListener(null)
         }
+    }
+
+    private fun render(all: List<Show>) {
+        appAdapter.submitList(ArtistList.select(all, viewModel.credits, viewModel.role, viewModel.sort).onEach {
+            when (it) {
+                is Movie -> it.itemType = AppAdapter.Type.MOVIE_GRID_TV_ITEM
+                is TvShow -> it.itemType = AppAdapter.Type.TV_SHOW_GRID_TV_ITEM
+            }
+        })
+    }
+
+    private fun controls(panel: ArtistPanel, all: List<Show>) {
+        panel.bind(viewModel, all.distinctBy { it.artistKey() }, true, { film ->
+            findNavController().navigate(PeopleTvFragmentDirections.actionPeopleToMovie(id = film.id))
+        }, {
+            render(all)
+            binding.vgvPeopleFilmography.scrollToPosition(0)
+        })
     }
 }

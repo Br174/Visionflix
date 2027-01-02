@@ -153,11 +153,20 @@
         app:barrierDirection="bottom"
         app:constraint_referenced_ids="tv_people_birthplace_label,tv_people_birthplace,iv_people_image" />
 
+    <com.streamflixreborn.streamflix.fragments.people.ArtistPanel
+        android:id="@+id/artist_panel"
+        android:layout_width="0dp"
+        android:layout_height="wrap_content"
+        android:layout_marginHorizontal="24dp"
+        app:layout_constraintStart_toStartOf="parent"
+        app:layout_constraintEnd_toEndOf="parent"
+        app:layout_constraintTop_toBottomOf="@id/barrier1" />
+
     <androidx.leanback.widget.VerticalGridView
         android:id="@+id/vgv_people_filmography"
         android:layout_width="0dp"
         android:layout_height="0dp"
-        android:layout_marginTop="16dp"
+        android:layout_marginTop="0dp"
         android:clipChildren="false"
         android:clipToPadding="false"
         android:padding="16dp"
@@ -166,7 +175,7 @@
         app:layout_constraintBottom_toBottomOf="parent"
         app:layout_constraintEnd_toEndOf="parent"
         app:layout_constraintStart_toStartOf="parent"
-        app:layout_constraintTop_toBottomOf="@id/barrier1"
+        app:layout_constraintTop_toBottomOf="@id/artist_panel"
         app:numberOfColumns="6"
         tools:listitem="@layout/item_movie_grid_tv" />
 

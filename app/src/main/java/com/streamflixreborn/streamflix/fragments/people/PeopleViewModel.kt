@@ -22,7 +22,22 @@ import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.transformLatest
 import kotlinx.coroutines.launch
 
-class PeopleViewModel(private val id: String, database: AppDatabase) : ViewModel() {
+class PeopleViewModel(private val id: String, database: AppDatabase,
+    private val artistName: String? = null, private val artistImage: String? = null
+) : ViewModel() {
+    internal var role = ArtistRole.ALL
+    internal var sort = ArtistSort.NEW
+    internal var credits: Map<String, ArtistCredit> = emptyMap()
+        private set
+    internal var gridPosition: android.os.Parcelable? = null
+    internal var stripOffset = 0
+    internal var stripFocus = -1
+    internal var gridFocus = -1
+
+    private suspend fun <T> optional(block: suspend () -> T): T? = try { block() }
+        catch (e: kotlinx.coroutines.CancellationException) { throw e }
+        catch (_: Exception) { null }
+
 
     private val _state = MutableStateFlow<State>(State.Loading)
     @OptIn(ExperimentalCoroutinesApi::class)
@@ -102,6 +117,24 @@ class PeopleViewModel(private val id: String, database: AppDatabase) : ViewModel
 
         try {
             val verifiedDirectorId = DirectorCredits.directorPersonId(id)
+            val actorId = DirectorCredits.actorPersonId(id)
+            val provider = UserPreferences.currentProvider
+            val lang = provider?.language ?: "it"
+            val known = verifiedDirectorId ?: actorId ?: if (provider is TmdbProvider) id.toIntOrNull() else null
+            val native = if (known == null) optional { provider?.getPeople(id, 1) } else null
+            val target = known ?: optional {
+                ArtistLoader.identify(native?.name?.takeIf { it.isNotBlank() } ?: artistName,
+                    native?.image ?: artistImage, lang)
+            }
+            val enriched = target?.let { pid ->
+                optional { ArtistLoader.load(id, pid, lang, provider is TmdbProvider && id.toIntOrNull() != null, native) }
+            }
+            credits = enriched?.credits.orEmpty()
+            if (enriched != null) {
+                page = 1
+                _state.emit(State.SuccessLoading(enriched.person, native?.filmography?.isNotEmpty() == true))
+                return@launch
+            }
             if (verifiedDirectorId != null) {
                 // Distinct from the ordinary actor filmography: the TMDb
                 // MOVIE_CREDITS crew job must explicitly equal Director.
@@ -138,7 +171,7 @@ class PeopleViewModel(private val id: String, database: AppDatabase) : ViewModel
                 ), false))
                 return@launch
             }
-            val people = UserPreferences.currentProvider!!.getPeople(id)
+            val people = native ?: UserPreferences.currentProvider!!.getPeople(id)
 
             page = 1
 
@@ -164,9 +197,9 @@ class PeopleViewModel(private val id: String, database: AppDatabase) : ViewModel
                 _state.emit(
                     State.SuccessLoading(
                         people = currentState.people.copy(
-                            filmography = currentState.people.filmography + people.filmography
+                            filmography = (currentState.people.filmography + people.filmography).distinctBy { it.artistKey() }
                         ),
-                        hasMore = people.filmography.isNotEmpty(),
+                        hasMore = people.filmography.any { incoming -> currentState.people.filmography.none { it.artistKey() == incoming.artistKey() } },
                     )
                 )
             } catch (e: Exception) {

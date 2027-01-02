@@ -166,4 +166,13 @@
         app:constraint_referenced_ids="tv_people_biography_label,tv_people_biography,tv_people_biography_read_more"
         tools:visibility="visible" />
 
+    <com.streamflixreborn.streamflix.fragments.people.ArtistPanel
+        android:id="@+id/artist_panel"
+        android:layout_width="0dp"
+        android:layout_height="wrap_content"
+        android:layout_marginHorizontal="4dp"
+        app:layout_constraintStart_toStartOf="parent"
+        app:layout_constraintEnd_toEndOf="parent"
+        app:layout_constraintTop_toBottomOf="@id/tv_people_biography" />
+
 </androidx.constraintlayout.widget.ConstraintLayout>
