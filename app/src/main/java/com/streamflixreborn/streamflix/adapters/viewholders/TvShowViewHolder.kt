@@ -1,5 +1,6 @@
 package com.streamflixreborn.streamflix.adapters.viewholders
 
+import com.streamflixreborn.streamflix.utils.ResumePoint
 import android.content.Context
 import android.content.Intent
 import android.os.Bundle
@@ -691,6 +692,16 @@ class TvShowViewHolder(
         binding.tvTvShowOverview.text = tvShow.overview
         val episodeToWatch = tvShow.episodeToWatch
         val episodeSeason = resolveEpisodeSeason(episodeToWatch)
+        val checkpoint = episodeToWatch?.let { ResumePoint.episode(context, it, tvShow, episodeSeason?.number ?: 1) }
+        val resumeMs = if (isIptvProvider()) 0L else ResumePoint.position(checkpoint)
+        var restart = false
+        binding.btnTvShowRestart.apply {
+            visibility = if (resumeMs > 0) View.VISIBLE else View.GONE
+            setOnClickListener {
+                restart = true
+                binding.btnTvShowWatchNow.performClick()
+            }
+        }
         binding.btnTvShowWatchNow.apply {
             isVisible = episodeToWatch != null
             setOnClickListener {
@@ -698,6 +709,7 @@ class TvShowViewHolder(
                     handleDirectPlay(findNavController())
                 } else {
                     val videoType = Video.Type.Episode(
+                        restart = restart.also { restart = false },
                         id = episodeToWatch!!.id,
                         number = episodeToWatch.number,
                         title = episodeToWatch.title,
@@ -725,11 +737,11 @@ class TvShowViewHolder(
                     findNavController().navigate(R.id.player, args)
                 }
             }
-            text = if (isIptvProvider()) context.getString(R.string.movie_watch_now) else context.getString(R.string.tv_show_watch_season_episode, episodeSeason?.number ?: 1, episodeToWatch?.number ?: 1)
+            text = if (resumeMs > 0) ResumePoint.label(resumeMs) else if (isIptvProvider()) context.getString(R.string.movie_watch_now) else context.getString(R.string.tv_show_watch_season_episode, episodeSeason?.number ?: 1, episodeToWatch?.number ?: 1)
         }
 
         binding.pbTvShowProgressEpisode.apply {
-            val watchHistory = episodeToWatch?.watchHistory
+            val watchHistory = checkpoint?.takeIf { resumeMs > 0 && it.durationMillis > 0 }
             progress = when {
                 watchHistory != null -> (watchHistory.lastPlaybackPositionMillis * 100 / watchHistory.durationMillis.toDouble()).toInt()
                 else -> 0
@@ -825,6 +837,16 @@ class TvShowViewHolder(
         binding.tvTvShowOverview.text = tvShow.overview
         val episodeToWatch = tvShow.episodeToWatch
         val episodeSeason = resolveEpisodeSeason(episodeToWatch)
+        val checkpoint = episodeToWatch?.let { ResumePoint.episode(context, it, tvShow, episodeSeason?.number ?: 1) }
+        val resumeMs = if (isIptvProvider()) 0L else ResumePoint.position(checkpoint)
+        var restart = false
+        binding.btnTvShowRestart.apply {
+            visibility = if (resumeMs > 0) View.VISIBLE else View.GONE
+            setOnClickListener {
+                restart = true
+                binding.btnTvShowWatchNow.performClick()
+            }
+        }
         binding.btnTvShowWatchNow.apply {
             isVisible = episodeToWatch != null
             setOnClickListener {
@@ -832,6 +854,7 @@ class TvShowViewHolder(
                     handleDirectPlay(findNavController())
                 } else {
                     val videoType = Video.Type.Episode(
+                        restart = restart.also { restart = false },
                         id = episodeToWatch!!.id,
                         number = episodeToWatch.number,
                         title = episodeToWatch.title,
@@ -859,11 +882,11 @@ class TvShowViewHolder(
                     findNavController().navigate(R.id.player, args)
                 }
             }
-            text = if (isIptvProvider()) context.getString(R.string.movie_watch_now) else context.getString(R.string.tv_show_watch_season_episode, episodeSeason?.number ?: 1, episodeToWatch?.number ?: 1)
+            text = if (resumeMs > 0) ResumePoint.label(resumeMs) else if (isIptvProvider()) context.getString(R.string.movie_watch_now) else context.getString(R.string.tv_show_watch_season_episode, episodeSeason?.number ?: 1, episodeToWatch?.number ?: 1)
         }
 
         binding.pbTvShowProgressEpisode.apply {
-            val watchHistory = episodeToWatch?.watchHistory
+            val watchHistory = checkpoint?.takeIf { resumeMs > 0 && it.durationMillis > 0 }
             progress = when {
                 watchHistory != null -> (watchHistory.lastPlaybackPositionMillis * 100 / watchHistory.durationMillis.toDouble()).toInt()
                 else -> 0

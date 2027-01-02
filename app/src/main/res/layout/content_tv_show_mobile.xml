@@ -176,6 +176,19 @@
         tools:progress="80" />
 
     <TextView
+        android:id="@+id/btn_tv_show_restart"
+        style="@style/AppTheme.Widget.Mobile.Button"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="8dp"
+        android:focusable="true"
+        android:clickable="true"
+        android:visibility="gone"
+        android:text="Ricomincia"
+        app:layout_constraintStart_toStartOf="@id/btn_tv_show_watch_now"
+        app:layout_constraintTop_toBottomOf="@id/pb_tv_show_progress_episode" />
+
+    <TextView
         android:id="@+id/btn_tv_show_trailer"
         style="@style/AppTheme.Widget.Mobile.Button.Secondary"
         android:layout_width="wrap_content"
@@ -193,7 +206,7 @@
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         app:barrierDirection="bottom"
-        app:constraint_referenced_ids="btn_tv_show_watch_now,pb_tv_show_progress_episode,btn_tv_show_trailer" />
+        app:constraint_referenced_ids="btn_tv_show_watch_now,pb_tv_show_progress_episode,btn_tv_show_trailer,btn_tv_show_restart" />
 
     <TextView
         android:id="@+id/tv_tv_show_overview"

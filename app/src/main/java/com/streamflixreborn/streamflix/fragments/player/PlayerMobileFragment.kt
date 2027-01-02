@@ -57,6 +57,7 @@ import com.streamflixreborn.streamflix.models.Movie
 import com.streamflixreborn.streamflix.models.Season
 import com.streamflixreborn.streamflix.models.TvShow
 import com.streamflixreborn.streamflix.models.Video
+import com.streamflixreborn.streamflix.utils.ResumePoint
 import com.streamflixreborn.streamflix.models.WatchItem
 import com.streamflixreborn.streamflix.providers.SerienStreamProvider
 import com.streamflixreborn.streamflix.sync.CloudSyncHooks
@@ -125,6 +126,19 @@ class PlayerMobileFragment : Fragment() {
     private val viewModel by viewModelsFactory { PlayerViewModel(args.videoType, args.id) }
 
     private lateinit var player: ExoPlayer
+    private var initialSeek = true
+    private var lastCheckpoint = 0L
+    private var played = false
+    private fun checkpoint(force: Boolean) {
+        val ctx = context ?: return
+        if (!played || !::player.isInitialized) return
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (!force && now - lastCheckpoint < 5000) return
+        if (player.isCurrentMediaItemLive || player.isPlayingAd) return
+        ResumePoint.save(ctx,currentVideoTypeForUi(), player.currentPosition,player.duration,
+            player.playbackState == Player.STATE_ENDED)
+        lastCheckpoint = now
+    }
     private var webPlayer:Lab210WebPlayer?=null
     private var sourceDialog: android.app.AlertDialog? = null
     private fun sourceFailure(reason: String) {
@@ -1128,6 +1142,7 @@ class PlayerMobileFragment : Fragment() {
             observedPlaybackPlayer = player
             player.addListener(object : Player.Listener {
                 override fun onIsPlayingChanged(isPlaying: Boolean) {
+                    if (isPlaying) played = true else checkpoint(true)
                     binding.pvPlayer.keepScreenOn =
                         isPlaying || UserPreferences.keepScreenOnWhenPaused
                     if (isPlaying) {
@@ -1255,10 +1270,9 @@ class PlayerMobileFragment : Fragment() {
                 }
             }
             
-            val lastPlaybackPositionMillis = watchItem?.watchHistory
-                ?.let { it.lastPlaybackPositionMillis - 10.seconds.inWholeMilliseconds }
-
-            player.seekTo(lastPlaybackPositionMillis ?: 0)
+            val savedPosition = ResumePoint.start(requireContext(), videoType, watchItem?.watchHistory, initialSeek)
+                initialSeek = false
+                player.seekTo(savedPosition)
         } else {
             player.seekTo(currentPosition)
         }
@@ -1281,7 +1295,7 @@ class PlayerMobileFragment : Fragment() {
 
 
     private fun ExoPlayer.hasStarted(): Boolean {
-        return (this.currentPosition > (this.duration * 0.005) || this.currentPosition > 20.seconds.inWholeMilliseconds)
+        return duration > 0 && currentPosition > 0 && !isCurrentMediaItemLive
     }
 
     private fun recordRecentlyWatchedStart(
@@ -1346,7 +1360,7 @@ class PlayerMobileFragment : Fragment() {
     }
 
     private fun ExoPlayer.hasFinished(): Boolean {
-        return (this.currentPosition > (this.duration * 0.90))
+        return ResumePoint.complete(currentPosition,duration)
     }
 
     private fun ExoPlayer.hasReallyFinished(): Boolean {
@@ -1426,6 +1440,7 @@ class PlayerMobileFragment : Fragment() {
     private fun startProgressHandler() {
         progressHandler = android.os.Handler(android.os.Looper.getMainLooper())
         progressRunnable = Runnable {
+                if (player.isPlaying) checkpoint(false)
             if (player.isPlaying) {
                 val show = player.currentPosition in 3000..120000
                 showSkipIntroButton(show)
@@ -1552,6 +1567,7 @@ class PlayerMobileFragment : Fragment() {
 
 
     override fun onPause() {
+        checkpoint(true)
         super.onPause()
         stopProgressHandler()
         hideNextEpisodeOverlay()
@@ -1659,6 +1675,8 @@ class PlayerMobileFragment : Fragment() {
     }
 
     private fun releasePlayer() {
+        checkpoint(true)
+        played = false
         italianMoviePlayback.detach()
         observedPlaybackPlayer = null
         stopProgressHandler()

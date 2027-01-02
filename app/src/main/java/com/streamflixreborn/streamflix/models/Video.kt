@@ -23,6 +23,7 @@ data class Video(
             val poster: String,
             val imdbId: String?,
             val searchItalianCatalogues: Boolean = false,
+            val restart: Boolean = false,
         ) : Type(), Serializable
 
         @Parcelize
@@ -34,6 +35,7 @@ data class Video(
             val overview: String?,
             val tvShow: TvShow,
             val season: Season,
+            val restart: Boolean = false,
         ) : Type(), Serializable {
             @Parcelize
             data class TvShow(

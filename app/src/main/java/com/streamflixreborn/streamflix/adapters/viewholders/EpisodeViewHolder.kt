@@ -1,5 +1,6 @@
 package com.streamflixreborn.streamflix.adapters.viewholders
 
+import com.streamflixreborn.streamflix.utils.ResumePoint
 import android.view.View
 import android.view.animation.AnimationUtils
 import android.widget.ImageView
@@ -55,6 +56,7 @@ class EpisodeViewHolder(
     private fun displayMobileItem(binding: ItemEpisodeMobileBinding) {
         binding.root.apply {
             setOnClickListener {
+                fun play(fromStart: Boolean) {
                 findNavController().navigate(
                     SeasonMobileFragmentDirections.actionSeasonToPlayer(
                         id = episode.id,
@@ -78,6 +80,7 @@ class EpisodeViewHolder(
                             )
                         ),
                         videoType = Video.Type.Episode(
+                            restart = fromStart,
                             id = episode.id,
                             number = episode.number,
                             title = episode.title,
@@ -99,6 +102,15 @@ class EpisodeViewHolder(
                     )
                 )
             }
+                val at = ResumePoint.position(ResumePoint.episode(context,episode))
+                if (at == 0L) play(false) else {
+                    val selected = episode.id
+                    android.app.AlertDialog.Builder(context).setTitle(episode.title ?: "Episodio")
+                        .setItems(arrayOf(ResumePoint.label(at), "Ricomincia")) { _, choice ->
+                            if (episode.id == selected && itemView.isAttachedToWindow) play(choice == 1)
+                        }.show()
+                }
+            }
             setOnLongClickListener {
                 ShowOptionsMobileDialog(context, episode)
                     .show()
@@ -118,7 +130,7 @@ class EpisodeViewHolder(
         binding.ivEpisodeWatchedRibbon.visibility = if (episode.isWatched) View.VISIBLE else View.GONE
 
         binding.pbEpisodeProgress.apply {
-            val watchHistory = episode.watchHistory
+            val watchHistory = ResumePoint.episode(context,episode)?.takeIf { ResumePoint.position(it) > 0 && it.durationMillis > 0 }
 
             progress = when {
                 watchHistory != null -> (watchHistory.lastPlaybackPositionMillis * 100 / watchHistory.durationMillis.toDouble()).toInt()
@@ -155,6 +167,7 @@ class EpisodeViewHolder(
     private fun displayTvItem(binding: ItemEpisodeTvBinding) {
         binding.root.apply {
             setOnClickListener {
+                fun play(fromStart: Boolean) {
                 findNavController().navigate(
                     SeasonTvFragmentDirections.actionSeasonToPlayer(
                         id = episode.id,
@@ -178,6 +191,7 @@ class EpisodeViewHolder(
                             )
                         ),
                         videoType = Video.Type.Episode(
+                            restart = fromStart,
                             id = episode.id,
                             number = episode.number,
                             title = episode.title,
@@ -198,6 +212,15 @@ class EpisodeViewHolder(
                         ),
                     )
                 )
+            }
+                val at = ResumePoint.position(ResumePoint.episode(context,episode))
+                if (at == 0L) play(false) else {
+                    val selected = episode.id
+                    android.app.AlertDialog.Builder(context).setTitle(episode.title ?: "Episodio")
+                        .setItems(arrayOf(ResumePoint.label(at), "Ricomincia")) { _, choice ->
+                            if (episode.id == selected && itemView.isAttachedToWindow) play(choice == 1)
+                        }.show()
+                }
             }
             setOnLongClickListener {
                 ShowOptionsTvDialog(context, episode)
@@ -227,7 +250,7 @@ class EpisodeViewHolder(
         binding.ivEpisodeWatchedRibbon.visibility = if (episode.isWatched) View.VISIBLE else View.GONE
 
         binding.pbEpisodeProgress.apply {
-            val watchHistory = episode.watchHistory
+            val watchHistory = ResumePoint.episode(context,episode)?.takeIf { ResumePoint.position(it) > 0 && it.durationMillis > 0 }
 
             progress = when {
                 watchHistory != null -> (watchHistory.lastPlaybackPositionMillis * 100 / watchHistory.durationMillis.toDouble()).toInt()
@@ -264,6 +287,7 @@ class EpisodeViewHolder(
     private fun displayContinueWatchingMobileItem(binding: ItemEpisodeContinueWatchingMobileBinding) {
         binding.root.apply {
             setOnClickListener {
+                fun play(fromStart: Boolean) {
                 findNavController().navigate(
                     HomeMobileFragmentDirections.actionHomeToTvShow(
                         id = episode.tvShow?.id ?: "",
@@ -294,6 +318,7 @@ class EpisodeViewHolder(
                             )
                         ),
                         videoType = Video.Type.Episode(
+                            restart = fromStart,
                             id = episode.id,
                             number = episode.number,
                             title = episode.title,
@@ -315,6 +340,15 @@ class EpisodeViewHolder(
                     )
                 )
             }
+                val at = ResumePoint.position(ResumePoint.episode(context,episode))
+                if (at == 0L) play(false) else {
+                    val selected = episode.id
+                    android.app.AlertDialog.Builder(context).setTitle(episode.title ?: "Episodio")
+                        .setItems(arrayOf(ResumePoint.label(at), "Ricomincia")) { _, choice ->
+                            if (episode.id == selected && itemView.isAttachedToWindow) play(choice == 1)
+                        }.show()
+                }
+            }
             setOnLongClickListener {
                 ShowOptionsMobileDialog(context, episode)
                     .show()
@@ -328,7 +362,7 @@ class EpisodeViewHolder(
         }
 
         binding.pbEpisodeProgress.apply {
-            val watchHistory = episode.watchHistory
+            val watchHistory = ResumePoint.episode(context,episode)?.takeIf { ResumePoint.position(it) > 0 && it.durationMillis > 0 }
 
             progress = when {
                 watchHistory != null -> (watchHistory.lastPlaybackPositionMillis * 100 / watchHistory.durationMillis.toDouble()).toInt()
@@ -365,6 +399,7 @@ class EpisodeViewHolder(
     private fun displayContinueWatchingTvItem(binding: ItemEpisodeContinueWatchingTvBinding) {
         binding.root.apply {
             setOnClickListener {
+                fun play(fromStart: Boolean) {
                 findNavController().navigate(
                     HomeTvFragmentDirections.actionHomeToTvShow(
                         id = episode.tvShow?.id ?: "",
@@ -395,6 +430,7 @@ class EpisodeViewHolder(
                             )
                         ),
                         videoType = Video.Type.Episode(
+                            restart = fromStart,
                             id = episode.id,
                             number = episode.number,
                             title = episode.title,
@@ -415,6 +451,15 @@ class EpisodeViewHolder(
                         ),
                     )
                 )
+            }
+                val at = ResumePoint.position(ResumePoint.episode(context,episode))
+                if (at == 0L) play(false) else {
+                    val selected = episode.id
+                    android.app.AlertDialog.Builder(context).setTitle(episode.title ?: "Episodio")
+                        .setItems(arrayOf(ResumePoint.label(at), "Ricomincia")) { _, choice ->
+                            if (episode.id == selected && itemView.isAttachedToWindow) play(choice == 1)
+                        }.show()
+                }
             }
             setOnLongClickListener {
                 ShowOptionsTvDialog(context, episode)
@@ -447,7 +492,7 @@ class EpisodeViewHolder(
         }
 
         binding.pbEpisodeProgress.apply {
-            val watchHistory = episode.watchHistory
+            val watchHistory = ResumePoint.episode(context,episode)?.takeIf { ResumePoint.position(it) > 0 && it.durationMillis > 0 }
 
             progress = when {
                 watchHistory != null -> (watchHistory.lastPlaybackPositionMillis * 100 / watchHistory.durationMillis.toDouble()).toInt()

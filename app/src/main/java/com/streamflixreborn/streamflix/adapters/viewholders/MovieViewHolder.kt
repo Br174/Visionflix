@@ -1,5 +1,6 @@
 package com.streamflixreborn.streamflix.adapters.viewholders
 
+import com.streamflixreborn.streamflix.utils.ResumePoint
 import android.app.AlertDialog
 import android.content.Context
 import android.content.Intent
@@ -385,7 +386,7 @@ class MovieViewHolder(
             ?: context.getString(R.string.movie_item_type)
 
         binding.pbMovieProgress.apply {
-            val watchHistory = movie.watchHistory
+            val watchHistory = ResumePoint.movie(context, movie)?.takeIf { ResumePoint.position(it) > 0 && it.durationMillis > 0 }
 
             progress = when {
                 watchHistory != null -> (watchHistory.lastPlaybackPositionMillis * 100 / watchHistory.durationMillis.toDouble()).toInt()
@@ -489,7 +490,7 @@ class MovieViewHolder(
         }
         bindRibbons(binding.ivMovieFavoriteRibbon, binding.ivMovieWatchedRibbon)
         binding.pbMovieProgress.apply {
-            val watchHistory = movie.watchHistory
+            val watchHistory = ResumePoint.movie(context, movie)?.takeIf { ResumePoint.position(it) > 0 && it.durationMillis > 0 }
             progress = when {
                 watchHistory != null -> (watchHistory.lastPlaybackPositionMillis * 100 / watchHistory.durationMillis.toDouble()).toInt()
                 else -> 0
@@ -568,7 +569,7 @@ class MovieViewHolder(
         binding.tvMovieReleasedYear.text = "FILM • " + (movie.released?.format("yyyy") ?: "Anno n.d.")
 
         binding.pbMovieProgress.apply {
-            val watchHistory = movie.watchHistory
+            val watchHistory = ResumePoint.movie(context, movie)?.takeIf { ResumePoint.position(it) > 0 && it.durationMillis > 0 }
 
             progress = when {
                 watchHistory != null -> (watchHistory.lastPlaybackPositionMillis * 100 / watchHistory.durationMillis.toDouble()).toInt()
@@ -638,7 +639,7 @@ class MovieViewHolder(
         }
         bindRibbons(binding.ivMovieFavoriteRibbon, binding.ivMovieWatchedRibbon)
         binding.pbMovieProgress.apply {
-            val watchHistory = movie.watchHistory
+            val watchHistory = ResumePoint.movie(context, movie)?.takeIf { ResumePoint.position(it) > 0 && it.durationMillis > 0 }
             progress = when {
                 watchHistory != null -> (watchHistory.lastPlaybackPositionMillis * 100 / watchHistory.durationMillis.toDouble()).toInt()
                 else -> 0
@@ -754,7 +755,7 @@ class MovieViewHolder(
         }
 
         binding.pbSwiperProgress.apply {
-            val watchHistory = movie.watchHistory
+            val watchHistory = ResumePoint.movie(context, movie)?.takeIf { ResumePoint.position(it) > 0 && it.durationMillis > 0 }
 
             progress = when {
                 watchHistory != null -> (watchHistory.lastPlaybackPositionMillis * 100 / watchHistory.durationMillis.toDouble()).toInt()
@@ -828,10 +829,27 @@ class MovieViewHolder(
 
         binding.tvMovieOverview.text = movie.overview
 
+        val checkpoint = ResumePoint.movie(context, movie)
+        val resumeMs = ResumePoint.position(checkpoint)
+        var restart = false
+        binding.btnMovieRestart.apply {
+            visibility = if (resumeMs > 0) View.VISIBLE else View.GONE
+            setOnClickListener {
+                restart = true
+                binding.btnMovieWatchNow.performClick()
+            }
+        }
         binding.btnMovieWatchNow.apply {
             visibility = View.VISIBLE
             isEnabled = true
+            text = when {
+                resumeMs > 0 -> ResumePoint.label(resumeMs)
+                movie.isWatched -> "Riguarda"
+                else -> context.getString(R.string.movie_watch_now)
+            }
             setOnClickListener {
+                val fromStart = restart
+                restart = false
                 // Este botón ya navega al reproductor, no a otra página de detalles.
                 // Generalmente non necesita el cambio de proveedor, pero lo añadimos por seguridad.
                 checkProviderAndRun {
@@ -839,14 +857,14 @@ class MovieViewHolder(
                         id = movie.id,
                         title = movie.title,
                         subtitle = movie.released?.format("yyyy") ?: "",
-                        videoType = Video.Type.Movie(id = movie.id, title = movie.title, releaseDate = movie.released?.format("yyyy-MM-dd") ?: "", poster = movie.poster ?: movie.banner ?: "", imdbId = movie.imdbId),
+                        videoType = Video.Type.Movie(restart = fromStart, id = movie.id, title = movie.title, releaseDate = movie.released?.format("yyyy-MM-dd") ?: "", poster = movie.poster ?: movie.banner ?: "", imdbId = movie.imdbId),
                     ))
                 }
             }
         }
 
         binding.pbMovieProgress.apply {
-            val watchHistory = movie.watchHistory
+            val watchHistory = ResumePoint.movie(context, movie)?.takeIf { ResumePoint.position(it) > 0 && it.durationMillis > 0 }
 
             progress = when {
                 watchHistory != null -> (watchHistory.lastPlaybackPositionMillis * 100 / watchHistory.durationMillis.toDouble()).toInt()
@@ -961,24 +979,40 @@ class MovieViewHolder(
 
         binding.tvMovieOverview.text = movie.overview
 
+        val checkpoint = ResumePoint.movie(context, movie)
+        val resumeMs = ResumePoint.position(checkpoint)
+        var restart = false
+        binding.btnMovieRestart.apply {
+            visibility = if (resumeMs > 0) View.VISIBLE else View.GONE
+            setOnClickListener {
+                restart = true
+                binding.btnMovieWatchNow.performClick()
+            }
+        }
         binding.btnMovieWatchNow.apply {
             visibility = View.VISIBLE
             isEnabled = true
-            text = context.getString(R.string.movie_watch_now)
+            text = when {
+                resumeMs > 0 -> ResumePoint.label(resumeMs)
+                movie.isWatched -> "Riguarda"
+                else -> context.getString(R.string.movie_watch_now)
+            }
             setOnClickListener {
+                val fromStart = restart
+                restart = false
                 checkProviderAndRun {
                     findNavController().navigate(MovieTvFragmentDirections.actionMovieToPlayer(
                         id = movie.id,
                         title = movie.title,
                         subtitle = movie.released?.format("yyyy") ?: "",
-                        videoType = Video.Type.Movie(id = movie.id, title = movie.title, releaseDate = movie.released?.format("yyyy-MM-dd") ?: "", poster = movie.poster ?: movie.banner ?: "", imdbId = movie.imdbId),
+                        videoType = Video.Type.Movie(restart = fromStart, id = movie.id, title = movie.title, releaseDate = movie.released?.format("yyyy-MM-dd") ?: "", poster = movie.poster ?: movie.banner ?: "", imdbId = movie.imdbId),
                     ))
                 }
             }
         }
 
         binding.pbMovieProgress.apply {
-            val watchHistory = movie.watchHistory
+            val watchHistory = ResumePoint.movie(context, movie)?.takeIf { ResumePoint.position(it) > 0 && it.durationMillis > 0 }
 
             progress = when {
                 watchHistory != null -> (watchHistory.lastPlaybackPositionMillis * 100 / watchHistory.durationMillis.toDouble()).toInt()

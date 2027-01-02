@@ -488,10 +488,15 @@ class SearchMobileFragment : Fragment() {
             .show()
     }
 
-    private fun submitSearch(): Boolean {
+    private fun submitSearch(fromBar: Boolean = false): Boolean {
         val query = binding.etSearch.text?.toString().orEmpty().trim()
         hideKeyboard()
 
+        if (fromBar && query.isNotBlank()) {
+            if (binding.swGlobalSearch.isChecked) viewModel.searchGlobal(query,"it")
+            else viewModel.searchTitles(query)
+            return true
+        }
         val baseFilters = try {
             AdvancedSearchUi.read(
                 binding.spContentType,
@@ -576,7 +581,7 @@ class SearchMobileFragment : Fragment() {
 
         binding.etSearch.apply {
             setOnEditorActionListener { _, actionId, _ ->
-                if (actionId == EditorInfo.IME_ACTION_SEARCH) return@setOnEditorActionListener submitSearch()
+                if (actionId == EditorInfo.IME_ACTION_SEARCH || actionId == EditorInfo.IME_ACTION_DONE) return@setOnEditorActionListener submitSearch(true)
                 false
             }
 
@@ -609,7 +614,7 @@ class SearchMobileFragment : Fragment() {
             onResult = { query ->
                 binding.btnSearchVoice.clearAnimation()
                 binding.etSearch.setText(query)
-                submitSearch()
+                submitSearch(true)
             },
             onError = { msg ->
                 Toast.makeText(requireContext(), msg, Toast.LENGTH_SHORT).show()

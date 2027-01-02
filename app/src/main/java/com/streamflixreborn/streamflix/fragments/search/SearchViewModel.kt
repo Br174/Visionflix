@@ -533,6 +533,63 @@ class SearchViewModel(database: AppDatabase, availabilityContext: Context? = nul
         return job
     }
 
+    @Volatile private var titleMode = false
+
+    fun searchTitles(text: String) = latestSearch {
+        advancedFilters = AdvancedSearchFilters(italian = AdvancedSearchFilters.ItalianFilter.YES)
+        selectedActorId = null
+        selectedActorName = ""
+        selectedDirectorId = null
+        selectedDirectorName = ""
+        _actorSuggestions.value = emptyList()
+        _directorSuggestions.value = emptyList()
+        executeSearch(TitleQuery.clean(text), advancedFilters, 1, titlesOnly = true)
+    }
+
+    private suspend fun titlePage(provider: Provider, text: String, index: Int):
+        Pair<List<AppAdapter.Item>,List<AppAdapter.Item>> = coroutineScope {
+        suspend fun optional(block: suspend () -> List<AppAdapter.Item>): List<AppAdapter.Item> = try {
+            kotlinx.coroutines.withTimeoutOrNull(5500L) { block() }.orEmpty()
+        } catch (cancel: kotlinx.coroutines.CancellationException) { throw cancel }
+          catch (_: Exception) { emptyList() }
+
+        val archive = async { optional { browseProvider(provider,index,AdvancedSearchFilters.ContentType.ALL) } }
+        var failed: Exception? = null
+        val direct = if (index > 1 && archiveSearch(provider,text)) emptyList()
+            else try {
+                kotlinx.coroutines.withTimeoutOrNull(7500L) {
+                    searchProviderWithRecovery(provider,text,index,inlineRecovery = index == 1)
+                } ?: throw IllegalStateException("Il provider non ha risposto in tempo")
+            } catch (cancel: kotlinx.coroutines.CancellationException) { throw cancel }
+              catch (error: Exception) { failed = error; emptyList() }
+        val folded = TitleQuery.fold(text)
+        val alternate = if (folded.isNotEmpty() && !folded.equals(text,true) && direct.isEmpty())
+            optional { searchProviderWithRecovery(provider,folded,index,false) } else emptyList()
+        // Metadata can supply spellings only. All displayed items come from the selected provider.
+        val aliases = if (index == 1 && direct.isEmpty() && alternate.isEmpty() &&
+            tmdbConfigured() && UserPreferences.enableTmdb && folded.length >= 3) optional {
+            val names = TMDb3.Search.multi(query = text, page = 1, language = "it-IT").results.flatMap { hit ->
+                when (hit) {
+                    is TMDb3.Movie -> listOfNotNull(hit.title,hit.originalTitle)
+                    is TMDb3.Tv -> listOfNotNull(hit.name,hit.originalName)
+                    else -> emptyList()
+                }.let { pair -> if (pair.any { TitleQuery.fold(it) == folded }) pair else emptyList() }
+            }.distinct().filter { TitleQuery.fold(it) != folded && it.isNotBlank() }.take(2)
+            names.flatMap { alias -> searchProviderWithRecovery(provider,alias,1,false) }
+        } else emptyList()
+        val catalogue = archive.await()
+        val native = (direct + alternate + aliases).filter { it is Movie || it is TvShow }
+        if (index == 1 && native.isEmpty() && catalogue.isEmpty()) failed?.let { throw it }
+        val matches = catalogue.filter { item ->
+            when (item) {
+                is Movie -> TitleQuery.matches(item.title,text)
+                is TvShow -> TitleQuery.matches(item.title,text)
+                else -> false
+            }
+        }
+        (native + catalogue) to (native + matches).distinctBy { it.searchIdentityKey() }
+    }
+
     fun search(query: String) = latestSearch launch@{
         advancedFilters = AdvancedSearchFilters(italian = AdvancedSearchFilters.ItalianFilter.YES)
         selectedActorId = null
@@ -697,7 +754,9 @@ class SearchViewModel(database: AppDatabase, availabilityContext: Context? = nul
         query: String,
         filters: AdvancedSearchFilters,
         targetPage: Int,
+        titlesOnly: Boolean = false,
     ) {
+        titleMode = titlesOnly
         val scanId = scanGeneration.incrementAndGet()
         globalGeneration.incrementAndGet()
         ++activeIndexedSearchGeneration
@@ -710,6 +769,7 @@ class SearchViewModel(database: AppDatabase, availabilityContext: Context? = nul
                 ?: throw IllegalStateException("Seleziona prima un provider")
             if (com.streamflixreborn.streamflix.providers.TvProviderProfile.supported && provider !is IptvProvider &&
                 !StrictItalianSearchPolicy.italianCatalogue(provider.language)) {
+                if (titlesOnly) throw IllegalStateException("Provider non disponibile per la ricerca italiana")
                 searchGlobal(query, "it", filters)
                 return
             }
@@ -719,7 +779,9 @@ class SearchViewModel(database: AppDatabase, availabilityContext: Context? = nul
             if (provider is TmdbProvider && !tmdbConfigured()) {
                 throw IllegalStateException("TMDb richiede una chiave API gratuita valida nelle Impostazioni. La chiave 'dummy' non funziona.")
             }
+            val nativeText = titlesOnly && provider !is TmdbProvider && query.isNotBlank()
             val results = when {
+                nativeText -> titlePage(provider,query,targetPage).second
                 provider is TmdbProvider && (filters.isActive || query.isNotBlank()) ->
                     searchTmdbAdvanced(provider, query, filters, targetPage)
                 useCbUnoFilters(provider, filters) -> cbUnoPage(query, filters, targetPage).second
@@ -732,14 +794,14 @@ class SearchViewModel(database: AppDatabase, availabilityContext: Context? = nul
             page = targetPage
             val filtered = ParentalControlUtils.filterItems(results)
             val hasMore = !usingWebFallback &&
-                (archiveSearch(provider, query) || Lab164SearchMatchPolicy.canLoadLocalMore(filtered.isNotEmpty(), filters.isActive, targetPage))
+                (nativeText || archiveSearch(provider, query) || Lab164SearchMatchPolicy.canLoadLocalMore(filtered.isNotEmpty(), filters.isActive, targetPage))
             _state.emit(State.SuccessSearching(filtered, hasMore = hasMore))
             // No items -> RecyclerView never binds a last poster, so its scroll
             // listener cannot request the next page. Continue on the same native
             // source automatically until matching posters or source exhaustion.
             val emptyVisible = filtered.isEmpty() || (com.streamflixreborn.streamflix.providers.TvProviderProfile.supported &&
                 !movieGate.hasVisible(filtered, false, provider.name, filters.italian))
-            if (hasMore && ((emptyVisible && (filters.isActive || archiveSearch(provider, query))) ||
+            if (hasMore && ((emptyVisible && (nativeText || filters.isActive || archiveSearch(provider, query))) ||
                     (filters.isActive && filtered.size in 1..5 && provider !is TmdbProvider))) loadMore()
         } catch (e: kotlinx.coroutines.CancellationException) { throw e
         } catch (e: Exception) {
@@ -1100,8 +1162,12 @@ class SearchViewModel(database: AppDatabase, availabilityContext: Context? = nul
             fun needsVisible(): Boolean = additions.isEmpty() || (!initialVisible && !movieGate.hasVisible(additions, false, provider.name, advancedFilters.italian))
             while (batch < Lab170NativePagingPolicy.MAX_SCAN_BATCH &&
                 needsVisible() && sourceHasMore) {
+                if (scanId != scanGeneration.get() || provider.name != UserPreferences.currentProvider?.name) return@launch
                 val nextPage = page + 1
-                val (raw, shown) = nativeProviderPage(provider, nextPage, advancedFilters, query)
+                val (raw, shown) = if (titleMode && provider !is TmdbProvider && query.isNotBlank()) {
+                    kotlinx.coroutines.delay(180)
+                    titlePage(provider,query,nextPage)
+                } else nativeProviderPage(provider, nextPage, advancedFilters, query)
                 if (scanId != scanGeneration.get()) return@launch
                 page = nextPage
                 batch++

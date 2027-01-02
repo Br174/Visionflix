@@ -350,7 +350,7 @@ class SearchTvFragment : Fragment() {
             val submitKey = event?.action == KeyEvent.ACTION_DOWN &&
                 (event.keyCode == KeyEvent.KEYCODE_ENTER ||
                     event.keyCode == KeyEvent.KEYCODE_NUMPAD_ENTER)
-            if (submitAction || submitKey) submitSearch() else false
+            if (submitAction || submitKey) submitSearch(true) else false
         }
 
         // LAB187: the whole search field highlights, not only the cursor.
@@ -367,7 +367,7 @@ class SearchTvFragment : Fragment() {
             when (keyCode) {
                 KeyEvent.KEYCODE_ENTER,
                 KeyEvent.KEYCODE_NUMPAD_ENTER,
-                KeyEvent.KEYCODE_SEARCH -> submitSearch()
+                KeyEvent.KEYCODE_SEARCH -> submitSearch(true)
                 KeyEvent.KEYCODE_DPAD_UP -> {
                     if (!filterPanelExpanded &&
                         Lab187RemoteFocusPolicy.action(
@@ -1497,7 +1497,7 @@ class SearchTvFragment : Fragment() {
         )
     }
 
-    private fun submitSearch(): Boolean {
+    private fun submitSearch(fromBar: Boolean = false): Boolean {
         TvCrashDiagnostics.stage("filter_submit")
         FocusTrailerPreview.stopActive()
         val vm = searchViewModel
@@ -1508,6 +1508,17 @@ class SearchTvFragment : Fragment() {
 
         val query = etSearch.text?.toString().orEmpty().trim()
         hideKeyboard()
+        if (fromBar && query.isNotBlank()) {
+            (activity as? MainTvActivity)?.clearRememberedPoster(this)
+            vm.tvLastDisplayed = null
+            if (isGlobalSearchChecked) vm.searchGlobal(query, "it")
+            else {
+                stabilizeStandardResultGrid(query, advanced = false)
+                vm.searchTitles(query)
+            }
+            collapseFiltersAndFocusResults()
+            return true
+        }
         val requestedFilters = currentFilters() ?: return true
         // Preserve the selected country and avoid forcing a TMDb credential merely
         // to browse animated titles. Anime discovery shares the animation genre;
@@ -2135,7 +2146,7 @@ class SearchTvFragment : Fragment() {
                     if (!isAdded) return@VoiceRecognitionHelper
                     btnSearchVoice.clearAnimation()
                     etSearch.setText(query)
-                    submitSearch()
+                    submitSearch(true)
                 },
                 onError = { message ->
                     if (isAdded) {
