@@ -15,6 +15,21 @@
             android:summary="@string/vision_guide_summary"
             app:iconSpaceReserved="false" />
 
+        <PreferenceCategory android:title="Ricerca">
+            <androidx.preference.SwitchPreferenceCompat
+                android:key="SEARCH_VOCABULARY"
+                android:title="Vocabolario"
+                android:summaryOff="Mantieni l’ordine dei risultati del provider"
+                android:summaryOn="Dai priorità alle parole cercate, poi ai termini correlati e simili"
+                android:persistent="false" android:defaultValue="false" />
+            <androidx.preference.SwitchPreferenceCompat
+                android:key="SEARCH_FILTERS_ENABLED"
+                android:title="Filtri di ricerca"
+                android:summaryOff="Cerca senza filtri. Le selezioni salvate restano disponibili"
+                android:summaryOn="Applica i filtri selezionati anche alla ricerca testuale"
+                android:persistent="false" android:defaultValue="false" />
+        </PreferenceCategory>
+
         <PreferenceCategory
             android:key="pc_tmdb_settings"
             android:title="@string/settings_category_tmdb"

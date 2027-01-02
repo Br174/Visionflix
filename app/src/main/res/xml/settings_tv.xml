@@ -12,6 +12,21 @@
             android:title="@string/vision_guide_title"
             android:summary="@string/vision_guide_summary" />
 
+        <PreferenceCategory android:title="Ricerca">
+            <androidx.preference.SwitchPreferenceCompat
+                android:key="SEARCH_VOCABULARY"
+                android:title="Vocabolario"
+                android:summaryOff="Mantieni l’ordine dei risultati del provider"
+                android:summaryOn="Dai priorità alle parole cercate, poi ai termini correlati e simili"
+                android:persistent="false" android:defaultValue="false" />
+            <androidx.preference.SwitchPreferenceCompat
+                android:key="SEARCH_FILTERS_ENABLED"
+                android:title="Filtri di ricerca"
+                android:summaryOff="Cerca senza filtri. Le selezioni salvate restano disponibili"
+                android:summaryOn="Applica i filtri selezionati anche alla ricerca testuale"
+                android:persistent="false" android:defaultValue="false" />
+        </PreferenceCategory>
+
         <PreferenceCategory android:key="pc_vision_preview" android:title="@string/vision_preview_title">
             <SwitchPreferenceCompat android:key="VISION_NATIVE_TRAILER" android:title="Lettore interno per locandine e carosello" android:summaryOff="YouTube ufficiale" android:summaryOn="NewPipe + ExoPlayer. Senza una fonte abilitata resta la locandina." android:defaultValue="false" android:dependency="VISION_TRAILER_PREVIEW_ENABLED"/>
             <SwitchPreferenceCompat android:key="VISION_TRAILER_PREVIEW_ENABLED" android:title="@string/vision_preview_enabled" android:summary="@string/vision_preview_enabled_summary" android:defaultValue="true"/>

@@ -477,6 +477,7 @@ object AnimeSaturnProvider : EndpointManagedProvider {
 
             document.select("a.ac").mapNotNull { parseAnimeCard(it) }
         } catch (e: Exception) {
+            if (query.isNotBlank() || e is kotlinx.coroutines.CancellationException) throw e
             emptyList()
         }
     }

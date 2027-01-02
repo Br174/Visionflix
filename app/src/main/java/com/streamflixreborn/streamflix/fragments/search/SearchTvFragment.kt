@@ -217,7 +217,7 @@ class SearchTvFragment : Fragment() {
             }
             initStep("advanced-filter-shell") { buildAdvancedFiltersSafely() }
             initStep("viewmodel-and-collectors") { createViewModelSafely() }
-            initStep("saved-filters") { restorePersistedFiltersSafely() }
+            initStep("saved-filters") { restorePersistedFiltersSafely(); syncFilterControls() }
             initStep("remote-control") { initializeScrollableHeader() }
             initStep("grid-measurement") { updateGridTopPadding() }
             initStep("initial-focus") {
@@ -229,8 +229,26 @@ class SearchTvFragment : Fragment() {
         }
     }
 
+    private fun syncFilterControls() {
+        val enabled = UserPreferences.searchFiltersEnabled
+        listOfNotNull(quickAll, quickCountry, quickGenre, quickAudio, quickDate, quickCollection,
+            quickPlatform, quickYear, dropdownArrow).forEach {
+            it.visibility = if (enabled) View.VISIBLE else View.GONE
+        }
+        if (!enabled) {
+            isGlobalSearchChecked = false
+            searchViewModel?.tvGlobalSelection = false
+            searchViewModel?.stopAvailabilityMaintenance()
+            setFilterPanelExpanded(false, false)
+            if (this::btnSearchVoice.isInitialized) btnSearchVoice.nextFocusRightId = btnSearchVoice.id
+        } else if (this::btnSearchVoice.isInitialized) {
+            quickAll?.let { btnSearchVoice.nextFocusRightId = it.id }
+        }
+    }
+
     override fun onResume() {
         super.onResume()
+        if (this::etSearch.isInitialized) syncFilterControls()
         if (isGlobalSearchChecked) searchViewModel?.startAvailabilityMaintenance(
             UserPreferences.currentProvider?.language ?: "it"
         )
@@ -344,13 +362,14 @@ class SearchTvFragment : Fragment() {
         }
 
         etSearch.setOnEditorActionListener { _, actionId, event ->
-            val submitAction = actionId == EditorInfo.IME_ACTION_SEARCH ||
+            val submitAction = actionId == EditorInfo.IME_ACTION_GO || actionId == EditorInfo.IME_ACTION_SEND ||
+                actionId == EditorInfo.IME_ACTION_NEXT || actionId == EditorInfo.IME_ACTION_SEARCH ||
                 actionId == EditorInfo.IME_ACTION_DONE ||
                 actionId == EditorInfo.IME_NULL
             val submitKey = event?.action == KeyEvent.ACTION_DOWN &&
                 (event.keyCode == KeyEvent.KEYCODE_ENTER ||
                     event.keyCode == KeyEvent.KEYCODE_NUMPAD_ENTER)
-            if (submitAction || submitKey) submitSearch(true) else false
+            if (submitAction || submitKey) submitSearch() else false
         }
 
         // LAB187: the whole search field highlights, not only the cursor.
@@ -367,7 +386,7 @@ class SearchTvFragment : Fragment() {
             when (keyCode) {
                 KeyEvent.KEYCODE_ENTER,
                 KeyEvent.KEYCODE_NUMPAD_ENTER,
-                KeyEvent.KEYCODE_SEARCH -> submitSearch(true)
+                KeyEvent.KEYCODE_SEARCH -> submitSearch()
                 KeyEvent.KEYCODE_DPAD_UP -> {
                     if (!filterPanelExpanded &&
                         Lab187RemoteFocusPolicy.action(
@@ -1497,7 +1516,7 @@ class SearchTvFragment : Fragment() {
         )
     }
 
-    private fun submitSearch(fromBar: Boolean = false): Boolean {
+    private fun submitSearch(): Boolean {
         TvCrashDiagnostics.stage("filter_submit")
         FocusTrailerPreview.stopActive()
         val vm = searchViewModel
@@ -1508,14 +1527,11 @@ class SearchTvFragment : Fragment() {
 
         val query = etSearch.text?.toString().orEmpty().trim()
         hideKeyboard()
-        if (fromBar && query.isNotBlank()) {
+        if (!UserPreferences.searchFiltersEnabled) {
             (activity as? MainTvActivity)?.clearRememberedPoster(this)
             vm.tvLastDisplayed = null
-            if (isGlobalSearchChecked) vm.searchGlobal(query, "it")
-            else {
-                stabilizeStandardResultGrid(query, advanced = false)
-                vm.searchTitles(query)
-            }
+            stabilizeStandardResultGrid(query, advanced = false)
+            if (query.isBlank()) vm.search("") else vm.searchTitles(query)
             collapseFiltersAndFocusResults()
             return true
         }
@@ -1581,7 +1597,7 @@ class SearchTvFragment : Fragment() {
     }
 
     private fun savePersistedFiltersSafely() {
-        if (!isAdded || !this::etSearch.isInitialized) return
+        if (!isAdded || !this::etSearch.isInitialized || !UserPreferences.searchFiltersEnabled) return
         try {
             SearchFilterPersistence.save(
                 requireContext(),
@@ -1696,6 +1712,7 @@ class SearchTvFragment : Fragment() {
 
     private fun setFilterPanelExpanded(expanded: Boolean, animate: Boolean) {
         if (!this::searchHeader.isInitialized) return
+        if (expanded && !UserPreferences.searchFiltersEnabled) return
         filterPanelExpanded = expanded
         searchHeader.animate().cancel(); searchHeader.translationY = 0f
         filterPanelBody?.visibility = if (expanded) View.VISIBLE else View.GONE
@@ -2146,7 +2163,7 @@ class SearchTvFragment : Fragment() {
                     if (!isAdded) return@VoiceRecognitionHelper
                     btnSearchVoice.clearAnimation()
                     etSearch.setText(query)
-                    submitSearch(true)
+                    submitSearch()
                 },
                 onError = { message ->
                     if (isAdded) {

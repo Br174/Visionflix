@@ -593,6 +593,7 @@ object AnimeUnityProvider : EndpointManagedProvider {
             parseAnimeFromJson(records)
             
         } catch (e: Exception) {
+            if (query.isNotBlank() || e is kotlinx.coroutines.CancellationException) throw e
             emptyList()
         }
     }

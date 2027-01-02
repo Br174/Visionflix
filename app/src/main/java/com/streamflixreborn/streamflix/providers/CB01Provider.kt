@@ -444,17 +444,21 @@ open class CB01Engine(
         }
 
         return coroutineScope {
+            var movieFailure: Exception? = null
+            var showFailure: Exception? = null
             val movies = async { try {
                 val doc = if (page <= 1) service.searchMovies(query) else service.searchMovies(page, query)
                 doc.select("div.card.mp-post.horizontal").mapNotNull { parseHomeMovie(it) }
             } catch (cancel: kotlinx.coroutines.CancellationException) { throw cancel }
-              catch (_: Exception) { emptyList() } }
+              catch (error: Exception) { movieFailure = error; emptyList() } }
             val shows = async { try {
                 val doc = if (page <= 1) service.searchTvShows(query) else service.searchTvShows(page, query)
                 doc.select("div.card.mp-post.horizontal").mapNotNull { parseHomeTvShow(it) }
             } catch (cancel: kotlinx.coroutines.CancellationException) { throw cancel }
-              catch (_: Exception) { emptyList() } }
-            movies.await() + shows.await()
+              catch (error: Exception) { showFailure = error; emptyList() } }
+            val combined = movies.await() + shows.await()
+            if (combined.isEmpty()) (movieFailure ?: showFailure)?.let { throw it }
+            combined
         }
     }
 

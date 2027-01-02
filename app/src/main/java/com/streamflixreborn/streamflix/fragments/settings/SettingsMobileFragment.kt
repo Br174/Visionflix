@@ -237,6 +237,20 @@ class SettingsMobileFragment : PreferenceFragmentCompat() {
 
     private fun renderCurrentScreen() {
         setPreferencesFromResource(R.xml.settings_mobile, currentScreenState.rootKey)
+        findPreference<SwitchPreferenceCompat>("SEARCH_VOCABULARY")?.apply {
+            isChecked = UserPreferences.searchVocabulary
+            setOnPreferenceChangeListener { _, value ->
+                UserPreferences.searchVocabulary = value as Boolean
+                true
+            }
+        }
+        findPreference<SwitchPreferenceCompat>("SEARCH_FILTERS_ENABLED")?.apply {
+            isChecked = UserPreferences.searchFiltersEnabled
+            setOnPreferenceChangeListener { _, value ->
+                UserPreferences.searchFiltersEnabled = value as Boolean
+                true
+            }
+        }
         if (::backupRestoreManager.isInitialized) {
             displaySettings()
         }

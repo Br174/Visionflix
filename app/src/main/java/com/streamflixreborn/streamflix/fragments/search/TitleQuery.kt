@@ -26,6 +26,17 @@ internal object TitleQuery {
         "natale natalizio natalizia", "magia mago strega incantesimo"
     ).map { it.split(' ').toSet() }
 
+    fun useVocabulary(enabled: Boolean, query: String, explicitSort: Boolean) =
+        enabled && query.isNotBlank() && !explicitSort
+
+    // Never discard provider hits, including people and titles with no vocabulary match.
+    fun <T> order(items: List<T>, query: String, vocabulary: Boolean,
+                  score: (Ranker, T) -> Int): List<T> {
+        if (!vocabulary || query.isBlank() || items.size < 2) return items
+        val ranker = Ranker(query)
+        return items.map { score(ranker, it) to it }.sortedBy { it.first }.map { it.second }
+    }
+
     class Ranker(query: String) {
         private val key = fold(query)
         private val compact = key.replace(" ", "")

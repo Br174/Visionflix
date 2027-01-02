@@ -185,6 +185,14 @@ object UserPreferences {
             Key.TMDB_API_KEY.setString(value)
             TMDb3.rebuildService()
         }
+    var searchVocabulary: Boolean
+        get() = Key.SEARCH_VOCABULARY.getBoolean() ?: false
+        set(value) { Key.SEARCH_VOCABULARY.setBoolean(value) }
+
+    var searchFiltersEnabled: Boolean
+        get() = Key.SEARCH_FILTERS_ENABLED.getBoolean() ?: false
+        set(value) { Key.SEARCH_FILTERS_ENABLED.setBoolean(value) }
+
     var enableTmdb: Boolean
         get() = Key.ENABLE_TMDB.getBoolean() ?: true
         set(value) {
@@ -566,6 +574,8 @@ object UserPreferences {
         FORCE_EXTRA_BUFFERING,
         AUTOPLAY_BUFFER,
         SERVER_AUTO_SUBTITLES_DISABLED,
+        SEARCH_VOCABULARY,
+        SEARCH_FILTERS_ENABLED,
         ENABLE_TMDB,
         PARENTAL_CONTROL_PIN,
         PARENTAL_CONTROL_ADMIN_PIN,

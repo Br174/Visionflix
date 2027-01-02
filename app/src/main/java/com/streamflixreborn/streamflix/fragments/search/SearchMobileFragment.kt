@@ -187,6 +187,18 @@ class SearchMobileFragment : Fragment() {
         }
     }
 
+    override fun onResume() {
+        super.onResume()
+        if (_binding == null) return
+        val enabled = UserPreferences.searchFiltersEnabled
+        binding.btnFilterToggle.visibility = if (enabled) View.VISIBLE else View.GONE
+        if (!enabled) {
+            binding.scrollAdvancedFilters.visibility = View.GONE
+            binding.swGlobalSearch.isChecked = false
+        }
+        binding.searchHeaderMobile.post { updateGridTopPadding() }
+    }
+
     override fun onPause() {
         savePersistedFilters()
         super.onPause()
@@ -255,7 +267,8 @@ class SearchMobileFragment : Fragment() {
         }
 
         binding.etActorSearch.setOnEditorActionListener { _, actionId, _ ->
-            if (actionId == EditorInfo.IME_ACTION_SEARCH || actionId == EditorInfo.IME_ACTION_DONE) {
+            if (actionId in listOf(EditorInfo.IME_ACTION_GO, EditorInfo.IME_ACTION_SEND, EditorInfo.IME_ACTION_NEXT,
+                    EditorInfo.IME_ACTION_SEARCH, EditorInfo.IME_ACTION_DONE)) {
                 val actorQuery = binding.etActorSearch.text?.toString().orEmpty().trim()
                 if (actorQuery.length >= 2 && viewModel.selectedActorId == null) {
                     viewModel.searchActors(actorQuery)
@@ -351,7 +364,7 @@ class SearchMobileFragment : Fragment() {
     }
 
     private fun savePersistedFilters() {
-        if (_binding == null || !isAdded) return
+        if (_binding == null || !isAdded || !UserPreferences.searchFiltersEnabled) return
         try {
             fun selectedYear(spinner: android.widget.Spinner): Int? =
                 spinner.selectedItem?.toString()?.toIntOrNull()
@@ -488,13 +501,12 @@ class SearchMobileFragment : Fragment() {
             .show()
     }
 
-    private fun submitSearch(fromBar: Boolean = false): Boolean {
+    private fun submitSearch(): Boolean {
         val query = binding.etSearch.text?.toString().orEmpty().trim()
         hideKeyboard()
 
-        if (fromBar && query.isNotBlank()) {
-            if (binding.swGlobalSearch.isChecked) viewModel.searchGlobal(query,"it")
-            else viewModel.searchTitles(query)
+        if (!UserPreferences.searchFiltersEnabled) {
+            if (query.isBlank()) viewModel.search("") else viewModel.searchTitles(query)
             return true
         }
         val baseFilters = try {
@@ -565,13 +577,7 @@ class SearchMobileFragment : Fragment() {
     }
 
     private fun retryCurrentSearch() {
-        if (binding.swGlobalSearch.isChecked) {
-            viewModel.searchGlobal(viewModel.query, "it", viewModel.advancedFilters)
-        } else if (viewModel.advancedFilters.isActive) {
-            viewModel.searchAdvanced(viewModel.query, viewModel.advancedFilters)
-        } else {
-            viewModel.searchAdvanced(viewModel.query, viewModel.advancedFilters)
-        }
+        submitSearch()
     }
 
     private fun initializeSearch() {
@@ -581,7 +587,7 @@ class SearchMobileFragment : Fragment() {
 
         binding.etSearch.apply {
             setOnEditorActionListener { _, actionId, _ ->
-                if (actionId == EditorInfo.IME_ACTION_SEARCH || actionId == EditorInfo.IME_ACTION_DONE) return@setOnEditorActionListener submitSearch(true)
+                if (actionId == EditorInfo.IME_ACTION_SEARCH || actionId == EditorInfo.IME_ACTION_DONE) return@setOnEditorActionListener submitSearch()
                 false
             }
 
@@ -614,7 +620,7 @@ class SearchMobileFragment : Fragment() {
             onResult = { query ->
                 binding.btnSearchVoice.clearAnimation()
                 binding.etSearch.setText(query)
-                submitSearch(true)
+                submitSearch()
             },
             onError = { msg ->
                 Toast.makeText(requireContext(), msg, Toast.LENGTH_SHORT).show()
