@@ -103,21 +103,23 @@ class MovieViewModel(id: String, private val database: AppDatabase) : ViewModel(
         _state.emit(State.Loading)
 
         try {
+            val source = UserPreferences.currentProvider
+            val cbSpace = source is CB01Provider && Cb01ActorFilm.enabled(source.name, source.baseUrl)
+            val saved = if (cbSpace) database.movieDao().getById(id) else null
             val tmdbDirectedId = DirectorCredits.directedMovieId(id) ?: DirectorCredits.catalogMovieId(id)
+                ?: if (cbSpace && saved == null) Cb01ActorFilm.metadataId(id) else null
             if (tmdbDirectedId != null) {
                 // A director's catalogue is TMDb metadata, independent of the
                 // active streaming provider. Do not alter the selected provider.
                 val language = UserPreferences.currentProvider?.language ?: "it"
                 val selected = TmdbProvider(language).getMovie(tmdbDirectedId.toString())
-                // Retain the actor filmography key only for this CB01 catalogue.
-                val source = UserPreferences.currentProvider
-                if (source is CB01Provider && Cb01ActorFilm.applies(source.name, source.baseUrl, id)) {
-                    selected.id = id
-                }
+                if (cbSpace) selected.id = id
                 _state.emit(State.SuccessLoading(selected))
                 return@launch
             }
-            val movie = UserPreferences.currentProvider!!.getMovie(id)
+            val movie = if (cbSpace && source is CB01Provider) {
+                source.savedMovie(id, saved)
+            } else UserPreferences.currentProvider!!.getMovie(id)
 
             database.movieDao().getById(id)?.let { movieDb ->
                 movie.merge(movieDb)

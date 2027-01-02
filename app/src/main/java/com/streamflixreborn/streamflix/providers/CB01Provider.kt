@@ -481,8 +481,20 @@ open class CB01Engine(
         return Cb01MoviePage.load(root, id, { api.getPage(it) }, { api.searchMovies(it) })
     }
 
-    override suspend fun getMovie(id: String): Movie {
-        val (pageUrl, doc) = moviePage(id)
+    private val recentMovie by lazy { Cb01ActorFilm.RecentPage() }
+
+    override suspend fun getMovie(id: String): Movie = savedMovie(id, null)
+
+    internal suspend fun savedMovie(id: String, saved: Movie?): Movie {
+        val root = baseUrl
+        val scoped = Cb01ActorFilm.enabled(name, root)
+        val (pageUrl, doc) = if (scoped) {
+            val api = service
+            val page = Cb01ActorFilm.page(root, id, saved?.title.orEmpty(),
+                saved?.released?.get(java.util.Calendar.YEAR)?.toString().orEmpty(),
+                { api.getPage(it) }, { api.searchMovies(it) })
+            id to page
+        } else moviePage(id)
 
         val rawTitle = doc.selectFirst("span.breadcrumb_last")?.text()?.trim()
             ?: doc.selectFirst("h1, h2")?.text()?.trim()
@@ -491,7 +503,12 @@ open class CB01Engine(
         val year = Regex("\\((\\d{4})\\)").find(rawTitle)?.groupValues?.getOrNull(1)
         val runtime = doc.selectFirst("div.ignore-css > p > strong")?.text()?.let { Regex("DURATA\\s+(\\d+)", RegexOption.IGNORE_CASE).find(it)?.groupValues?.getOrNull(1)?.toIntOrNull() }
 
-        val tmdbMovie = TmdbUtils.getMovie(title, language = language)
+        val tmdbMovie = if (scoped) {
+            try { TmdbUtils.getMovie(title, year?.toIntOrNull(), language) }
+            catch (e: kotlinx.coroutines.CancellationException) { throw e }
+            catch (_: Exception) { null }
+        } else TmdbUtils.getMovie(title, language = language)
+        if (scoped && title.isNotBlank() && root == baseUrl) recentMovie.remember(root, id, doc)
 
         val poster = tmdbMovie?.poster ?: doc.selectFirst("div.sequex-featured-img.s-post img[src]")?.attr("src")
 
@@ -911,15 +928,14 @@ open class CB01Engine(
     override suspend fun getServers(id: String, videoType: Video.Type): List<Video.Server> {
         return when (videoType) {
             is Video.Type.Movie -> {
-                val pageId = if (Cb01ActorFilm.applies(name, baseUrl, id)) {
-                    val root = baseUrl
-                    val match = Cb01ActorFilm.find(root, videoType.title, videoType.releaseDate) {
-                        service.searchMovies(it)
-                    }
-                    if (match == null || root != baseUrl) return emptyList()
-                    match
-                } else id
-                val doc = moviePage(pageId).second
+                val root = baseUrl
+                val doc = if (Cb01ActorFilm.enabled(name, root)) {
+                    val api = service
+                    recentMovie.take(root, id) ?: try {
+                        Cb01ActorFilm.page(root, id, videoType.title, videoType.releaseDate,
+                            { api.getPage(it) }, { api.searchMovies(it) })
+                    } catch (_: NoSuchElementException) { return emptyList() }
+                } else moviePage(id).second
 
                 val servers3D = mutableListOf<Video.Server>()
                 val hdServers = mutableListOf<Video.Server>()
